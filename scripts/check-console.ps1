@@ -41,7 +41,7 @@ public class Con3 {
 [Con3]::SetProcessDPIAware() | Out-Null
 
 try {
-    $p = Start-Process "$repo\dist\m0-demo\latex-studio.exe" -PassThru
+    $p = Start-Process "$repo\dist\m0-demo\openleaf.exe" -PassThru
     L "app pid=$($p.Id) lanzada"
     Start-Sleep -Seconds 12
     L "app viva: $(-not $p.HasExited)"
@@ -67,5 +67,5 @@ try {
 } finally {
     if ($p -and -not $p.HasExited) { taskkill /PID $p.Id /T /F | Out-Null }
     Start-Sleep -Seconds 1
-    L "latex-studio restantes: $((Get-Process latex-studio -ErrorAction SilentlyContinue | Measure-Object).Count)"
+    L "openleaf restantes: $((Get-Process openleaf -ErrorAction SilentlyContinue | Measure-Object).Count)"
 }

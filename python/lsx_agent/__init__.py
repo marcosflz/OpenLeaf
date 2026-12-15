@@ -1,4 +1,4 @@
-"""Agente LaTeX de LaTeX Studio.
+"""Agente LaTeX de OpenLeaf.
 
 Sidecar que la app lanza como ``python -I -m lsx_agent``. Habla NDJSON por
 stdio (ver ``protocol.py``) y ejecuta un agente ``nas-adk`` especializado en
@@ -12,7 +12,7 @@ cambios. Ver ``docs/decisions/ADR-001-agente-nas-adk.md``.
 import sys
 import types
 
-__version__ = "0.3.1"
+__version__ = "0.3.2"
 
 
 def _posix_only(name: str) -> types.ModuleType:

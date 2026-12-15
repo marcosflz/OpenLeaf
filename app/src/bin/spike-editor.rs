@@ -2,13 +2,13 @@
 //! diagnósticos, watcher/conflictos, buscar/reemplazar, autosave y backups.
 //!
 //! ```text
-//! cargo run -p latex-studio --bin spike-editor                 # ventana demo
-//! cargo run -p latex-studio --bin spike-editor -- --check      # smoke sin ventana
-//! cargo run -p latex-studio --bin spike-editor -- --demo-conflict
-//! cargo run -p latex-studio --bin spike-editor -- --demo-recovery
+//! cargo run -p openleaf --bin spike-editor                 # ventana demo
+//! cargo run -p openleaf --bin spike-editor -- --check      # smoke sin ventana
+//! cargo run -p openleaf --bin spike-editor -- --demo-conflict
+//! cargo run -p openleaf --bin spike-editor -- --demo-recovery
 //! ```
 //!
-//! Todo el trabajo ocurre sobre una copia en `%TEMP%\latex-studio\m1-editor`
+//! Todo el trabajo ocurre sobre una copia en `%TEMP%\openleaf\m1-editor`
 //! (fixtures intactos). El binario cablea el watcher (`FsService::watch` +
 //! `async_channel` → hilo de UI) y una toolbar de demo; el panel montable vive
 //! en `lsx_ui::panels::editor` y es lo que integrará el shell (stream A).
@@ -80,9 +80,7 @@ fn main() {
                     size(px(1180.), px(760.)),
                 ))),
                 titlebar: Some(TitlebarOptions {
-                    title: Some(
-                        "LaTeX Studio · M1-B editor (pestañas, watcher, diagnósticos)".into(),
-                    ),
+                    title: Some("OpenLeaf · M1-B editor (pestañas, watcher, diagnósticos)".into()),
                     ..Default::default()
                 }),
                 ..Default::default()
@@ -471,9 +469,9 @@ impl Focusable for SpikeEditor {
 
 // --- workspace de trabajo ---------------------------------------------------
 
-/// Prepara `%TEMP%\latex-studio\m1-editor` con la copia de trabajo.
+/// Prepara `%TEMP%\openleaf\m1-editor` con la copia de trabajo.
 fn prepare_workspace(demo_recovery: bool) -> PathBuf {
-    let root = std::env::temp_dir().join("latex-studio").join(WORK_DIR);
+    let root = std::env::temp_dir().join("openleaf").join(WORK_DIR);
     std::fs::create_dir_all(&root).expect("crear raíz de trabajo");
     std::fs::create_dir_all(root.join("capitulos")).expect("crear capitulos");
     std::fs::create_dir_all(root.join("secciones")).expect("crear secciones");

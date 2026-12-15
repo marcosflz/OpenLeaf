@@ -1,5 +1,5 @@
 ; =============================================================================
-; highlights.scm — resaltado LaTeX del editor de LaTeX Studio (spike M0-S2)
+; highlights.scm — resaltado LaTeX del editor de OpenLeaf (spike M0-S2)
 ; Gramática: latex-lsp/tree-sitter-latex (release 0.6.1 en crates.io como
 ; `codebook-tree-sitter-latex`; ver crates/editor/Cargo.toml y su nota).
 ;

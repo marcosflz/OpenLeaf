@@ -74,12 +74,12 @@ $VK_S = 0x53; $VK_Z = 0x5A; $VK_J = 0x4A; $VK_V = 0x56
 $VK_END = 0x23; $VK_HOME = 0x24; $VK_DOWN = 0x28; $VK_RETURN = 0x0D
 
 function Capture([string]$name) {
-    & pwsh -File "$repo\scripts\capture-window.ps1" -ProcessName latex-studio -Out "$repo\shots\$name.png" -DelaySeconds 0
+    & pwsh -File "$repo\scripts\capture-window.ps1" -ProcessName openleaf -Out "$repo\shots\$name.png" -DelaySeconds 0
     "capturado $name"
 }
 
 # 1) Arranque
-$p = Start-Process "$repo\target\debug\latex-studio.exe" -PassThru
+$p = Start-Process "$repo\target\debug\openleaf.exe" -PassThru
 Start-Sleep -Seconds 8
 $h = [E2E]::FindWindow([uint32]$p.Id)
 if ($h -eq [IntPtr]::Zero) { throw "no se encontro la ventana de la app" }
@@ -165,5 +165,5 @@ Capture "e2e-7-chat"
 [E2E]::SetWindowPos($h, [IntPtr](-2), 0, 0, 0, 0, $topmost) | Out-Null
 taskkill /PID $p.Id /T /F | Out-Null
 Start-Sleep -Seconds 1
-$left = (Get-CimInstance Win32_Process -Filter "Name='latex-studio.exe'" | Measure-Object).Count
-"E2E fin. procesos latex-studio restantes: $left"
+$left = (Get-CimInstance Win32_Process -Filter "Name='openleaf.exe'" | Measure-Object).Count
+"E2E fin. procesos openleaf restantes: $left"

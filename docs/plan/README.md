@@ -1,4 +1,4 @@
-# LaTeX Studio — Plan de ejecución (agent swarm)
+# OpenLeaf — Plan de ejecución (agent swarm)
 
 > **Estado: LISTO PARA EJECUCIÓN, pendiente de la orden del usuario.**
 > Repo destino: `C:\Users\marco\Documents\.vsc\latex-ide\` (la distro actual se reemplaza; lo viejo pasa a `legacy\`).
@@ -30,7 +30,7 @@ Clon open-source de Overleaf, portable y nativo en Rust: **4 paneles** (árbol d
 ## Arquitectura en una vista
 
 ```
-latex-studio.exe (GPUI)
+openleaf.exe (GPUI)
  ├─ lsx-ui      shell dock 4 paneles · temas · ajustes · palette
  ├─ lsx-editor  tree-sitter-latex · pestañas · diagnósticos · (M4: texlab)
  ├─ lsx-pdf     hayro (pure Rust) · caché LRU · SyncTeX coords

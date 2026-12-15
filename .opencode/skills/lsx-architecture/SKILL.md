@@ -1,9 +1,9 @@
 ---
 name: lsx-architecture
-description: Usar cuando haya que decidir dónde vive un cambio de LaTeX Studio (crate, módulo o capa), al crear tipos, eventos o errores, al conectar UI y servicios, o al revisar la ley de dependencias entre crates. Cubre el grafo lsx-core ← lsx-latex/lsx-pdf/lsx-chat/lsx-editor ← lsx-ui ← latex-studio, el flujo intents → servicios → AppEvent → reducers y las convenciones de nombres, errores, rutas y unidades de docs/plan/INTERFACES.md. Aplica a todos los streams y a QA.
+description: Usar cuando haya que decidir dónde vive un cambio de OpenLeaf (crate, módulo o capa), al crear tipos, eventos o errores, al conectar UI y servicios, o al revisar la ley de dependencias entre crates. Cubre el grafo lsx-core ← lsx-latex/lsx-pdf/lsx-chat/lsx-editor ← lsx-ui ← openleaf, el flujo intents → servicios → AppEvent → reducers y las convenciones de nombres, errores, rutas y unidades de docs/plan/INTERFACES.md. Aplica a todos los streams y a QA.
 ---
 
-# Arquitectura de LaTeX Studio
+# Arquitectura de OpenLeaf
 
 Fuentes normativas: `docs/plan/INTERFACES.md` (§1, §2, §8, §9), `docs/plan/PLAN-MAESTRO.md` §5, `docs/plan/TAREAS.md` §9, `docs/plan/SWARM.md` §2.
 Regla del plan: prohibido re-investigar lo ya documentado; si falta algo, se añade a INTERFACES.md y el orchestrator lo propaga.
@@ -11,7 +11,7 @@ Regla del plan: prohibido re-investigar lo ya documentado; si falta algo, se añ
 ## Grafo de crates y ley de dependencias
 
 ```
-lsx-core ← {lsx-latex, lsx-pdf, lsx-chat, lsx-editor} ← lsx-ui ← latex-studio (app/)
+lsx-core ← {lsx-latex, lsx-pdf, lsx-chat, lsx-editor} ← lsx-ui ← openleaf (app/)
 xtask (herramientas dev) · assets/ (recursos)
 ```
 

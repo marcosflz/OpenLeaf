@@ -17,7 +17,7 @@ verified: true
 ## Qué
 
 ```
-latex-studio (app)
+openleaf (app)
   └─ lsx-ui
        ├─ lsx-editor
        ├─ lsx-pdf

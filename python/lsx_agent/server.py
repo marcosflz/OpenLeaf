@@ -33,6 +33,7 @@ from .tools import WRITE_TOOLS, Workspace, build_tools, unified_diff
 
 log = logging.getLogger("lsx_agent")
 
+#: Clave interna del historial de nas-adk: cambiarla ocultaría las conversaciones guardadas.
 APP_NAME = "latex-studio"
 USER_ID = "local"
 TOOL_OUTPUT_CHARS = 4000

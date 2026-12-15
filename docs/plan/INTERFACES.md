@@ -16,12 +16,12 @@ crates/
   chat/      lsx-chat      : supervisor · protocol · client · reducer · prompt
   editor/    lsx-editor    : doc · languages(tree-sitter) · diagnostics · find · lsp(M4)
   ui/        lsx-ui        : app · shell(dock) · panels/{tree,editor,pdf,chat} · theme · settings · palette · shortcuts
-app/         latex-studio  : main.rs (wiring) · cli
+app/         openleaf  : main.rs (wiring) · cli
 xtask/       xtask         : dist · fixtures · pdf-golden · bench
 ```
 
 Reglas de dependencia (verificadas en review/CI):
-`lsx-core` ← {`lsx-latex`, `lsx-pdf`, `lsx-chat`, `lsx-editor`} ← `lsx-ui` ← `latex-studio`.
+`lsx-core` ← {`lsx-latex`, `lsx-pdf`, `lsx-chat`, `lsx-editor`} ← `lsx-ui` ← `openleaf`.
 `lsx-core` prohibido: gpui, tokio, reqwest, winit. `lsx-latex|pdf|chat` prohibido: gpui.
 `lsx-editor` y `lsx-ui` sí dependen de `gpui-kit`.
 
@@ -33,7 +33,7 @@ Reglas de dependencia (verificadas en review/CI):
 // root.rs — detección de la raíz portable
 pub struct PortableRoot(PathBuf);
 impl PortableRoot {
-    /// Orden: env LATEX_STUDIO_ROOT → dir del exe → raíz del repo (dev, CARGO_MANIFEST_DIR/../..).
+    /// Orden: env OPENLEAF_ROOT → dir del exe → raíz del repo (dev, CARGO_MANIFEST_DIR/../..).
     pub fn detect() -> Result<Self, RootError>;
     pub fn tex_dir(&self) -> PathBuf;        // <root>/tex
     pub fn latexmk(&self) -> PathBuf;        // tex/bin/windows/latexmk.exe
@@ -295,7 +295,7 @@ Reglas: el editor **nunca** escribe en disco directamente — emite `EditorInten
     "window": { "x": null, "y": null, "width": 1280.0, "height": 800.0, "maximized": true },
     "reducedMotion": false
   },
-  "advanced": { "logLevel": "info", "texBinOverride": null, "opencodeExeOverride": null }
+  "advanced": { "logLevel": "info", "texBinOverride": null, "opencodeExeOverride": null, "checkUpdates": true }
 }
 ```
 - Rutas relativas a la raíz portable; separadores `/` en JSON (normalizados al cargar).

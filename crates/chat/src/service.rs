@@ -71,7 +71,7 @@ impl Default for ChatConfig {
             skills_dir: None,
             log_file: None,
             project_cwd: PathBuf::from("."),
-            project_name: "LaTeX Studio".to_owned(),
+            project_name: "OpenLeaf".to_owned(),
             model: None,
             agent: "build".to_owned(),
             health_timeout: Duration::from_secs(20),

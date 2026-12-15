@@ -26,10 +26,10 @@ verified: true
 ## Arranque
 
 ```powershell
-cargo run -p latex-studio
+cargo run -p openleaf
 ```
 
-La raíz portable se detecta por `LATESTUDIO_ROOT` → carpeta del `.exe` → raíz del repo
+La raíz portable se detecta por `OPENLEAF_ROOT` → carpeta del `.exe` → raíz del repo
 (`CARGO_MANIFEST_DIR/../..`). En desarrollo, `tex/` y `agent/` se buscan en la raíz del repo.
 
 ## Activos fuera de git
@@ -49,7 +49,7 @@ La raíz portable se detecta por `LATESTUDIO_ROOT` → carpeta del `.exe` → ra
   explícito.
 - `Button` se importa de `gpui_kit::component::button::*`.
 - El chrome de una hoja no debe robar el foco al input (`PaneState::focus_if_outside`).
-- `cargo xtask dist` exige `target/release/latex-studio.exe` y `agent/opencode.exe`.
+- `cargo xtask dist` exige `target/release/openleaf.exe` y `agent/opencode.exe`.
 
 ## Convenciones
 

@@ -1,5 +1,5 @@
 ---
-description: Stream E del swarm LaTeX Studio (chat IA, crate lsx-chat). Ejecuta supervisor de opencode, cliente REST/SSE, reducer, permisos y flujo latex-fix tocando solo crates/chat.
+description: Stream E del swarm OpenLeaf (chat IA, crate lsx-chat). Ejecuta supervisor de opencode, cliente REST/SSE, reducer, permisos y flujo latex-fix tocando solo crates/chat.
 mode: subagent
 ---
 

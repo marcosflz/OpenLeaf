@@ -69,7 +69,8 @@ use crate::panels::{Pane, PaneEvent, PaneState, TreePanel, pane_container};
 use crate::project::ProjectService;
 use crate::settings_ui;
 use crate::status::{AiState, StatusHandle, StatusMessage, StatusModel};
-use crate::{status_bar, theme, toolbar};
+use crate::updates::{self, Release};
+use crate::{status_bar, theme, toolbar, update_dialog};
 
 /// Debounce del guardado del layout (ms) tras `DockEvent::LayoutChanged`.
 const LAYOUT_SAVE_DEBOUNCE: Duration = Duration::from_millis(450);
@@ -103,6 +104,7 @@ gpui_kit::actions!(
         ResetLayout,
         ShowShortcuts,
         ShowAbout,
+        CheckUpdates,
         QuitApp,
         FixWithAi,
         NewChat,
@@ -219,6 +221,9 @@ pub struct AppRoot {
     _status_task: Task<()>,
     _compile_task: Task<()>,
     _engine_task: Task<()>,
+    /// Versión más nueva publicada en GitHub, si la hay.
+    update: Option<Release>,
+    _update_task: Task<()>,
     _dock_events: Subscription,
     _pane_events: Vec<Subscription>,
     _integration_events: Vec<Subscription>,
@@ -234,7 +239,7 @@ impl AppRoot {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let (dock, _skin) = DockSkin::dock_area("latex-studio-dock", Some(1), window, cx);
+        let (dock, _skin) = DockSkin::dock_area("openleaf-dock", Some(1), window, cx);
         let (status_handle, status_rx) = crate::status::channel();
 
         // Primer arranque de una instalación (M3-3): el instalador ligero no crea
@@ -307,7 +312,7 @@ impl AppRoot {
         let chat_project_name = startup
             .as_ref()
             .map(|project| project.name.clone())
-            .unwrap_or_else(|| "LaTeX Studio".to_owned());
+            .unwrap_or_else(|| "OpenLeaf".to_owned());
         let mut chat_config = ChatPanelConfig::from_root(
             &portable,
             &chat_root,
@@ -577,6 +582,8 @@ impl AppRoot {
             _status_task: status_task,
             _compile_task: compile_task,
             _engine_task: cx.spawn(async move |_this, _cx| {}),
+            update: None,
+            _update_task: Task::ready(()),
             _dock_events: dock_events,
             _pane_events: pane_events,
             _integration_events: integration_events,
@@ -620,6 +627,22 @@ impl AppRoot {
             });
         }
 
+        // Diálogo de actualización con datos ficticios, solo en debug.
+        #[cfg(debug_assertions)]
+        if std::env::var_os("LSX_QA_OPEN_UPDATE").is_some() {
+            root.status_model.update = Some("9.9.9".to_owned());
+            root.update = updates::Version::parse("9.9.9").map(|version| Release {
+                version,
+                page: "https://github.com/marcosflz/OpenLeaf/releases".to_owned(),
+                notes: "## Lo nuevo\n\n- **Ejemplo** de notas.\n- Otra mejora.".to_owned(),
+                installer: None,
+            });
+            let weak = cx.weak_entity();
+            window.defer(cx, move |window, cx| {
+                let _ = weak.update(cx, |root, cx| root.open_update_dialog(window, cx));
+            });
+        }
+
         let weak = cx.weak_entity();
         window.on_window_should_close(cx, move |window, cx| {
             let force = weak
@@ -636,7 +659,7 @@ impl AppRoot {
             }
             let _ = weak.update(cx, |root, cx| {
                 root.persist_window_state(cx);
-                root.open_close_dialog(dirty, window, cx);
+                root.open_close_dialog(dirty, None, window, cx);
             });
             false
         });
@@ -671,6 +694,9 @@ impl AppRoot {
         window.defer(cx, move |window, cx| handle.focus(window, cx));
         root.probe_engine(cx);
         root.refresh_recent_projects(cx);
+        if root.settings.advanced.check_updates {
+            root.check_updates(false, window, cx);
+        }
         root
     }
 
@@ -939,14 +965,127 @@ impl AppRoot {
         let _ = cx;
     }
 
-    /// Diálogo de cierre con documentos sin guardar.
-    fn open_close_dialog(&mut self, dirty: usize, window: &mut Window, cx: &mut Context<Self>) {
+    /// Busca una versión nueva. `manual` = la pidió el usuario: solo entonces se
+    /// informa de «ya tienes la última» o de un fallo de red.
+    fn check_updates(&mut self, manual: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if manual {
+            notifications::info(
+                rust_i18n::t!("ui.app.updates.checking").to_string(),
+                window,
+                cx,
+            );
+        }
+        self._update_task = cx.spawn_in(window, async move |this, cx| {
+            let result = cx.background_spawn(async { updates::check() }).await;
+            let _ = this.update_in(cx, |root, window, cx| match result {
+                Ok(Some(release)) => {
+                    let version = release.version.to_string();
+                    root.status_model.update = Some(version.clone());
+                    root.update = Some(release);
+                    cx.notify();
+                    if manual {
+                        root.open_update_dialog(window, cx);
+                    } else {
+                        notifications::info(
+                            rust_i18n::t!("ui.app.updates.available", version = version)
+                                .to_string(),
+                            window,
+                            cx,
+                        );
+                    }
+                }
+                Ok(None) => {
+                    root.status_model.update = None;
+                    root.update = None;
+                    cx.notify();
+                    if manual {
+                        notifications::success(
+                            rust_i18n::t!(
+                                "ui.app.updates.up_to_date",
+                                version = updates::CURRENT_VERSION
+                            )
+                            .to_string(),
+                            window,
+                            cx,
+                        );
+                    }
+                }
+                Err(error) => {
+                    tracing::warn!(target: "lsx::ui", %error, "no se pudo buscar actualizaciones");
+                    if manual {
+                        notifications::error(
+                            rust_i18n::t!("ui.app.updates.check_failed", error = error).to_string(),
+                            window,
+                            cx,
+                        );
+                    }
+                }
+            });
+        });
+    }
+
+    fn open_update_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(release) = self.update.clone() {
+            let can_install = updates::can_self_update(&self.portable);
+            update_dialog::open(release, can_install, cx.weak_entity(), window, cx);
+        }
+    }
+
+    /// Cierra la app y lanza el instalador ya verificado; con documentos sin
+    /// guardar pregunta antes y cancelar deja todo como estaba.
+    pub(crate) fn install_update(
+        &mut self,
+        setup: PathBuf,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let dirty = self.editor_panel.read(cx).dirty_count();
+        if dirty == 0 {
+            self.close_window(Some(&setup), window, cx);
+        } else {
+            self.open_close_dialog(dirty, Some(setup), window, cx);
+        }
+    }
+
+    /// Cierre definitivo. Si hay instalador y no arranca, la app sigue abierta.
+    fn close_window(
+        &mut self,
+        setup: Option<&std::path::Path>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.persist_window_state(cx);
+        if let Some(setup) = setup
+            && let Err(error) = updates::launch_installer(setup, &self.portable)
+        {
+            notifications::error(
+                rust_i18n::t!("ui.app.updates.failed", error = error).to_string(),
+                window,
+                cx,
+            );
+            return;
+        }
+        self.force_close = true;
+        window.remove_window();
+    }
+
+    /// Diálogo de cierre con documentos sin guardar. `setup` es el instalador
+    /// que hay que lanzar al cerrar, si se cierra para actualizar.
+    fn open_close_dialog(
+        &mut self,
+        dirty: usize,
+        setup: Option<PathBuf>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let weak = cx.weak_entity();
         window.open_dialog(cx, move |dialog, _window, _cx| {
             let weak_discard = weak.clone();
             let weak_save = weak.clone();
+            let setup_discard = setup.clone();
+            let setup_save = setup.clone();
             dialog
-                .title(rust_i18n::t!("ui.app.text.cerrar_latex_studio").to_string())
+                .title(rust_i18n::t!("ui.app.text.cerrar_openleaf").to_string())
                 .width(px(540.))
                 .child(
                     DialogDescription::new()
@@ -967,10 +1106,8 @@ impl AppRoot {
                                 .danger()
                                 .on_click(move |_, window, cx| {
                                     let _ = weak_discard.update(cx, |root, cx| {
-                                        root.force_close = true;
-                                        root.persist_window_state(cx);
                                         window.close_dialog(cx);
-                                        window.remove_window();
+                                        root.close_window(setup_discard.as_deref(), window, cx);
                                     });
                                 }),
                         )
@@ -981,19 +1118,15 @@ impl AppRoot {
                                 .on_click(move |_, window, cx| {
                                     let saved = weak_save
                                         .update(cx, |root, cx| {
-                                            let saved = root
-                                                .editor_panel
-                                                .update(cx, |panel, cx| panel.save_all(cx));
-                                            if saved {
-                                                root.force_close = true;
-                                                root.persist_window_state(cx);
-                                            }
-                                            saved
+                                            root.editor_panel
+                                                .update(cx, |panel, cx| panel.save_all(cx))
                                         })
                                         .unwrap_or(false);
                                     if saved {
                                         window.close_dialog(cx);
-                                        window.remove_window();
+                                        let _ = weak_save.update(cx, |root, cx| {
+                                            root.close_window(setup_save.as_deref(), window, cx);
+                                        });
                                     } else {
                                         notifications::error(
                                             rust_i18n::t!("ui.app.text.save_all_failed")
@@ -1030,7 +1163,7 @@ impl AppRoot {
             window.remove_window();
         } else {
             self.persist_window_state(cx);
-            self.open_close_dialog(dirty, window, cx);
+            self.open_close_dialog(dirty, None, window, cx);
         }
     }
 
@@ -1182,7 +1315,7 @@ impl AppRoot {
             let detail = if available {
                 format!(
                     "Motor disponible: {engine_label}.\nSyncTeX: {} · biber: {}.\n\n\
-                     LaTeX Studio lo usa desde:\n{}",
+                     OpenLeaf lo usa desde:\n{}",
                     if sync { "sí" } else { "no" },
                     if biber { "sí" } else { "no" },
                     tex_bin.display()
@@ -1256,10 +1389,10 @@ impl AppRoot {
     fn open_about(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         window.open_dialog(cx, |dialog, _window, _cx| {
             dialog
-                .title(rust_i18n::t!("ui.app.text.acerca_de_latex_studio").to_string())
+                .title(rust_i18n::t!("ui.app.text.acerca_de_openleaf").to_string())
                 .width(px(520.))
                 .child(DialogDescription::new().child(format!(
-                    "LaTeX Studio {} — IDE LaTeX nativo y portable.\n\
+                    "OpenLeaf {} — IDE LaTeX nativo y portable.\n\
                      Editor, PDF con SyncTeX y asistente IA especializado en LaTeX.\n\n\
                      Repositorio: github.com/marcosflz/OpenLeaf",
                     env!("CARGO_PKG_VERSION")
@@ -1991,6 +2124,7 @@ impl AppRoot {
             PaletteCommand::ResetLayout => self.reset_layout(window, cx),
             PaletteCommand::ConfigureAi => self.open_ai_settings(window, cx),
             PaletteCommand::Shortcuts => self.open_shortcuts(window, cx),
+            PaletteCommand::CheckUpdates => self.check_updates(true, window, cx),
             PaletteCommand::About => self.open_about(window, cx),
             PaletteCommand::Quit => self.request_quit(window, cx),
         }
@@ -2732,8 +2866,13 @@ fn app_menus(layout: &ShellLayout) -> Vec<Menu> {
                 rust_i18n::t!("ui.app.text.atajos_de_teclado").to_string(),
                 ShowShortcuts,
             ),
+            MenuItem::separator(),
             MenuItem::action(
-                rust_i18n::t!("ui.app.text.acerca_de_latex_studio").to_string(),
+                rust_i18n::t!("ui.app.updates.menu").to_string(),
+                CheckUpdates,
+            ),
+            MenuItem::action(
+                rust_i18n::t!("ui.app.text.acerca_de_openleaf").to_string(),
                 ShowAbout,
             ),
         ]),
@@ -2838,11 +2977,11 @@ impl Render for AppRoot {
             .status_model
             .project
             .clone()
-            .unwrap_or_else(|| "LaTeX Studio".to_owned());
+            .unwrap_or_else(|| "OpenLeaf".to_owned());
         let title = if self.editor_dirty {
-            format!("• {project} — LaTeX Studio")
+            format!("• {project} — OpenLeaf")
         } else {
-            format!("{project} — LaTeX Studio")
+            format!("{project} — OpenLeaf")
         };
         window.set_window_title(&title);
         window.set_window_edited(self.editor_dirty);
@@ -2906,6 +3045,9 @@ impl Render for AppRoot {
                 cx.listener(|this, _: &ShowShortcuts, window, cx| this.open_shortcuts(window, cx)),
             )
             .on_action(cx.listener(|this, _: &ShowAbout, window, cx| this.open_about(window, cx)))
+            .on_action(cx.listener(|this, _: &CheckUpdates, window, cx| {
+                this.check_updates(true, window, cx)
+            }))
             .on_action(cx.listener(|this, _: &QuitApp, window, cx| this.request_quit(window, cx)))
             .on_action(cx.listener(|this, _: &FixWithAi, window, cx| this.fix_with_ai(window, cx)))
             .on_action(cx.listener(|this, _: &NewChat, window, cx| this.new_chat(window, cx)))
@@ -2929,6 +3071,7 @@ impl Render for AppRoot {
                 cx,
                 cx.listener(|this, _, window, cx| this.open_engine_help(window, cx)),
                 cx.listener(|this, _, window, cx| this.open_ai_settings(window, cx)),
+                cx.listener(|this, _, window, cx| this.open_update_dialog(window, cx)),
             ))
     }
 }
@@ -2950,6 +3093,8 @@ mod tests {
         let portable = PortableRoot::from_dir(dir.clone());
         let mut settings = Settings::default();
         settings.ai.auto_start = false;
+        // Los tests no consultan GitHub.
+        settings.advanced.check_updates = false;
 
         let mut app = gpui_kit::TestAppContext::single();
         app.update(|cx| {
@@ -2986,6 +3131,43 @@ mod tests {
                 cx.read(|cx| root.read(cx).layout.is_collapsed(SlotKind::Pdf)),
                 "el toggle del PDF no ocultó el panel"
             );
+        });
+    }
+
+    /// El aviso de la barra de estado abre el diálogo de actualización, y una
+    /// copia sin instalador (la del test) no ofrece descargar.
+    #[test]
+    fn el_aviso_de_actualizacion_abre_el_dialogo() {
+        with_shell("update", |cx, root| {
+            cx.update(|window, cx| {
+                root.update(cx, |root, cx| {
+                    root.status_model.update = Some("9.9.9".to_owned());
+                    root.update = Some(Release {
+                        version: updates::Version::parse("9.9.9").expect("versión"),
+                        page: String::new(),
+                        notes: "# Novedades".to_owned(),
+                        installer: None,
+                    });
+                    cx.notify();
+                });
+                window.render_frame(cx);
+                window.click("status-update", cx);
+                window.render_frame(cx);
+                assert!(window.has_active_dialog(cx), "el aviso no abrió el diálogo");
+            });
+        });
+    }
+
+    /// Si el instalador no arranca, la app no se cierra.
+    #[test]
+    fn un_instalador_que_no_arranca_no_cierra_la_app() {
+        with_shell("update-fail", |cx, root| {
+            cx.update(|window, cx| {
+                root.update(cx, |root, cx| {
+                    root.install_update(PathBuf::from("no-existe/Setup.exe"), window, cx);
+                    assert!(!root.force_close);
+                });
+            });
         });
     }
 

@@ -1,5 +1,5 @@
 ---
-description: Docs writer del swarm LaTeX Studio. Redacta READMEs, guías de usuario, THIRD-PARTY y material de demo a partir del plan y del código real. Nunca toca código Rust ni configuración.
+description: Docs writer del swarm OpenLeaf. Redacta READMEs, guías de usuario, THIRD-PARTY y material de demo a partir del plan y del código real. Nunca toca código Rust ni configuración.
 mode: subagent
 ---
 

@@ -18,11 +18,11 @@ $backup = "$env:TEMP\e2e-main.tex.bak"
 Copy-Item $tex $backup -Force
 
 function Capture([string]$name) {
-    & pwsh -File "$repo\scripts\capture-window.ps1" -ProcessName latex-studio -Out "$repo\shots\$name.png" -DelaySeconds 1
+    & pwsh -File "$repo\scripts\capture-window.ps1" -ProcessName openleaf -Out "$repo\shots\$name.png" -DelaySeconds 1
     "capturado $name"
 }
 
-$p = Start-Process "$repo\target\debug\latex-studio.exe" -PassThru
+$p = Start-Process "$repo\target\debug\openleaf.exe" -PassThru
 Start-Sleep -Seconds 8
 if ($p.HasExited) { throw "la app no arranco (exit $($p.ExitCode))" }
 Capture "e2e-a-arranque"
@@ -53,5 +53,5 @@ try {
     Start-Sleep -Seconds 3
     taskkill /PID $p.Id /T /F | Out-Null
     Start-Sleep -Seconds 1
-    "restaurado main.tex; procesos latex-studio: $((Get-CimInstance Win32_Process -Filter \"Name='latex-studio.exe'\" | Measure-Object).Count)"
+    "restaurado main.tex; procesos openleaf: $((Get-CimInstance Win32_Process -Filter \"Name='openleaf.exe'\" | Measure-Object).Count)"
 }

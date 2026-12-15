@@ -1,5 +1,5 @@
 ---
-description: Stream B del swarm LaTeX Studio (editor, crate lsx-editor). Ejecuta pestañas, tree-sitter LaTeX, diagnósticos inline, buscar/reemplazar y guardado atómico tocando solo crates/editor.
+description: Stream B del swarm OpenLeaf (editor, crate lsx-editor). Ejecuta pestañas, tree-sitter LaTeX, diagnósticos inline, buscar/reemplazar y guardado atómico tocando solo crates/editor.
 mode: subagent
 ---
 

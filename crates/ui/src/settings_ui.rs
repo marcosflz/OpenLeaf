@@ -1830,6 +1830,17 @@ impl SettingsForm {
                 cx,
             ))
             .child(setting_row(
+                rust_i18n::t!("ui.app.settings.check_updates").to_string(),
+                Some(rust_i18n::t!("ui.app.settings.check_updates_hint").to_string()),
+                Switch::new("settings-check-updates")
+                    .checked(self.settings.advanced.check_updates)
+                    .on_change(cx.listener(|this, checked, _window, cx| {
+                        this.settings.advanced.check_updates = *checked;
+                        this.mark_dirty(cx);
+                    })),
+                cx,
+            ))
+            .child(setting_row(
                 rust_i18n::t!("ui.app.settings.config_path").to_string(),
                 Some(rust_i18n::t!("ui.app.settings.config_path_hint").to_string()),
                 div()

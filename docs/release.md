@@ -1,4 +1,4 @@
-# Publicar LaTeX Studio (M3 — distribución)
+# Publicar OpenLeaf (M3 — distribución)
 
 Resumen de las dos rutas: **CI** (recomendada para el instalador ligero) y **local**
 (para el zip `full` con TeX Live, que no puede ir a CI porque esos activos no están en git).
@@ -8,18 +8,19 @@ Resumen de las dos rutas: **CI** (recomendada para el instalador ligero) y **loc
 ```powershell
 make agent        # monta agent/ (Python 3.12 embebido + nas-adk 0.5.0 + lsx_agent); requiere uv
 make release      # build release + dist + Setup.exe + SHA-256
-make publish      # crea la release v0.2.0 en GitHub (gh autenticado)
+make publish      # crea la release $(TAG) en GitHub (gh autenticado); ver el contrato del actualizador
+                  # en docs/kb/operations/03-release.md
 make gates        # fmt + clippy + tests + OKF
 ```
 
-`make release` deja `dist\LaTeX-Studio-Setup.exe` y su `.sha256`. El perfil es ligero:
+`make release` deja `dist\OpenLeaf-Setup.exe` y su `.sha256`. El perfil es ligero:
 TinyTeX se descarga al instalar; no hace falta `tex\` en la máquina que compila.
 
 ## Qué entra y qué no
 
 | Pieza | ¿En git? | ¿En el instalador ligero? | Notas |
 |---|---|---|---|
-| `latex-studio.exe` | no (se compila) | sí (~83 MB) | `cargo build --release -p latex-studio` |
+| `openleaf.exe` | no (se compila) | sí (~83 MB) | `cargo build --release -p openleaf` |
 | `python\lsx_agent\**` | **sí** | sí | código del agente LaTeX (se copia a `agent\lsx_agent`) |
 | `agent\python`, `agent\lib` | no (~74 MB) | sí | `scripts/get-agent.ps1` los monta con versiones y SHA256 fijados |
 | `assets\skills\**` | **sí** | sí | skills LaTeX; el agente las lee con su tool `skill` |
@@ -58,7 +59,7 @@ y no descarga nada.
 
 > **Límite conocido**: TinyTeX/`latexmk` falla si la ruta de instalación contiene caracteres
 > no ASCII (probado con `ñ`). El instalador detecta esa ruta, no descarga y avisa; para usar
-> TinyTeX hay que elegir una carpeta ASCII (p. ej. `C:\LaTeXStudio`) o usar `/DBundledTex`.
+> TinyTeX hay que elegir una carpeta ASCII (p. ej. `C:\OpenLeaf`) o usar `/DBundledTex`.
 
 Este flujo entra con la ola 0.2. El asset `v0.1.0` ya publicado no incluye la página ni la
 descarga; sigue siendo un instalador ligero sin motor.
@@ -67,7 +68,7 @@ descarga; sigue siendo un instalador ligero sin motor.
 
 ```powershell
 # Local: solo si quieres probarlo igual que lo hará el runner
-cargo xtask dist --no-tex --no-zip --clean      # monta dist\latex-ide
+cargo xtask dist --no-tex --no-zip --clean      # monta dist\openleaf
 pwsh installer\build.ps1 -SkipBuild             # necesita Inno Setup (ver abajo)
 ```
 
@@ -76,9 +77,9 @@ El workflow `.github/workflows/installer.yml`:
 
 1. pasa los tests del agente (`pytest`, `ruff`) y monta `agent\` con
    `scripts/get-agent.ps1` (Python embebido + nas-adk, versiones y SHA256 fijados);
-2. compila la app en release y monta `dist\latex-ide` con `cargo xtask dist`;
-3. instala Inno Setup 6 con Chocolatey y compila `installer\latex-studio.iss`;
-4. publica como artifact `latex-studio-installer`: el `Setup.exe`, su `.sha256`,
+2. compila la app en release y monta `dist\openleaf` con `cargo xtask dist`;
+3. instala Inno Setup 6 con Chocolatey y compila `installer\openleaf.iss`;
+4. publica como artifact `openleaf-installer`: el `Setup.exe`, su `.sha256`,
    el `SHA256SUMS.txt` y el `VERSION`.
 
 El artifact es el **perfil ligero**: no contiene `tex\`. Si el usuario no tiene un motor,
@@ -95,18 +96,18 @@ Inno Setup 6 ya está instalado en este equipo
 ## Ruta C — Publicar una release con el instalador hecho en local (hecho en `v0.1.0`)
 
 ```powershell
-cargo build --release -p latex-studio
+cargo build --release -p openleaf
 cargo xtask dist --no-tex --no-zip --clean
 pwsh installer\build.ps1 -SkipBuild
-(Get-FileHash dist\LaTeX-Studio-Setup.exe -Algorithm SHA256).Hash.ToLower() |
-  Set-Content dist\LaTeX-Studio-Setup.exe.sha256
+(Get-FileHash dist\OpenLeaf-Setup.exe -Algorithm SHA256).Hash.ToLower() |
+  Set-Content dist\OpenLeaf-Setup.exe.sha256
 ```
 
 Publicar la release con esos dos ficheros como assets (con `gh`):
 
 ```powershell
-gh release create v0.1.0 dist\LaTeX-Studio-Setup.exe dist\LaTeX-Studio-Setup.exe.sha256 `
-  --title "LaTeX Studio 0.1.0 - instalador (perfil ligero)" --notes-file docs\release-notes.md
+gh release create v0.1.0 dist\OpenLeaf-Setup.exe dist\OpenLeaf-Setup.exe.sha256 `
+  --title "OpenLeaf 0.1.0 - instalador (perfil ligero)" --notes-file docs\release-notes.md
 ```
 
 Sin `gh` también sirve la API (`POST /repos/:owner/:repo/releases` y subida a
@@ -143,7 +144,7 @@ instalador.
 ## Ruta B — Local (zip `full` con TeX Live)
 
 ```powershell
-cargo xtask dist                 # monta dist\latex-ide + latex-studio-full-<version>.zip
+cargo xtask dist                 # monta dist\openleaf + openleaf-full-<version>.zip
 pwsh installer\build.ps1 -BundledTex -SkipBuild   # instalador completo (~2 GB comprimido)
 ```
 
@@ -153,17 +154,17 @@ que se regenera solo), escribe `VERSION` y `SHA256SUMS.txt` y empaqueta con `tar
 
 ## Probar el instalador
 
-1. `dist\LaTeX-Studio-Setup.exe` → instala en `%LOCALAPPDATA%\LaTeX Studio` (por usuario).
+1. `dist\OpenLeaf-Setup.exe` → instala en `%LOCALAPPDATA%\OpenLeaf` (por usuario).
 2. En la página **Motor LaTeX** elige:
    - **Usar el motor existente** si ya tienes `tex\` (no se toca);
    - **Descargar TinyTeX-1** en una instalación limpia (necesita red; ~74 MB + paquetes);
    - **No instalar ahora** para probar el aviso de motor ausente.
 3. Si descargaste TinyTeX, comprueba que existen
-   `%LOCALAPPDATA%\LaTeX Studio\tex\bin\windows\latexmk.exe`, `synctex.exe` y `biber.exe`,
-   y revisa `%LOCALAPPDATA%\LaTeX Studio\logs\tex-bootstrap.log` y
+   `%LOCALAPPDATA%\OpenLeaf\tex\bin\windows\latexmk.exe`, `synctex.exe` y `biber.exe`,
+   y revisa `%LOCALAPPDATA%\OpenLeaf\logs\tex-bootstrap.log` y
    `tex\.lsx-bootstrap.json`. En una consola:
    ```powershell
-   $bin = "$env:LOCALAPPDATA\LaTeX Studio\tex\bin\windows"
+   $bin = "$env:LOCALAPPDATA\OpenLeaf\tex\bin\windows"
    & "$bin\latexmk.exe" -v
    & "$bin\biber.exe" --version
    & "$bin\synctex.exe" --version   # imprime la versión y sale con "Missing options"; es normal
@@ -182,6 +183,6 @@ que se regenera solo), escribe `VERSION` y `SHA256SUMS.txt` y empaqueta con `tar
 ## Verificar un zip/payload
 
 ```powershell
-Get-Content dist\latex-ide\SHA256SUMS.txt | Select-Object -First 5
-Get-FileHash dist\LaTeX-Studio-Setup.exe -Algorithm SHA256
+Get-Content dist\openleaf\SHA256SUMS.txt | Select-Object -First 5
+Get-FileHash dist\OpenLeaf-Setup.exe -Algorithm SHA256
 ```

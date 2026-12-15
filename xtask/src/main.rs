@@ -1,4 +1,4 @@
-//! `xtask` — herramientas de desarrollo de LaTeX Studio.
+//! `xtask` — herramientas de desarrollo de OpenLeaf.
 //!
 //! Uso: `cargo run -p xtask -- <tarea>`
 //! - `chat-replay [ruta.jsonl]` → reproduce fixtures de eventos del agente
@@ -6,7 +6,7 @@
 //! - `fixtures` → restaurar fixtures (M0, pendiente)
 //! - `pdf-golden` → comparativa visual de PDFs (M0-S3, pendiente)
 //! - `dist [--no-tex] [--no-zip] [--clean] [--tex-dir=…]` → ensambla la
-//!   distribución portable en `dist/latex-ide` (M3-1).
+//!   distribución portable en `dist/openleaf` (M3-1).
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};

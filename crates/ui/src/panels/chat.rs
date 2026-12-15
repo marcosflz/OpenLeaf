@@ -2280,7 +2280,7 @@ impl ChatPanel {
             return format!("Replay estático · {fixture} · sin agente ni tokens.");
         }
         if !self.config.agent_available() {
-            return "El asistente no está instalado: reinstala LaTeX Studio o ejecuta `make agent`."
+            return "El asistente no está instalado: reinstala OpenLeaf o ejecuta `make agent`."
                 .to_owned();
         }
         if self.has_providers == Some(false) {

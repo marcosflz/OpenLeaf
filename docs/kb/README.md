@@ -3,7 +3,7 @@
 > Wiki de conocimiento del proyecto, pensada para que **personas y agentes** recuperen
 > contexto sin releer 70 commits ni volver a investigar lo ya sabido.
 
-Este directorio es la fuente de conocimiento **estable** de LaTeX Studio / OpenLeaf.
+Este directorio es la fuente de conocimiento **estable** de OpenLeaf.
 No sustituye a `docs/plan/INTERFACES.md` (contratos), `docs/board.md` (estado vivo) ni
 `docs/qa/reports/` (evidencia). Los complementa y los enlaza.
 

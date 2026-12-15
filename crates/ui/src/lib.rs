@@ -34,6 +34,8 @@ pub mod status;
 pub mod status_bar;
 pub mod theme;
 pub mod toolbar;
+pub mod update_dialog;
+pub mod updates;
 
 use gpui_kit::App;
 

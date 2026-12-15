@@ -1,5 +1,5 @@
 ---
-description: Stream C del swarm LaTeX Studio (PDF, crate lsx-pdf). Ejecuta el render con hayro, caché, coordenadas y SyncTeX del visor tocando solo crates/pdf.
+description: Stream C del swarm OpenLeaf (PDF, crate lsx-pdf). Ejecuta el render con hayro, caché, coordenadas y SyncTeX del visor tocando solo crates/pdf.
 mode: subagent
 ---
 

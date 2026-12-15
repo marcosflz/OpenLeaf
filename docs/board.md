@@ -1,4 +1,4 @@
-# Board — LaTeX Studio
+# Board — OpenLeaf
 
 > Actualizado: 2026-10-17 · Orchestrator (sesión "LaTeX Studio · Orchestrator (P0)").
 > Fuente de tareas: `docs/plan/TAREAS.md`. Aquí solo el estado vivo.
@@ -142,6 +142,10 @@ calidad, plan y changelog). `AGENTS.md` obliga a leerlo y mantenerlo; skill
   `TeX Live 4.88` e `IA lista` con `deepseek-v4.1-flash`.
 - Atajos: `make release` (local) y `make publish` (GitHub). El tag `v0.2.0` también dispara
   el workflow `installer` de CI.
+
+## 0.3.2 — OpenLeaf (2026-12-13)
+
+- Actualización desde la app y cambio de nombre: CHG-0021. Instalador local, **sin publicar**.
 
 ## Notas
 

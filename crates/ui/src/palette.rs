@@ -36,13 +36,14 @@ pub enum PaletteCommand {
     OpenProject,
     NewProject,
     Shortcuts,
+    CheckUpdates,
     About,
     Quit,
 }
 
 impl PaletteCommand {
     /// Orden fijo de la paleta (el índice del item = índice del array).
-    pub const ALL: [PaletteCommand; 22] = [
+    pub const ALL: [PaletteCommand; 23] = [
         PaletteCommand::Compile,
         PaletteCommand::SyncForward,
         PaletteCommand::FixWithAi,
@@ -63,6 +64,7 @@ impl PaletteCommand {
         PaletteCommand::OpenProject,
         PaletteCommand::NewProject,
         PaletteCommand::Shortcuts,
+        PaletteCommand::CheckUpdates,
         PaletteCommand::About,
         PaletteCommand::Quit,
     ];
@@ -103,6 +105,7 @@ impl PaletteCommand {
             PaletteCommand::OpenProject => rust_i18n::t!("ui.app.palette.open_project"),
             PaletteCommand::NewProject => rust_i18n::t!("ui.app.palette.new_project"),
             PaletteCommand::Shortcuts => rust_i18n::t!("ui.app.palette.shortcuts"),
+            PaletteCommand::CheckUpdates => rust_i18n::t!("ui.app.palette.check_updates"),
             PaletteCommand::About => rust_i18n::t!("ui.app.palette.about"),
             PaletteCommand::Quit => rust_i18n::t!("ui.app.palette.quit"),
         }
@@ -133,6 +136,7 @@ impl PaletteCommand {
             | PaletteCommand::ReloadTree
             | PaletteCommand::OpenProject
             | PaletteCommand::NewProject
+            | PaletteCommand::CheckUpdates
             | PaletteCommand::About => None,
         }
     }
@@ -160,6 +164,7 @@ impl PaletteCommand {
             PaletteCommand::OpenProject => IconName::FolderOpen,
             PaletteCommand::NewProject => IconName::FolderPlus,
             PaletteCommand::Shortcuts => IconName::Keyboard,
+            PaletteCommand::CheckUpdates => IconName::Download,
             PaletteCommand::About => IconName::Info,
             PaletteCommand::Quit => IconName::LogOut,
         }
@@ -188,6 +193,7 @@ impl PaletteCommand {
             PaletteCommand::OpenProject => &["workspace", "carpeta", "proyecto"],
             PaletteCommand::NewProject => &["nuevo", "proyecto", "plantilla", "crear"],
             PaletteCommand::Shortcuts => &["atajos", "teclado", "ayuda"],
+            PaletteCommand::CheckUpdates => &["actualizar", "version", "update", "nueva"],
             PaletteCommand::About => &["version", "acerca"],
             PaletteCommand::Quit => &["salir", "cerrar", "exit"],
         }

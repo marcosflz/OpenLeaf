@@ -6,7 +6,7 @@ updated: 2026-10-24
 source:
   - https://github.com/rstudio/tinytex-releases/releases/tag/v2026.10
   - pruebas locales en %TEMP%\lsx-tinytex
-  - installer/latex-studio.iss
+  - installer/openleaf.iss
 tags: [operaciones, latex, instalador]
 related: [kb/architecture/instalador, kb/product/primer-arranque]
 verified: true

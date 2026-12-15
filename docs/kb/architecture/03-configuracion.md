@@ -2,7 +2,7 @@
 id: kb/architecture/configuracion
 title: Configuración, estado de usuario y qué campos están cableados
 status: stable
-updated: 2026-10-24
+updated: 2026-12-13
 source:
   - crates/core/src/config.rs
   - crates/ui/src/settings_ui.rs
@@ -40,7 +40,7 @@ atómico (temp + rename) y preserva campos desconocidos (`ExtraFields`).
 | `pdf` | `zoomMode`, `zoom`, `maxCacheMB`, `openExternalOnDoubleClick` | caché, modo y zoom se pasan a `PdfPanel`; el doble clic aún no está conectado |
 | `ai` | `autoStart`, `port`, `model`, `agent`, `permissionPreset`, `showReasoning`, `promptTemplatesDir` | `ChatPanelConfig` los lee al construir el panel; el picker del chat ya persiste modelo/agente (P2-AI-2). Los cambios hechos en Ajustes se aplican al reiniciar el chat. `permissionPreset` acepta `ask`/`project`/`all` (`auto` como alias) |
 | `ui` | `theme`, `accent`, `language`, `dock`, `window`, `reducedMotion` | tema/acento/dock/ventana sí; `system` consulta el SO al aplicar y sigue cambios con `observe_window_appearance`; `reducedMotion` se proyecta en `App::set_reduce_motion`; `language` solo `es` |
-| `advanced` | `logLevel`, `texBinOverride`, `opencodeExeOverride` | log level se persiste; el filtro de `tracing` aún no lo lee. Los overrides **sí se aplican** al arrancar (`resolve_tex_bin`/`resolve_opencode_exe`), pero se editan a mano en `settings.json` |
+| `advanced` | `logLevel`, `texBinOverride`, `opencodeExeOverride` | log level se persiste; el filtro de `tracing` aún no lo lee. Los overrides **sí se aplican** al arrancar (`resolve_tex_bin`/`resolve_opencode_exe`), pero se editan a mano en `settings.json`. `checkUpdates` (por defecto `true`) decide si se consulta GitHub al arrancar |
 
 ## Ajustes UI actuales (P2-UI-1)
 
@@ -66,7 +66,7 @@ un `Dialog` de 880 px con navegación lateral:
   [`04-chat-agente`](04-chat-agente.md)), `autoStart`, `port` opcional
   (1024-65535), modelo, agente, preset de permisos (`ask`/`project`/`all`) y `showReasoning`.
   Los cambios se aplican al reiniciar el chat.
-- **Avanzado:** nivel de log, ruta de `settings.json`, “Abrir carpeta de configuración”,
+- **Avanzado:** nivel de log, «Buscar actualizaciones al iniciar» (`advanced.checkUpdates`), ruta de `settings.json`, “Abrir carpeta de configuración”,
   “Abrir `agent/opencode.json`” y “Restablecer valores por defecto” con confirmación.
   El reset conserva `project` y `ui.dock`.
 

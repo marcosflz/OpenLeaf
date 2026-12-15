@@ -1,6 +1,6 @@
 ---
 name: lsx-dist-portable
-description: Usar cuando se trabaje en distribución portable (M3, docs agent) — tarea cargo xtask dist, layout de dist/latex-ide y de los zips full/app, checksums, checks de primer arranque (tex/, agent/opencode.exe), adaptación del instalador Inno desde legacy/installer y pruebas en rutas con espacios y acentos. Solo aplica a partir de M3; hasta entonces, referencia de lectura.
+description: Usar cuando se trabaje en distribución portable (M3, docs agent) — tarea cargo xtask dist, layout de dist/openleaf y de los zips full/app, checksums, checks de primer arranque (tex/, agent/opencode.exe), adaptación del instalador Inno desde legacy/installer y pruebas en rutas con espacios y acentos. Solo aplica a partir de M3; hasta entonces, referencia de lectura.
 ---
 
 # Distribución portable (M3)
@@ -10,17 +10,17 @@ Fuente: `docs/plan/PLAN-MAESTRO.md` §9; `docs/plan/TAREAS.md` M3-1..M3-7. Aplic
 ## `xtask dist` (M3-1)
 
 - Hoy: stub (`cargo run -p xtask -- dist` imprime `TODO(M3)`). La implementación la hace el orchestrator (dueño de `xtask/`); el docs agent valida el resultado.
-- Salida `dist\latex-ide\`:
+- Salida `dist\openleaf\`:
 
 ```
-latex-studio.exe
+openleaf.exe
 assets\            config\ (defaults)     README.txt     LICENSES\
 tex\               ← copiada o enlazada desde la raíz (variante full)
 agent\             ← opencode.exe + opencode.json
 workspace\         ← vacío con una plantilla de ejemplo
 ```
 
-- Zips: `latex-studio-<ver>-portable-full.zip` (~1.5–2 GB con `tex\`) y `...-app.zip` (~25 MB, exe + assets).
+- Zips: `openleaf-<ver>-portable-full.zip` (~1.5–2 GB con `tex\`) y `...-app.zip` (~25 MB, exe + assets).
 - `TODO(M3): verificar` el formato del checksum (p. ej. SHA-256 con `Get-FileHash`) y dónde se publica; no inventar nombres de archivo más allá del patrón del plan.
 
 ## Primer arranque (M3-3)

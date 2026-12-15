@@ -1,5 +1,5 @@
 ---
-description: Stream D del swarm LaTeX Studio (motor LaTeX, crate lsx-latex). Ejecuta latexmk, LogParser, auto-install tlmgr, cola de compilación y SyncTeX tocando solo crates/latex.
+description: Stream D del swarm OpenLeaf (motor LaTeX, crate lsx-latex). Ejecuta latexmk, LogParser, auto-install tlmgr, cola de compilación y SyncTeX tocando solo crates/latex.
 mode: subagent
 ---
 

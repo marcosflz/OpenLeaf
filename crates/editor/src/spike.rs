@@ -4,8 +4,8 @@
 //!
 //! Uso:
 //! ```text
-//! cargo run -p latex-studio --bin spike-editor          # ventana
-//! cargo run -p latex-studio --bin spike-editor -- --check
+//! cargo run -p openleaf --bin spike-editor          # ventana
+//! cargo run -p openleaf --bin spike-editor -- --check
 //! ```
 //! `--check` no abre ventana: parsea la copia y resume nodos `section` y spans
 //! de resaltado (útil para smoke tests sin pantalla).
@@ -127,9 +127,10 @@ impl SpikeEditorView {
                 v_flex()
                     .flex_1()
                     .child(
-                        div().text_sm().font_weight(FontWeight::SEMIBOLD).child(
-                            "LaTeX Studio · spike M0-S2 (editor del kit + tree-sitter-latex)",
-                        ),
+                        div()
+                            .text_sm()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child("OpenLeaf · spike M0-S2 (editor del kit + tree-sitter-latex)"),
                     )
                     .child(
                         div()
@@ -192,10 +193,10 @@ fn locate_cv_fixture() -> PathBuf {
     })
 }
 
-/// Copia el fixture a `%TEMP%/latex-studio/spike-s2/main.tex` y devuelve la ruta.
+/// Copia el fixture a `%TEMP%/openleaf/spike-s2/main.tex` y devuelve la ruta.
 fn copy_fixture_to_temp() -> PathBuf {
     let fixture = locate_cv_fixture();
-    let dir = std::env::temp_dir().join("latex-studio").join("spike-s2");
+    let dir = std::env::temp_dir().join("openleaf").join("spike-s2");
     std::fs::create_dir_all(&dir).expect("no se pudo crear el directorio temporal del spike");
     let copy = dir.join("main.tex");
     std::fs::copy(&fixture, &copy).expect("no se pudo copiar el fixture a %TEMP%");
@@ -266,7 +267,7 @@ pub fn run_spike() {
             let options = WindowOptions {
                 window_min_size: Some(size(px(900.), px(600.))),
                 titlebar: Some(TitlebarOptions {
-                    title: Some("LaTeX Studio — spike M0-S2 (editor + tree-sitter)".into()),
+                    title: Some("OpenLeaf — spike M0-S2 (editor + tree-sitter)".into()),
                     ..Default::default()
                 }),
                 ..Default::default()

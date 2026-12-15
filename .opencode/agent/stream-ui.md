@@ -1,5 +1,5 @@
 ---
-description: Stream A del swarm LaTeX Studio (shell/UX, crate lsx-ui). Ejecuta las tareas de dock de 4 paneles, temas, palette, ajustes y notificaciones tocando solo crates/ui.
+description: Stream A del swarm OpenLeaf (shell/UX, crate lsx-ui). Ejecuta las tareas de dock de 4 paneles, temas, palette, ajustes y notificaciones tocando solo crates/ui.
 mode: subagent
 ---
 

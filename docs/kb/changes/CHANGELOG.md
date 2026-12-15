@@ -2,7 +2,7 @@
 id: kb/changes/changelog
 title: Changelog incremental de OpenLeaf
 status: stable
-updated: 2026-11-15
+updated: 2026-12-13
 source:
   - docs/kb/changes/PLAN-0.2.md
   - git log
@@ -16,6 +16,29 @@ verified: true
 > Registro incremental de cambios con **porqué**, **territorio** y **evidencia**.
 > Formato: `CHG-NNNN`. Estado: `planned` · `doing` · `done` · `reverted`.
 > El estado vivo de las tareas está en `PLAN-0.2.md`; aquí queda la historia.
+
+## CHG-0021 — Actualización desde la app y cambio de nombre a OpenLeaf (0.3.2)
+
+- **Fecha:** 2026-12-13
+- **Tarea:** P3-UPD-1 / P3-BRAND-1
+- **Estado:** done
+- **Territorio:** `crates/ui` (`updates.rs`, `update_dialog.rs`, shell, ajustes, paleta),
+  `crates/core/src/{config,root}.rs`, `crates/latex/src/root.rs`, `app/`, `xtask/`, `python/`,
+  `installer/`, `scripts/`, CI, `Makefile` y docs vigentes.
+- **Porqué:** había que enterarse de cada versión y bajarla a mano (auditoría, punto 40), y el
+  producto y el repositorio tenían nombres distintos.
+- **Qué cambia:**
+  - Aviso de versión nueva, descarga verificada por SHA-256, instalación y reapertura.
+  - `openleaf.exe`, `OpenLeaf-Setup.exe`, `dist/openleaf` y variable `OPENLEAF_ROOT`.
+  - Se conservan `AppId`, las variables antiguas y la clave interna del historial del chat.
+- **Evidencia:**
+  - Tests del workspace y del agente en verde. Test de red (`updates -- --ignored`): consulta real,
+    descarga del asset de la 0.3.1, SHA-256 correcto y rechazo de un hash falso.
+  - Instalador de prueba con otro `AppId`: actualización con la app abierta en 12 s, sin diálogos;
+    reemplaza, borra los restos de `latex-studio.*`, conserva `workspace/` y `config/`, no descarga
+    TeX y reabre la app. Desinstalado después sin dejar registro ni accesos.
+  - **No verificado**: el recorrido completo desde el botón de la app (necesita una release
+    posterior a la 0.3.2) ni la actualización sobre una 0.3.1 real.
 
 ## CHG-0020 — Instalador: actualizar sobre la versión instalada y release 0.3.1
 

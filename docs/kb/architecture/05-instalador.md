@@ -2,10 +2,11 @@
 id: kb/architecture/instalador
 title: El instalador ligero prepara TinyTeX-1 o reutiliza el TeX existente
 status: draft
-updated: 2026-10-24
+updated: 2026-12-13
 source:
-  - installer/latex-studio.iss
+  - installer/openleaf.iss
   - installer/build.ps1
+  - crates/ui/src/updates.rs
   - docs/release.md
   - docs/qa/reports/P2-INST-1-2026-10-24.md
 tags: [arquitectura, instalador, distribucion, latex]
@@ -17,14 +18,14 @@ verified: true
 
 ## Qué
 
-`installer/latex-studio.iss` (Inno Setup 6) empaqueta lo que monta `cargo xtask dist`:
+`installer/openleaf.iss` (Inno Setup 6) empaqueta lo que monta `cargo xtask dist`:
 
 | Perfil | Contenido | Motor LaTeX |
 |---|---|---|
-| Ligero (por defecto) | `latex-studio.exe`, `agent/`, `assets/`, `VERSION`, checksums | página **Motor LaTeX**: usa el `tex\` existente, descarga TinyTeX-1 (~74 MB) o se omite |
-| `/DBundledTex` | además `dist/latex-ide/tex/` (TeX Live reducido) | incluido; **no descarga nada** (offline) |
+| Ligero (por defecto) | `openleaf.exe`, `agent/`, `assets/`, `VERSION`, checksums | página **Motor LaTeX**: usa el `tex\` existente, descarga TinyTeX-1 (~74 MB) o se omite |
+| `/DBundledTex` | además `dist/openleaf/tex/` (TeX Live reducido) | incluido; **no descarga nada** (offline) |
 
-Instala **por usuario** en `%LOCALAPPDATA%\LaTeX Studio` (`PrivilegesRequired=lowest`), con
+Instala **por usuario** en `%LOCALAPPDATA%\OpenLeaf` (`PrivilegesRequired=lowest`), con
 accesos directos opcionales y desinstalador. No borra `workspace/` ni `settings.json`;
 `logs/` y `config/opencode.runtime.json` sí.
 
@@ -72,6 +73,26 @@ accesos directos opcionales y desinstalador. No borra `workspace/` ni `settings.
   del `tex` incluido.
 - La instalación silenciosa limpia con red deja los tres binarios y termina con exit 0;
   la instalación con URL caída o hash incorrecto también termina con exit 0 y sin `tex`.
+
+## Actualización desde la app
+
+`crates/ui/src/updates.rs` consulta `releases/latest` de GitHub (al arrancar y en Ayuda →
+«Buscar actualizaciones…»), descarga `OpenLeaf-Setup.exe` con el `curl.exe` del sistema y
+comprueba tamaño y SHA-256 contra el `digest` de la API. Después lanza el Setup y cierra la app:
+
+`/SILENT /NORESTART /LSXUPDATE=1 /DIR=<raíz> /LOG=<raíz>\logs\update.log`
+
+- `/LSXUPDATE=1` omite todo el paso de TeX y reabre la app al terminar (`IsSelfUpdate`).
+- Solo se ofrece instalar si hay `unins000.exe` junto al exe; las copias portables y de
+  desarrollo enlazan a la página de la release.
+- El SHA-256 detecta descargas dañadas. No protege si alguien controla la cuenta de GitHub:
+  para eso haría falta firmar el instalador.
+
+## Cambio de nombre (0.3.2)
+
+Hasta la 0.3.1 la app se llamaba «LaTeX Studio». El `AppId` no cambia, así que el Setup
+actualiza esas instalaciones **en su carpeta de siempre** y `[InstallDelete]` quita el exe, el
+icono y los accesos antiguos. Siguen valiendo `LATESTUDIO_ROOT` y `LATEX_STUDIO_ROOT`.
 
 ## Hechos verificados (2026-10-24)
 

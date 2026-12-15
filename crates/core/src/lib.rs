@@ -1,4 +1,4 @@
-//! `lsx-core` — núcleo de dominio de LaTeX Studio.
+//! `lsx-core` — núcleo de dominio de OpenLeaf.
 //!
 //! Responsabilidades (ver `docs/plan/INTERFACES.md` §2):
 //! - raíz portable ([`root::PortableRoot`])

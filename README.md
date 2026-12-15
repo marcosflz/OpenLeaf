@@ -1,9 +1,9 @@
-# LaTeX Studio
+# OpenLeaf
 
 IDE LaTeX nativo (Rust + GPUI) y **portable**: 4 paneles — archivos · editor · PDF · chat IA —
 con compilación al guardar, SyncTeX bidireccional y auto-reparación por agente.
 
-![LaTeX Studio con un CV de ejemplo: explorador, editor LaTeX, PDF y chat IA](docs/img/hero-dark.png)
+![OpenLeaf con un CV de ejemplo: explorador, editor LaTeX, PDF y chat IA](docs/img/hero-dark.png)
 
 - **Estado**: 0.2 en curso (pulido de producto) — ver `docs/board.md`.
 - **OKF / wiki del proyecto**: `docs/kb/index.md` (punto de entrada para personas y agentes).
@@ -24,15 +24,15 @@ panel de problemas con el error y su línea, y estado de compilación en la barr
 ## Desarrollo
 
 ```powershell
-cargo run -p latex-studio        # abre la ventana (requiere toolchain stable >= 1.92)
+cargo run -p openleaf        # abre la ventana (requiere toolchain stable >= 1.92)
 cargo fmt --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo nextest run --workspace    # o cargo test --workspace
-make release                     # instalador local en dist\LaTeX-Studio-Setup.exe
+make release                     # instalador local en dist\OpenLeaf-Setup.exe
 make gates                       # fmt + clippy + tests + OKF
 ```
 
-La raíz portable se detecta por: `LATEX_STUDIO_ROOT` → directorio del exe → raíz del repo (dev).
+La raíz portable se detecta por: `OPENLEAF_ROOT` → directorio del exe → raíz del repo (dev).
 `tex/`, `agent/`, `workspace/` y `legacy/` no se versionan (activos locales del usuario/distro).
 
 Licencia: MIT (ver `docs/plan/PLAN-MAESTRO.md` §8 para terceros).

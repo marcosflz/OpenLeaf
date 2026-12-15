@@ -1,7 +1,7 @@
 [project]
 name = "lsx-agent"
-version = "0.3.1"
-description = "Agente LaTeX de LaTeX Studio (sidecar NDJSON sobre nas-adk)"
+version = "0.3.2"
+description = "Agente LaTeX de OpenLeaf (sidecar NDJSON sobre nas-adk)"
 requires-python = ">=3.12"
 dependencies = [
   "nas-adk @ https://github.com/marcosflz/nas-adk/releases/download/v0.5.0/nas_adk-0.5.0-py3-none-any.whl",

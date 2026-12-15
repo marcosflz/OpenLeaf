@@ -45,7 +45,7 @@ jobs:
 
       # --- Aplicación -------------------------------------------------------
       - name: Compilar la app (release)
-        run: cargo build --release -p latex-studio
+        run: cargo build --release -p openleaf
 
       - name: Montar la distribución
         run: cargo run -p xtask -- dist --no-tex --no-zip --clean
@@ -67,13 +67,13 @@ jobs:
       - name: Compilar el instalador
         shell: pwsh
         run: |
-          $version = (Get-Content (Join-Path 'dist\latex-ide' 'VERSION') -First 1) -split '\s+' | Select-Object -Index 1
+          $version = (Get-Content (Join-Path 'dist\openleaf' 'VERSION') -First 1) -split '\s+' | Select-Object -Index 1
           pwsh -File installer\build.ps1 -SkipBuild -Version $version
 
       - name: Checksum del instalador
         shell: pwsh
         run: |
-          $setup = Get-ChildItem dist -Filter 'LaTeX-Studio-Setup*.exe' | Select-Object -First 1
+          $setup = Get-ChildItem dist -Filter 'OpenLeaf-Setup*.exe' | Select-Object -First 1
           if (-not $setup) { throw 'no se generó el Setup.exe' }
           $hash = (Get-FileHash $setup.FullName -Algorithm SHA256).Hash.ToLower()
           "$hash  $($setup.Name)" | Set-Content (Join-Path $setup.DirectoryName "$($setup.Name).sha256")
@@ -81,16 +81,16 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: latex-studio-installer
+          name: openleaf-installer
           if-no-files-found: error
           retention-days: 30
           path: |
-            dist/LaTeX-Studio-Setup*.exe
-            dist/LaTeX-Studio-Setup*.exe.sha256
-            dist/latex-ide/SHA256SUMS.txt
-            dist/latex-ide/VERSION
+            dist/OpenLeaf-Setup*.exe
+            dist/OpenLeaf-Setup*.exe.sha256
+            dist/openleaf/SHA256SUMS.txt
+            dist/openleaf/VERSION
 
   # El zip `full` (con TeX Live) NO se construye en CI: son 4,4 GB de activos que
   # no están en git. Se monta en la máquina que tiene tex\:
-  #   cargo xtask dist            # monta dist\latex-ide + latex-studio-full-<v>.zip
+  #   cargo xtask dist            # monta dist\openleaf + openleaf-full-<v>.zip
   #   pwsh installer\build.ps1 -BundledTex -SkipBuild

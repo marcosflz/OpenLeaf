@@ -1,17 +1,17 @@
 //! `xtask dist` — ensamblado de la distribución portable (M3-1).
 //!
-//! Monta `dist/latex-ide/` con **todo lo que necesita el binario para arrancar
-//! sin el repo** (`latex-studio.exe`, `agent/`, `assets/`, `tex/`), deja el
+//! Monta `dist/openleaf/` con **todo lo que necesita el binario para arrancar
+//! sin el repo** (`openleaf.exe`, `agent/`, `assets/`, `tex/`), deja el
 //! `VERSION` y el `SHA256SUMS.txt`, y empaqueta los dos zips del plan:
 //!
-//! - `latex-studio-full-<version>.zip` — distribución completa (con `tex/`).
-//! - `latex-studio-app-<version>.zip`  — solo aplicación (para actualizar una
+//! - `openleaf-full-<version>.zip` — distribución completa (con `tex/`).
+//! - `openleaf-app-<version>.zip`  — solo aplicación (para actualizar una
 //!   instalación que ya tiene su `tex/`).
 //!
 //! Flags:
 //! - `--no-tex`  : no copia `tex/` (montaje rápido para probar el layout).
-//! - `--no-zip`  : no comprime (solo deja `dist/latex-ide/` listo).
-//! - `--clean`   : borra `dist/latex-ide/` antes de montar.
+//! - `--no-zip`  : no comprime (solo deja `dist/openleaf/` listo).
+//! - `--clean`   : borra `dist/openleaf/` antes de montar.
 //! - `--with-workspace` : copia `workspace/` (proyecto de ejemplo; puede tener
 //!   documentos personales, así que no viaja por defecto).
 //! - `--tex-dir=<ruta>` : usa otro TeX Live reducido en vez de `./tex`.
@@ -26,11 +26,11 @@ use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 /// Carpeta de montaje dentro de `dist/`.
-const DIST_DIR: &str = "latex-ide";
+const DIST_DIR: &str = "openleaf";
 /// Ficheros de la raíz que viajan a la distribución.
 const ROOT_FILES: &[&str] = &["README.md", "LICENSE", "THIRD-PARTY-LICENSES.md"];
 /// Binarios que deben existir en `target/release` antes de montar.
-const APP_BINARIES: &[&str] = &["latex-studio.exe"];
+const APP_BINARIES: &[&str] = &["openleaf.exe"];
 
 /// Punto de entrada de `xtask dist`.
 pub fn run(args: &[String]) {
@@ -69,7 +69,7 @@ pub fn run(args: &[String]) {
         let path = release.join(binary);
         if !path.is_file() {
             fail(&format!(
-                "falta {} — compílalo antes: cargo build --release -p latex-studio",
+                "falta {} — compílalo antes: cargo build --release -p openleaf",
                 path.display()
             ));
         }
@@ -124,9 +124,9 @@ pub fn run(args: &[String]) {
         &app_dir.join("agent").join("lsx_agent"),
     );
     // Icono del instalador/acceso directo (opcional en el repo).
-    let icon = repo.join("installer").join("latex-studio.ico");
+    let icon = repo.join("installer").join("openleaf.ico");
     if icon.is_file() {
-        copy_file(&icon, &app_dir.join("latex-studio.ico"));
+        copy_file(&icon, &app_dir.join("openleaf.ico"));
     }
     // Skills del producto (las lee el agente con su tool `skill`).
     copy_dir(&repo.join("assets"), &app_dir.join("assets"));
@@ -175,9 +175,9 @@ pub fn run(args: &[String]) {
     } else {
         let with_tex = !no_tex;
         let zip_name = if with_tex {
-            format!("latex-studio-full-{version}.zip")
+            format!("openleaf-full-{version}.zip")
         } else {
-            format!("latex-studio-app-{version}.zip")
+            format!("openleaf-app-{version}.zip")
         };
         let zip_path = dist_root.join(&zip_name);
         let started = Instant::now();
@@ -190,14 +190,14 @@ pub fn run(args: &[String]) {
             ),
             Err(error) => {
                 println!("zip                      : FALLÓ ({error})");
-                println!("  (el layout de dist/latex-ide quedó montado igualmente)");
+                println!("  (el layout de dist/openleaf quedó montado igualmente)");
             }
         }
     }
 
     println!("\nlisto: {}", app_dir.display());
     println!(
-        "arranque: ejecuta latex-studio.exe desde esa carpeta (encuentra tex/ y agent/ ahí mismo)"
+        "arranque: ejecuta openleaf.exe desde esa carpeta (encuentra tex/ y agent/ ahí mismo)"
     );
 }
 
@@ -246,7 +246,7 @@ fn today() -> String {
 }
 
 fn write_version(app_dir: &Path, version: &str) {
-    let body = format!("latex-studio {version}\nmontado por: cargo xtask dist\n");
+    let body = format!("openleaf {version}\nmontado por: cargo xtask dist\n");
     let _ = fs::write(app_dir.join("VERSION"), body);
 }
 
@@ -535,7 +535,7 @@ mod tests {
                 "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             ),
             (
-                "LaTeX Studio",
+                "OpenLeaf",
                 "1c6b0d0f8c0d0d3b6b6b4d3f9c9c0e6f5d6b0f0d2f5b5e6f1a2b3c4d5e6f7a8b",
             ),
         ] {

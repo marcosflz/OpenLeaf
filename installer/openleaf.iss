@@ -1,13 +1,13 @@
-; Instalador de LaTeX Studio (Inno Setup 6.3+).
+; Instalador de OpenLeaf (Inno Setup 6.3+).
 ;
 ; Empaqueta la distribución ya montada por `cargo xtask dist` (carpeta
-; `dist\latex-ide`): aplicación + agente LaTeX (Python embebido) + skills. NO incluye tus
+; `dist\openleaf`): aplicación + agente LaTeX (Python embebido) + skills. NO incluye tus
 ; documentos (workspace\) ni la configuración del usuario (config\).
 ;
 ; Dos sabores:
-;   iscc latex-studio.iss              → instalador ligero:
+;   iscc openleaf.iss              → instalador ligero:
 ;                                        app + agente + skills + página "Motor LaTeX".
-;   iscc /DBundledTex latex-studio.iss → instalador completo (además TeX Live
+;   iscc /DBundledTex openleaf.iss → instalador completo (además TeX Live
 ;                                        reducido, ~4,4 GB). No descarga nada.
 ;   iscc /DOutputName=… /DMyAppVersion=… → personalizar salida/versión.
 ;
@@ -27,15 +27,20 @@
 ; Con `-BundledTex` el desinstalador se lleva también `tex\`; sin él, conserva
 ; el TeX que el usuario tenga o el TinyTeX descargado (puede tener paquetes suyos).
 
-#define MyAppName "LaTeX Studio"
-#ifndef MyAppVersion
-  #define MyAppVersion "0.3.1"
+#define MyAppName "OpenLeaf"
+; AppId fijo desde la 0.1.0 (cuando la app se llamaba "LaTeX Studio"): es lo que
+; permite actualizar encima. /DMyAppId=... solo para pruebas aisladas.
+#ifndef MyAppId
+  #define MyAppId "8C1D9D2E-5A2B-4C3D-9E4F-6A7B8C9D0E1F"
 #endif
-#define MyAppPublisher "LaTeX Studio"
-#define MyAppExeName "latex-studio.exe"
+#ifndef MyAppVersion
+  #define MyAppVersion "0.3.2"
+#endif
+#define MyAppPublisher "OpenLeaf"
+#define MyAppExeName "openleaf.exe"
 
 #ifndef OutputName
-  #define OutputName "LaTeX-Studio-Setup"
+  #define OutputName "OpenLeaf-Setup"
 #endif
 
 ; --- TinyTeX fijado y verificado ------------------------------------------------
@@ -57,12 +62,13 @@
 #endif
 
 [Setup]
-AppId={{8C1D9D2E-5A2B-4C3D-9E4F-6A7B8C9D0E1F}
+AppId={{{#MyAppId}}
 AppName={#MyAppName}
 AppVersion={#MyAppVersion}
 AppPublisher={#MyAppPublisher}
 ; Instalación por usuario (sin administrador), igual que la distro anterior.
 DefaultDirName={localappdata}\{#MyAppName}
+DefaultGroupName={#MyAppName}
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=dialog
@@ -73,12 +79,12 @@ Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
 SetupLogging=yes
-SetupIconFile=latex-studio.ico
+SetupIconFile=openleaf.ico
 UninstallDisplayName={#MyAppName}
-UninstallDisplayIcon={app}\latex-studio.ico
-; Actualizar sobre una instalación previa: si LaTeX Studio está abierto, el
+UninstallDisplayIcon={app}\openleaf.ico
+; Actualizar sobre una instalación previa: si OpenLeaf está abierto, el
 ; instalador lo cierra (Administrador de reinicio de Windows) para reemplazar
-; latex-studio.exe (y el agente que cuelga de él). Antes era "no", y con la app
+; openleaf.exe (y el agente que cuelga de él). Antes era "no", y con la app
 ; abierta la actualización se quedaba bloqueada por archivos en uso.
 CloseApplications=yes
 RestartApplications=no
@@ -89,28 +95,38 @@ Name: "spanish"; MessagesFile: "compiler:Languages\Spanish.isl"
 [Tasks]
 Name: "desktopicon"; Description: "Crear un acceso directo en el escritorio"; GroupDescription: "Accesos directos:"; Flags: unchecked
 
+[InstallDelete]
+; Restos del nombre anterior ("LaTeX Studio", hasta la 0.3.1) al actualizar.
+Type: files; Name: "{app}\latex-studio.exe"
+Type: files; Name: "{app}\latex-studio.ico"
+Type: files; Name: "{group}\LaTeX Studio.lnk"
+Type: files; Name: "{group}\Desinstalar LaTeX Studio.lnk"
+Type: files; Name: "{autodesktop}\LaTeX Studio.lnk"
+
 [Files]
 ; --- Aplicación + agente + skills (payload que monta `xtask dist`) ---
-Source: "..\dist\latex-ide\{#MyAppExeName}"; DestDir: "{app}"; Flags: ignoreversion
-Source: "..\dist\latex-ide\VERSION";         DestDir: "{app}"; Flags: ignoreversion
-Source: "..\dist\latex-ide\README.md";       DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
-Source: "..\dist\latex-ide\SHA256SUMS.txt";  DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
-Source: "..\dist\latex-ide\agent\*";         DestDir: "{app}\agent";  Flags: ignoreversion recursesubdirs createallsubdirs
-Source: "..\dist\latex-ide\assets\*";        DestDir: "{app}\assets"; Flags: ignoreversion recursesubdirs createallsubdirs
-Source: "latex-studio.ico";                  DestDir: "{app}"; Flags: ignoreversion
+Source: "..\dist\openleaf\{#MyAppExeName}"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\dist\openleaf\VERSION";         DestDir: "{app}"; Flags: ignoreversion
+Source: "..\dist\openleaf\README.md";       DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
+Source: "..\dist\openleaf\SHA256SUMS.txt";  DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
+Source: "..\dist\openleaf\agent\*";         DestDir: "{app}\agent";  Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\dist\openleaf\assets\*";        DestDir: "{app}\assets"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "openleaf.ico";                  DestDir: "{app}"; Flags: ignoreversion
 
 ; --- TeX Live reducido: solo con /DBundledTex ---
 #ifdef BundledTex
-Source: "..\dist\latex-ide\tex\*";           DestDir: "{app}\tex"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\dist\openleaf\tex\*";           DestDir: "{app}\tex"; Flags: ignoreversion recursesubdirs createallsubdirs
 #endif
 
 [Icons]
-Name: "{group}\{#MyAppName}";              Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"; IconFilename: "{app}\latex-studio.ico"
-Name: "{group}\Desinstalar {#MyAppName}";  Filename: "{uninstallexe}"; IconFilename: "{app}\latex-studio.ico"
-Name: "{autodesktop}\{#MyAppName}";        Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"; Tasks: desktopicon; IconFilename: "{app}\latex-studio.ico"
+Name: "{group}\{#MyAppName}";              Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"; IconFilename: "{app}\openleaf.ico"
+Name: "{group}\Desinstalar {#MyAppName}";  Filename: "{uninstallexe}"; IconFilename: "{app}\openleaf.ico"
+Name: "{autodesktop}\{#MyAppName}";        Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"; Tasks: desktopicon; IconFilename: "{app}\openleaf.ico"
 
 [Run]
 Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"; Description: "Iniciar {#MyAppName} ahora"; Flags: postinstall nowait skipifsilent
+; Actualizacion lanzada desde la propia app (/LSXUPDATE=1): se reabre al terminar.
+Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"; Flags: nowait; Check: IsSelfUpdate
 
 [UninstallDelete]
 Type: filesandordirs; Name: "{app}\logs"
@@ -239,7 +255,7 @@ var
   S: String;
 begin
   ForceDirectories(ExpandConstant('{app}\logs'));
-  S := #13#10 + '=== LaTeX Studio {#MyAppVersion} - motor LaTeX - ' +
+  S := #13#10 + '=== OpenLeaf {#MyAppVersion} - motor LaTeX - ' +
        GetDateTimeString('yyyy-mm-dd hh:nn:ss', '-', ':') + ' ===' + #13#10 +
        'app=' + ExpandConstant('{app}') + #13#10 +
        'tinytex=' + TinyTexSource + #13#10 +
@@ -512,7 +528,7 @@ var
 begin
   Msg := 'El motor LaTeX no quedo completo.' + #13#10#13#10 +
     Reason + #13#10#13#10 +
-    'LaTeX Studio se ha instalado igualmente: el editor y el chat funcionan, ' +
+    'OpenLeaf se ha instalado igualmente: el editor y el chat funcionan, ' +
     'pero la compilacion necesita un motor.' + #13#10#13#10 +
     'Detalle en:' + #13#10 + GetTexLogPath + #13#10#13#10 +
     'Para reintentar, vuelve a ejecutar este instalador y elige "Descargar TinyTeX-1".';
@@ -532,7 +548,7 @@ begin
   else if TexPathProblem <> '' then
     Msg := Msg + TexPathProblem + #13#10#13#10;
   Msg := Msg +
-    'LaTeX Studio se ha instalado y arrancara, pero no podra compilar hasta que haya un motor en:' + #13#10 +
+    'OpenLeaf se ha instalado y arrancara, pero no podra compilar hasta que haya un motor en:' + #13#10 +
     ExpandConstant('{app}\tex') + #13#10#13#10 +
     'Para anadirlo, vuelve a ejecutar este instalador y elige "Descargar TinyTeX-1" ' +
     '(necesita conexion) o copia ahi tu carpeta tex con latexmk.exe.';
@@ -760,7 +776,7 @@ begin
   TexPathProblem := '';
   if not IsAsciiPath(Dir) then
     TexPathProblem := 'La ruta de instalacion contiene caracteres no ASCII (acentos, ñ, etc.). ' +
-      'TinyTeX no funciona en esas rutas; usa una carpeta ASCII, por ejemplo C:\LaTeXStudio.';
+      'TinyTeX no funciona en esas rutas; usa una carpeta ASCII, por ejemplo C:\OpenLeaf.';
   if TexExisting then
     TexFailureReason := ''
   else if TexDirPresent then
@@ -802,10 +818,10 @@ begin
     TexPage := CreateInputOptionPage(wpSelectDir,
       'Motor LaTeX',
       'Elige como preparar el motor de compilacion.',
-      'LaTeX Studio necesita latexmk, synctex y biber. Si ya existe una carpeta tex, ' +
+      'OpenLeaf necesita latexmk, synctex y biber. Si ya existe una carpeta tex, ' +
       'el instalador no la modificara ni la borrara. La descarga recomendada solo esta ' +
       'disponible cuando no hay una carpeta tex. Si la ruta contiene acentos o caracteres ' +
-      'no ASCII, TinyTeX no funciona: elige una carpeta ASCII (por ejemplo C:\LaTeXStudio).',
+      'no ASCII, TinyTeX no funciona: elige una carpeta ASCII (por ejemplo C:\OpenLeaf).',
       True, False);
     TexPage.Add('Usar el motor existente (detectado en la carpeta de instalacion)');
     TexPage.Add('Descargar TinyTeX-1 (recomendado, ~74 MB)');
@@ -878,9 +894,20 @@ begin
   #endif
 end;
 
+// La app lanza el Setup con /LSXUPDATE=1 (crates/ui/src/updates.rs).
+function IsSelfUpdate: Boolean;
+begin
+  Result := ExpandConstant('{param:LSXUPDATE|0}') = '1';
+end;
+
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
   if CurStep <> ssPostInstall then
+    Exit;
+
+  // Actualizar la app no cambia el motor LaTeX: en modo silencioso se bajaria
+  // TinyTeX aunque la persona eligiera "No instalar ahora".
+  if IsSelfUpdate then
     Exit;
 
   TexLogHeader;

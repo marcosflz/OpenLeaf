@@ -1,20 +1,20 @@
 <#
-    build.ps1 — Compila el instalador de LaTeX Studio con Inno Setup.
+    build.ps1 — Compila el instalador de OpenLeaf con Inno Setup.
 
     - Monta antes la distribución (`cargo xtask dist`) si falta.
     - Busca ISCC.exe (Inno Setup 6). Con -InstallInno intenta instalarlo con
       winget (o descarga directa) **sin administrador**.
-    - Compila installer\latex-studio.iss y deja el Setup en dist\.
+    - Compila installer\openleaf.iss y deja el Setup en dist\.
     - Perfil ligero (por defecto): el Setup incluye la página "Motor LaTeX" y,
       si no hay un tex\ existente, descarga TinyTeX-1 (~74 MB) y ejecuta tlmgr
       durante la instalación. No necesita tex\ en tiempo de build.
-    - Perfil -BundledTex: incluye dist\latex-ide\tex\ (offline, ~4,4 GB).
+    - Perfil -BundledTex: incluye dist\openleaf\tex\ (offline, ~4,4 GB).
 
     Uso:
       pwsh -File installer\build.ps1                 # ligero; TinyTeX se descarga al instalar
       pwsh -File installer\build.ps1 -BundledTex     # completo/offline (incluye tex\)
       pwsh -File installer\build.ps1 -InstallInno    # instala Inno Setup si falta
-      pwsh -File installer\build.ps1 -SkipBuild      # no re-monta dist\latex-ide
+      pwsh -File installer\build.ps1 -SkipBuild      # no re-monta dist\openleaf
 #>
 [CmdletBinding()]
 param(
@@ -28,8 +28,8 @@ param(
 $ErrorActionPreference = 'Stop'
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $root = Split-Path -Parent $here
-$iss  = Join-Path $here 'latex-studio.iss'
-$dist = Join-Path $root 'dist\latex-ide'
+$iss  = Join-Path $here 'openleaf.iss'
+$dist = Join-Path $root 'dist\openleaf'
 
 function Find-Iscc {
     $candidates = @(
@@ -45,7 +45,7 @@ function Find-Iscc {
 
 # --- 1. Distribución montada ------------------------------------------------
 if (-not $SkipBuild) {
-    Write-Host 'Montando dist\latex-ide con cargo xtask dist...' -ForegroundColor Cyan
+    Write-Host 'Montando dist\openleaf con cargo xtask dist...' -ForegroundColor Cyan
     $args = @('run', '-q', '-p', 'xtask', '--', 'dist', '--no-zip')
     if (-not $BundledTex) { $args += '--no-tex' }
     Push-Location $root
@@ -53,8 +53,8 @@ if (-not $SkipBuild) {
     if ($LASTEXITCODE -ne 0) { throw "cargo xtask dist falló ($LASTEXITCODE)." }
 }
 
-if (-not (Test-Path (Join-Path $dist 'latex-studio.exe'))) {
-    throw "falta $dist\latex-studio.exe — ejecuta: cargo xtask dist --no-tex --no-zip"
+if (-not (Test-Path (Join-Path $dist 'openleaf.exe'))) {
+    throw "falta $dist\openleaf.exe — ejecuta: cargo xtask dist --no-tex --no-zip"
 }
 if ($BundledTex -and -not (Test-Path (Join-Path $dist 'tex\bin\windows\latexmk.exe'))) {
     throw "con -BundledTex, $dist\tex debe ser un TeX Live reducido (falta bin\windows\latexmk.exe)"
@@ -108,7 +108,7 @@ Write-Host "Compilando con: $iscc $($defines -join ' ')" -ForegroundColor Cyan
 & $iscc @defines $iss
 if ($LASTEXITCODE -ne 0) { throw "La compilación falló (código $LASTEXITCODE)." }
 
-$name = if ($OutputName) { $OutputName } else { 'LaTeX-Studio-Setup' }
+$name = if ($OutputName) { $OutputName } else { 'OpenLeaf-Setup' }
 $out = Join-Path $root "dist\$name.exe"
 if (Test-Path $out) {
     $mb = [math]::Round((Get-Item $out).Length / 1MB, 1)

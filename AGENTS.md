@@ -1,4 +1,4 @@
-# AGENTS.md — LaTeX Studio (repo de desarrollo)
+# AGENTS.md — OpenLeaf (repo de desarrollo)
 
 Este repositorio ES la aplicación: un IDE LaTeX nativo en Rust (GPUI) + distro portable.
 No confundir con `workspace/AGENTS.md`, que gobierna al agente del **producto** cuando edita el LaTeX del usuario.
@@ -41,7 +41,7 @@ No confundir con `workspace/AGENTS.md`, que gobierna al agente del **producto** 
 
 ```
 crates/core | latex | pdf | chat | editor | ui     (ver docs/plan/INTERFACES.md)
-app/            binario `latex-studio` (wiring)
+app/            binario `openleaf` (wiring)
 xtask/          herramientas (fixtures, pdf-golden, chat-replay, dist)
 docs/ plan/ (plan maestro) · board.md · decisions/ (ADR) · qa/ (E2E, reports)
 .opencode/ agent/ (charters del swarm) · skills/ (conocimiento del proyecto)

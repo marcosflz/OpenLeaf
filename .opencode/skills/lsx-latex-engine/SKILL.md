@@ -15,7 +15,7 @@ Contrato: `docs/plan/INTERFACES.md` §3 + hallazgos §12 (M0-S5). Flujo del plan
 | latexmk | `tex\bin\windows\latexmk.exe` (v4.88 verificado) |
 | synctex | `tex\bin\windows\synctex.exe` (CLI 1.5) |
 | tlmgr | `tex\bin\windows\tlmgr.bat` — **siempre exit 0**: decidir éxito/FALLO parseando la salida |
-| root | `TexLivePaths::detect()` (spike) — env `LSX_TEX_BIN` → `LATESTUDIO_ROOT` → ancestros; M1 lo sustituye `PortableRoot` |
+| root | `TexLivePaths::detect()` (spike) — env `LSX_TEX_BIN` → `OPENLEAF_ROOT` → ancestros; M1 lo sustituye `PortableRoot` |
 
 ## Compilación (verificado)
 

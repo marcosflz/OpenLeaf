@@ -4,7 +4,7 @@ title: El primer arranque debe terminar con un proyecto compilado
 status: draft
 updated: 2026-10-24
 source:
-  - installer/latex-studio.iss
+  - installer/openleaf.iss
   - crates/core/src/root.rs
   - crates/ui/src/app.rs
   - docs/qa/reports/M3-instalador-local-2026-10-18.md
@@ -19,7 +19,7 @@ verified: false
 
 El camino mínimo de un usuario nuevo debe ser:
 
-1. Ejecuta `LaTeX-Studio-Setup.exe`.
+1. Ejecuta `OpenLeaf-Setup.exe`.
 2. El instalador deja la app, el agente y **un motor LaTeX utilizable**.
 3. Abre la app; si no hay proyecto, ve una bienvenida con “Nuevo proyecto” y “Abrir”.
 4. Crea un proyecto desde plantilla.
@@ -30,7 +30,7 @@ Hoy el paso 2 **no se cumple** en el instalador ligero: copia la app y avisa de 
 
 ## Estado actual (2026-10-24)
 
-- `installer/latex-studio.iss` solo incluye `tex\` con `/DBundledTex`.
+- `installer/openleaf.iss` solo incluye `tex\` con `/DBundledTex`.
 - Con el perfil ligero, al terminar comprueba `tex\bin\windows\latexmk.exe` y muestra un
   `MsgBox` informativo; no instala ni descarga nada.
 - `PortableRoot::ensure_layout()` crea `workspace/` y `config/`, pero no `tex/`.

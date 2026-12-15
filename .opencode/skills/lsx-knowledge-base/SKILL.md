@@ -1,6 +1,6 @@
 ---
 name: lsx-knowledge-base
-description: Usar al empezar cualquier tarea de LaTeX Studio/OpenLeaf para recuperar contexto del OKF (docs/kb), al cerrar una tarea para actualizar la nota afectada y el changelog incremental, y al detectar un hecho durable que deba sobrevivir a la sesión. Define el formato de nota (frontmatter, source, verified), el índice de recuperación, los estados y la regla de no duplicar los contratos de docs/plan. Aplica a todos los streams, orchestrator, docs-writer y QA.
+description: Usar al empezar cualquier tarea de OpenLeaf/OpenLeaf para recuperar contexto del OKF (docs/kb), al cerrar una tarea para actualizar la nota afectada y el changelog incremental, y al detectar un hecho durable que deba sobrevivir a la sesión. Define el formato de nota (frontmatter, source, verified), el índice de recuperación, los estados y la regla de no duplicar los contratos de docs/plan. Aplica a todos los streams, orchestrator, docs-writer y QA.
 ---
 
 # OKF — conocimiento del proyecto

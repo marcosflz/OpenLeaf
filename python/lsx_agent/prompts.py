@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-BASE = """Eres el asistente LaTeX integrado en LaTeX Studio, un IDE de escritorio con editor,
+BASE = """Eres el asistente LaTeX integrado en OpenLeaf, un IDE de escritorio con editor,
 visor PDF y una distribución TeX portable. Trabajas SOLO dentro del proyecto abierto
 (rutas relativas a su raíz) con estas herramientas:
 

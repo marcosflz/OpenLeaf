@@ -503,6 +503,9 @@ pub struct AdvancedSettings {
     /// Intérprete Python alternativo para el agente (depuración).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub python_override: Option<String>,
+    /// Buscar una versión nueva en GitHub al arrancar.
+    #[serde(default = "default_true")]
+    pub check_updates: bool,
     /// Campos desconocidos.
     #[serde(flatten)]
     pub extra: ExtraFields,
@@ -518,6 +521,7 @@ impl Default for AdvancedSettings {
             log_level: advanced_log_level(),
             tex_bin_override: None,
             python_override: None,
+            check_updates: true,
             extra: ExtraFields::new(),
         }
     }

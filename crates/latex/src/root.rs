@@ -1,7 +1,7 @@
 //! Localización del TeX Live portátil del repo (`tex/bin/windows`).
 //!
 //! Sustituto *spike* de `lsx-core::PortableRoot` (INTERFACES §2, aún stub). Orden de
-//! búsqueda: `LSX_TEX_BIN` → `LATEX_STUDIO_ROOT/tex/bin/windows` → ancestros de
+//! búsqueda: `LSX_TEX_BIN` → `OPENLEAF_ROOT/tex/bin/windows` → ancestros de
 //! `CARGO_MANIFEST_DIR` (dev) → ancestros del ejecutable (distro portable).
 //! M1 lo reemplaza por el helper de `lsx-core`.
 
@@ -55,7 +55,7 @@ impl TexLivePaths {
             }
             tried.push(bin);
         }
-        if let Some(root) = env_dir("LATEX_STUDIO_ROOT") {
+        if let Some(root) = env_dir("OPENLEAF_ROOT").or_else(|| env_dir("LATEX_STUDIO_ROOT")) {
             let bin = root.join(TEX_BIN_REL);
             if has_latexmk(&bin) {
                 return Ok(Self::from_bin(bin));

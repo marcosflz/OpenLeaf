@@ -118,6 +118,7 @@ pub fn render(
     cx: &App,
     on_engine: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
     on_ai: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    on_update: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> impl IntoElement {
     let project = model
         .project
@@ -152,6 +153,16 @@ pub fn render(
         .flex()
         .items_center()
         .gap_2()
+        .children(model.update.as_ref().map(|version| {
+            marked(
+                "status-update",
+                IconName::Download,
+                cx.theme().accent,
+                t!("ui.app.updates.badge", version = version).to_string(),
+                t!("ui.app.updates.badge_tooltip").to_string(),
+            )
+            .on_click(on_update)
+        }))
         .child(plain(
             "status-cursor",
             t!(

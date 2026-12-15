@@ -1,6 +1,6 @@
 ---
 id: kb/product/que-es
-title: LaTeX Studio es un IDE LaTeX portable de cuatro paneles
+title: OpenLeaf es un IDE LaTeX portable de cuatro paneles
 status: stable
 updated: 2026-10-24
 source:
@@ -12,18 +12,18 @@ related: [kb/product/promesas-ux, kb/architecture/crates]
 verified: true
 ---
 
-# LaTeX Studio es un IDE LaTeX portable de cuatro paneles
+# OpenLeaf es un IDE LaTeX portable de cuatro paneles
 
 ## Qué
 
-**LaTeX Studio** (repo **OpenLeaf**) es un IDE LaTeX nativo para Windows escrito en Rust
+**OpenLeaf** (hasta la 0.3.1, «LaTeX Studio») es un IDE LaTeX nativo para Windows escrito en Rust
 con GPUI. Su superficie principal son cuatro paneles: **árbol de archivos · editor · PDF ·
 chat IA**. El PDF se renderiza dentro de la app, la compilación se dispara al guardar y
 SyncTeX conecta el cursor del `.tex` con la página del PDF en ambos sentidos.
 
-El producto se distribuye como carpeta portable (`latex-ide/`) con el ejecutable, el agente
+El producto se distribuye como carpeta portable (`openleaf/`) con el ejecutable, el agente
 `opencode`, las skills y un TeX Live reducido. También se publica un instalador por usuario
-(sin UAC) en `%LOCALAPPDATA%\LaTeX Studio`.
+(sin UAC) en `%LOCALAPPDATA%\OpenLeaf`.
 
 ## Lo que no es
 

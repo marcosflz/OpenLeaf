@@ -16,7 +16,7 @@ personales**: el CV de ejemplo usa nombre, correo y teléfono ficticios.
 3. Captura la ventana con DPI real:
 
    ```powershell
-   pwsh scripts/capture-window.ps1 -ProcessName latex-studio -Out shots/readme-hero.png
+   pwsh scripts/capture-window.ps1 -ProcessName openleaf -Out shots/readme-hero.png
    ```
 
 4. Recorta unos 14 px del borde (la captura incluye el borde redondeado de Windows) y

@@ -2,7 +2,7 @@
 id: kb/operations/release
 title: Release: instalador, assets y verificación
 status: stable
-updated: 2026-10-24
+updated: 2026-12-13
 source:
   - docs/release.md
   - installer/build.ps1
@@ -22,17 +22,17 @@ Con `Makefile`:
 ```powershell
 make agent     # descarga agent/opencode.exe v1.18.30 si falta
 make release   # build release + dist + Setup.exe + SHA-256
-make publish   # release v0.2.0 en GitHub
+make publish   # release $(TAG) en GitHub
 ```
 
 Equivalente manual:
 
 ```powershell
-cargo build --release -p latex-studio
+cargo build --release -p openleaf
 cargo xtask dist --no-tex --no-zip --clean
 pwsh installer\build.ps1 -SkipBuild
-(Get-FileHash dist\LaTeX-Studio-Setup.exe -Algorithm SHA256).Hash.ToLower() |
-  Set-Content dist\LaTeX-Studio-Setup.exe.sha256
+(Get-FileHash dist\OpenLeaf-Setup.exe -Algorithm SHA256).Hash.ToLower() |
+  Set-Content dist\OpenLeaf-Setup.exe.sha256
 ```
 
 Notas de release: `docs/release-notes.md`.
@@ -40,23 +40,33 @@ Notas de release: `docs/release-notes.md`.
 Publicar con `gh`:
 
 ```powershell
-gh release create v0.2.0 dist\LaTeX-Studio-Setup.exe dist\LaTeX-Studio-Setup.exe.sha256 `
-  --title "LaTeX Studio 0.2.0" --notes-file docs\release-notes.md
+gh release create v0.3.2 dist\OpenLeaf-Setup.exe dist\OpenLeaf-Setup.exe.sha256 `
+  --title "OpenLeaf 0.3.2" --notes-file docs\release-notes.md
 ```
+
+## Contrato con el actualizador
+
+Las versiones instaladas buscan la release nueva por sí solas. Para que la encuentren:
+
+- tag `vX.Y.Z` exacto, mayor que el anterior y publicado como *latest* (ni borrador ni prerelease);
+- asset con el nombre exacto `OpenLeaf-Setup.exe`;
+- `version` de `Cargo.toml` igual al tag: si no, la app se ofrecería a sí misma sin parar.
+
+La 0.3.1 y anteriores no tienen actualizador: pasan a la 0.3.2 con el instalador.
 
 ## Ruta CI
 
 `.github/workflows/installer.yml` se dispara a mano o con un tag `v*`:
 
 1. descarga `opencode-windows-x64.zip` de `OPENCODE_VERSION`;
-2. compila release y monta `dist/latex-ide` con `cargo xtask dist --no-tex --no-zip --clean`;
+2. compila release y monta `dist/openleaf` con `cargo xtask dist --no-tex --no-zip --clean`;
 3. instala Inno Setup 6 con Chocolatey;
 4. compila el `.iss` y publica `Setup.exe`, `.sha256`, `SHA256SUMS.txt` y `VERSION` como
    artifact.
 
 ## Verificación mínima de una release
 
-- [ ] `Setup.exe` instala por usuario en `%LOCALAPPDATA%\LaTeX Studio` sin UAC.
+- [ ] `Setup.exe` instala por usuario en `%LOCALAPPDATA%\OpenLeaf` sin UAC.
 - [ ] Primer arranque: la app abre, crea `workspace/` y `config/`.
 - [ ] Con el perfil nuevo: el instalador deja TeX o la app ofrece instalarlo (P2-INST-1).
 - [ ] Un proyecto de plantilla compila y el PDF se ve.

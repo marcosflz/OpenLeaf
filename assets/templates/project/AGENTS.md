@@ -1,6 +1,6 @@
 # AGENTS.md: notas del proyecto para el asistente IA
 
-El asistente LaTeX de LaTeX Studio lee este archivo en cada conversación.
+El asistente LaTeX de OpenLeaf lee este archivo en cada conversación.
 Úsalo para contarle cómo quieres que trabaje en **este** documento. Puedes
 editarlo o borrarlo cuando quieras.
 

@@ -429,7 +429,7 @@ def list_models(provider: str, secrets: Secrets, api_key: str = "") -> dict[str,
     key = api_key.strip() or secrets.api_key(spec.id)
     if spec.needs_key and not key:
         return {"ok": False, "error": "Guarda primero la clave para listar los modelos"}
-    headers = {"Accept": "application/json", "User-Agent": "LaTeX-Studio"}
+    headers = {"Accept": "application/json", "User-Agent": "OpenLeaf"}
     if key:
         if spec.models_auth == "anthropic":
             headers |= {"x-api-key": key, "anthropic-version": "2023-06-01"}
@@ -480,5 +480,5 @@ def build_model(provider: str, model: str, secrets: Secrets) -> BaseLlm:
     if spec.backend == "openai-compatible":
         kwargs["base_url"] = secrets.base_url(spec)
     if spec.backend == "openrouter":
-        kwargs["app_title"] = "LaTeX Studio"
+        kwargs["app_title"] = "OpenLeaf"
     return ModelRouter(**kwargs)

@@ -114,6 +114,8 @@ pub struct StatusModel {
     pub compile: CompileState,
     /// Estado del asistente IA.
     pub ai: AiState,
+    /// Versión nueva disponible en GitHub.
+    pub update: Option<String>,
 }
 
 impl Default for StatusModel {
@@ -129,6 +131,7 @@ impl Default for StatusModel {
             page_total: 0,
             compile: CompileState::Idle,
             ai: AiState::Stopped,
+            update: None,
         }
     }
 }

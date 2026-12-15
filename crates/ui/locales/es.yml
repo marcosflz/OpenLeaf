@@ -1,8 +1,8 @@
-# ui locales (es) — tablas de i18n del shell de LaTeX Studio (M1-A6).
+# ui locales (es) — tablas de i18n del shell de OpenLeaf (M1-A6).
 # rust-i18n v1: el árbol de claves es directo; el idioma lo da el nombre del fichero.
 ui:
   app:
-    title: "LaTeX Studio"
+    title: "OpenLeaf"
     engine:
       ready: "TeX Live"
       missing: "TeX Live no encontrado"
@@ -157,7 +157,8 @@ ui:
       reset_layout: "Restablecer la disposición de paneles"
       configure_ai: "Configurar proveedores de IA"
       shortcuts: "Ver atajos de teclado"
-      about: "Acerca de LaTeX Studio"
+      check_updates: "Buscar actualizaciones"
+      about: "Acerca de OpenLeaf"
       quit: "Salir"
     settings:
       title: "Ajustes"
@@ -250,7 +251,7 @@ ui:
       ai_hint: "Asistente LaTeX integrado: modelo predeterminado y comportamiento. Los proveedores se configuran en «Claves de API» y «Suscripciones»."
       ai_exe: "Asistente"
       ai_exe_found: "Instalado"
-      ai_exe_missing: "No instalado. Reinstala LaTeX Studio (en desarrollo: make agent o uv sync en python/)."
+      ai_exe_missing: "No instalado. Reinstala OpenLeaf (en desarrollo: make agent o uv sync en python/)."
       ai_providers: "Proveedores"
       ai_providers_summary: "Activos: %{api} con clave de API y %{subscriptions} de suscripción. Pueden estar varios activos a la vez."
       ai_no_providers: "Aún no hay ningún proveedor activo: añade uno en «Claves de API» o «Suscripciones»."
@@ -312,7 +313,7 @@ ui:
         chatgpt_login: "Iniciar sesión con ChatGPT"
         chatgpt_relink: "Volver a vincular"
         chatgpt_logout: "Desvincular"
-        chatgpt_waiting: "Se abrió el navegador. Autoriza LaTeX Studio en ChatGPT; esta tarjeta se actualiza sola (hasta 5 minutos)."
+        chatgpt_waiting: "Se abrió el navegador. Autoriza OpenLeaf en ChatGPT; esta tarjeta se actualiza sola (hasta 5 minutos)."
         chatgpt_linked: "Cuenta de ChatGPT vinculada: %{account}."
         chatgpt_unlinked: "Cuenta de ChatGPT desvinculada."
       ai_probe: "Probar modelo"
@@ -347,6 +348,8 @@ ui:
       error_permission: "Preset de permisos «%{value}» desconocido."
 
       advanced_hint: "Diagnóstico y acceso directo a los archivos de configuración."
+      check_updates: "Buscar actualizaciones al iniciar"
+      check_updates_hint: "Consulta la última versión publicada en GitHub. Nada se instala sin tu confirmación."
       log_level: "Nivel de log"
       log_level_hint: "Se guarda en settings.json para el diagnóstico."
       config_path: "Configuración"
@@ -387,8 +390,32 @@ ui:
       empty: "No hay carpetas dentro de workspace/."
       current: "Proyecto actual"
     window:
-      root_error_title: "No se pudo iniciar LaTeX Studio"
-      root_error_hint: "Define LATESTUDIO_ROOT apuntando a la carpeta portable de LaTeX Studio."
+      root_error_title: "No se pudo iniciar OpenLeaf"
+      root_error_hint: "Define OPENLEAF_ROOT apuntando a la carpeta portable de OpenLeaf."
+    updates:
+      menu: "Buscar actualizaciones…"
+      badge: "Actualizar a %{version}"
+      badge_tooltip: "Hay una versión nueva de OpenLeaf. Pulsa para ver los cambios e instalarla."
+      checking: "Buscando actualizaciones…"
+      up_to_date: "Ya tienes la última versión (%{version})."
+      available: "OpenLeaf %{version} está disponible. Pulsa «Actualizar» en la barra inferior."
+      check_failed: "No se pudo buscar actualizaciones: %{error}"
+      title: "Actualizar OpenLeaf"
+      summary: "Tienes la %{current} y está disponible la %{version} (%{size} MB)."
+      summary_no_size: "Tienes la %{current} y está disponible la %{version}."
+      install_now: "Instalar ahora"
+      restart_note: "OpenLeaf se cerrará, se actualizará y volverá a abrirse. Tus proyectos, ajustes y motor LaTeX no se tocan."
+      portable_note: "Esta copia no se instaló con el instalador de OpenLeaf, así que no puede actualizarse sola. Descarga la versión nueva desde GitHub."
+      no_installer_note: "Esta versión no incluye un instalador verificable. Descárgala desde GitHub."
+      notes: "Novedades"
+      later: "Más tarde"
+      view: "Ver en GitHub"
+      install: "Descargar e instalar"
+      downloading: "Descargando… %{percent} %"
+      verifying: "Comprobando la descarga…"
+      cancel: "Cancelar descarga"
+      ready: "La actualización está lista. Cierra o guarda los documentos pendientes para instalarla."
+      failed: "No se pudo actualizar: %{error}"
     # Textos de menús, editor, visor, problemas y diálogos (0.3).
     text:
       abrir_ajustes: "Abrir Ajustes"
@@ -398,7 +425,7 @@ ui:
       abrir_carpeta_2: "Abrir carpeta…"
       abrir_en_el_visor_externo: "Abrir en el visor externo"
       abrir_en_visor_externo: "Abrir en visor externo"
-      acerca_de_latex_studio: "Acerca de LaTeX Studio"
+      acerca_de_openleaf: "Acerca de OpenLeaf"
       acercar_ctrl_rueda: "Acercar (Ctrl+rueda)"
       ajustar_a_la_pagina: "Ajustar a la página"
       ajustar_al_ancho: "Ajustar al ancho"
@@ -420,7 +447,7 @@ ui:
       cargando_pdf: "Cargando PDF…"
       cerrar: "Cerrar"
       cerrar_la_busqueda: "Cerrar la búsqueda"
-      cerrar_latex_studio: "Cerrar LaTeX Studio"
+      cerrar_openleaf: "Cerrar OpenLeaf"
       cerrar_pestana: "Cerrar pestaña"
       cerrar_pestana_ctrl_w: "Cerrar pestaña (Ctrl+W)"
       chat_ia: "Chat IA"

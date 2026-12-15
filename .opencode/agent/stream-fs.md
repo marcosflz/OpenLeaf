@@ -1,5 +1,5 @@
 ---
-description: Stream F del swarm LaTeX Studio (FS/proyectos, crate lsx-core). Ejecuta FsService, watcher, proyectos, recientes, plantillas y búsqueda en archivos tocando solo crates/core.
+description: Stream F del swarm OpenLeaf (FS/proyectos, crate lsx-core). Ejecuta FsService, watcher, proyectos, recientes, plantillas y búsqueda en archivos tocando solo crates/core.
 mode: subagent
 ---
 

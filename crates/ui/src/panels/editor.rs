@@ -1975,7 +1975,7 @@ impl EditorPanel {
                         div()
                             .text_size(px(26.))
                             .font_weight(FontWeight::LIGHT)
-                            .child("LaTeX Studio"),
+                            .child("OpenLeaf"),
                     )
                     .child(
                         div().text_size(px(13.)).text_color(muted).child(

@@ -1,10 +1,10 @@
-//! Raíz portable de LaTeX Studio (M1-A0).
+//! Raíz portable de OpenLeaf (M1-A0).
 //!
 //! El producto se distribuye como una carpeta portable:
 //!
 //! ```text
-//! latex-ide/
-//!   latex-studio.exe      ← el binario vive en la raíz
+//! openleaf/
+//!   openleaf.exe      ← el binario vive en la raíz
 //!   tex/                  ← TeX Live reducido
 //!   agent/                ← agente LaTeX: python/ (embebido), lib/ (nas-adk), lsx_agent/
 //!   workspace/            ← proyectos del usuario
@@ -15,8 +15,8 @@
 //! [`PortableRoot`] localiza esa carpeta una sola vez en el arranque y expone
 //! rutas derivadas. Orden de detección (`INTERFACES.md` §2):
 //!
-//! 1. `LATESTUDIO_ROOT` (override explícita; se acepta también el nombre
-//!    histórico `LATEX_STUDIO_ROOT` del borrador de interfaces).
+//! 1. `OPENLEAF_ROOT` (override explícita; se aceptan también los nombres
+//!    anteriores al cambio de marca, `LATESTUDIO_ROOT` y `LATEX_STUDIO_ROOT`).
 //! 2. Directorio del ejecutable, si **parece** una raíz portable (contiene
 //!    `tex/`, `agent/`, `workspace/` o `config/`).
 //! 3. Raíz del repo (`CARGO_MANIFEST_DIR/../..`), solo si existe: es el modo
@@ -27,9 +27,9 @@
 use std::path::{Path, PathBuf};
 
 /// Variable de entorno que fuerza la raíz portable.
-pub const ENV_ROOT: &str = "LATESTUDIO_ROOT";
-/// Nombre histórico del borrador (`INTERFACES.md` §2); se acepta por compat.
-pub const ENV_ROOT_LEGACY: &str = "LATEX_STUDIO_ROOT";
+pub const ENV_ROOT: &str = "OPENLEAF_ROOT";
+/// Nombres anteriores (cuando la app era «LaTeX Studio»); se aceptan por compat.
+pub const ENV_ROOT_LEGACY: [&str; 2] = ["LATESTUDIO_ROOT", "LATEX_STUDIO_ROOT"];
 
 /// Constructores de carpetas que identifican una raíz portable.
 const ROOT_MARKERS: [&str; 4] = ["tex", "agent", "workspace", "config"];
@@ -38,7 +38,7 @@ const ROOT_MARKERS: [&str; 4] = ["tex", "agent", "workspace", "config"];
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum RootError {
     /// No hay override válida, ni raíz junto al ejecutable, ni repo de desarrollo.
-    #[error("no se encontró la raíz portable de LaTeX Studio (prueba a definir {ENV_ROOT})")]
+    #[error("no se encontró la raíz portable de OpenLeaf (prueba a definir {ENV_ROOT})")]
     NotFound,
     /// La raíz existe pero no se puede escribir (config/ y logs/ viven ahí).
     #[error("la raíz portable no admite escritura: {}", .0.display())]
@@ -53,7 +53,7 @@ impl PortableRoot {
     /// Detecta la raíz portable según el orden documentado en el módulo.
     pub fn detect() -> Result<Self, RootError> {
         let env = std::env::var_os(ENV_ROOT)
-            .or_else(|| std::env::var_os(ENV_ROOT_LEGACY))
+            .or_else(|| ENV_ROOT_LEGACY.into_iter().find_map(std::env::var_os))
             .map(PathBuf::from);
         let exe_dir = std::env::current_exe()
             .ok()

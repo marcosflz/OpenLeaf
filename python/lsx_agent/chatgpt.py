@@ -38,7 +38,7 @@ if TYPE_CHECKING:
 log = logging.getLogger("lsx_agent")
 
 PROVIDER = "chatgpt"
-APP_NAME = "LaTeX Studio"
+APP_NAME = "OpenLeaf"
 #: Margen antes de la caducidad con el que se refresca el token (s).
 REFRESH_MARGIN = 300.0
 #: Tiempo máximo para completar el inicio de sesión en el navegador (s).
@@ -47,7 +47,7 @@ CALLBACK_HOST = "127.0.0.1"
 CALLBACK_PORT = 1455
 
 _DONE_PAGE = (
-    "<!doctype html><meta charset=utf-8><title>LaTeX Studio</title>"
+    "<!doctype html><meta charset=utf-8><title>OpenLeaf</title>"
     "<body style='font-family:system-ui;padding:3rem'>"
     "<h2>{title}</h2><p>{body}</p></body>"
 )
@@ -192,7 +192,7 @@ def _wait_for_callback(timeout: float) -> str:
             received["url"] = f"http://{CALLBACK_HOST}:{CALLBACK_PORT}{self.path}"
             page = _DONE_PAGE.format(
                 title="Listo",
-                body="Ya puedes cerrar esta pestaña y volver a LaTeX Studio.",
+                body="Ya puedes cerrar esta pestaña y volver a OpenLeaf.",
             )
             body = page.encode("utf-8")
             self.send_response(200)
@@ -248,7 +248,7 @@ def login(secrets: Secrets, *, open_browser: bool = True) -> dict[str, Any]:
         creds = asyncio.run(oauth.exchange_code(redirect, pending))
     except LlmPermissionError as error:
         raise ChatGptError(
-            "No se activó el uso del plan de ChatGPT para LaTeX Studio, o tu cuenta no puede usarlo."
+            "No se activó el uso del plan de ChatGPT para OpenLeaf, o tu cuenta no puede usarlo."
         ) from error
     except LlmAuthError as error:
         raise ChatGptError(

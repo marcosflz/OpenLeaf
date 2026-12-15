@@ -3,11 +3,11 @@
 //! montado en una ventana propia, con disparadores para los criterios del gate:
 //!
 //! ```text
-//! cargo run --release -p latex-studio --bin spike-pdf            # multipage (30 págs)
-//! cargo run --release -p latex-studio --bin spike-pdf -- bench   # mide scroll (fps)
-//! cargo run --release -p latex-studio --bin spike-pdf -- sync    # cv + SyncTeX forward
-//! cargo run --release -p latex-studio --bin spike-pdf -- multipage --page 12
-//! cargo run --release -p latex-studio --bin spike-pdf -- multipage --page 12 --recompile-after 6
+//! cargo run --release -p openleaf --bin spike-pdf            # multipage (30 págs)
+//! cargo run --release -p openleaf --bin spike-pdf -- bench   # mide scroll (fps)
+//! cargo run --release -p openleaf --bin spike-pdf -- sync    # cv + SyncTeX forward
+//! cargo run --release -p openleaf --bin spike-pdf -- multipage --page 12
+//! cargo run --release -p openleaf --bin spike-pdf -- multipage --page 12 --recompile-after 6
 //! ```
 //!
 //! Botones: recompilar simulado (mtime nuevo → recarga C3 conservando scroll),
@@ -339,7 +339,7 @@ impl Render for SpikeC1 {
             .child(
                 div()
                     .text_sm()
-                    .child("LaTeX Studio — M1-C · visor PDF (panel de producción)"),
+                    .child("OpenLeaf — M1-C · visor PDF (panel de producción)"),
             )
             .child(div().flex_1())
             .child(
@@ -458,7 +458,7 @@ fn main() {
             gpui_kit::init(cx);
             let options = WindowOptions {
                 titlebar: Some(TitlebarOptions {
-                    title: Some("LaTeX Studio — M1-C visor PDF".into()),
+                    title: Some("OpenLeaf — M1-C visor PDF".into()),
                     ..Default::default()
                 }),
                 window_bounds: Some(WindowBounds::Windowed(Bounds {

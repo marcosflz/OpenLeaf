@@ -51,7 +51,7 @@ async def probe(target: str, secrets: Secrets) -> dict[str, object]:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="lsx_agent", description="Agente LaTeX de LaTeX Studio")
+    parser = argparse.ArgumentParser(prog="lsx_agent", description="Agente LaTeX de OpenLeaf")
     parser.add_argument("--data-dir", type=Path, required=True, help="sesiones y checkpoints")
     parser.add_argument("--secrets", type=Path, default=None, help="config/secrets/ai.json")
     parser.add_argument("--skills", type=Path, default=None, help="assets/skills")

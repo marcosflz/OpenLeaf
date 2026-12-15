@@ -324,7 +324,7 @@ pub enum AiSetupError {
     Root(String),
     /// Falta el intérprete del agente.
     #[error(
-        "no se encontró el asistente en {0}. Reinstala LaTeX Studio (o ejecuta `make agent` en desarrollo)"
+        "no se encontró el asistente en {0}. Reinstala OpenLeaf (o ejecuta `make agent` en desarrollo)"
     )]
     MissingExe(String),
     /// Falta una ruta que la acción necesita.

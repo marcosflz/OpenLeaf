@@ -1,6 +1,6 @@
 ---
 name: lsx-quality-gates
-description: Usar antes de cerrar cualquier tarea o PR de LaTeX Studio y al preparar un gate de hito — comandos exactos de fmt, clippy, nextest, deny, taplo y typos, tests de integración con LSX_TEST_TEXLIVE, cómo correr tests UI con TestAppContext, cuándo actualizar snapshots de insta, presupuestos de rendimiento de docs/plan/PLAN-MAESTRO.md §6.3 y plantilla de evidencia e informes de gate en docs/qa/reports.
+description: Usar antes de cerrar cualquier tarea o PR de OpenLeaf y al preparar un gate de hito — comandos exactos de fmt, clippy, nextest, deny, taplo y typos, tests de integración con LSX_TEST_TEXLIVE, cómo correr tests UI con TestAppContext, cuándo actualizar snapshots de insta, presupuestos de rendimiento de docs/plan/PLAN-MAESTRO.md §6.3 y plantilla de evidencia e informes de gate en docs/qa/reports.
 ---
 
 # Gates y evidencia

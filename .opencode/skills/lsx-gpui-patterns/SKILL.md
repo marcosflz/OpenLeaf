@@ -1,9 +1,9 @@
 ---
 name: lsx-gpui-patterns
-description: Usar cuando se toque cualquier superficie GPUI de LaTeX Studio (streams A y B) — ownership de entidades por panel, patrón reducer (estado, evento) → estado, puente tokio→GPUI con async_channel y cx.spawn, cuándo llamar cx.notify, registro de actions y keybinds, tests con TestAppContext y repaso de antipatrones como bloquear el hilo UI o repaint storms. Leer antes los Coding Guides del skill oficial gpui-kit.
+description: Usar cuando se toque cualquier superficie GPUI de OpenLeaf (streams A y B) — ownership de entidades por panel, patrón reducer (estado, evento) → estado, puente tokio→GPUI con async_channel y cx.spawn, cuándo llamar cx.notify, registro de actions y keybinds, tests con TestAppContext y repaso de antipatrones como bloquear el hilo UI o repaint storms. Leer antes los Coding Guides del skill oficial gpui-kit.
 ---
 
-# Patrones GPUI de LaTeX Studio
+# Patrones GPUI de OpenLeaf
 
 Normativo primero: Coding Guides del skill oficial `gpui-kit` (`.opencode/skills/gpui-kit/references/coding-guides.md`) y Design Guides (`gpui-kit-design-guides`) antes de decidir estado, API o UI.
 Fuentes del proyecto: `docs/plan/PLAN-MAESTRO.md` §5.2–§5.3, `docs/plan/INTERFACES.md` §8.

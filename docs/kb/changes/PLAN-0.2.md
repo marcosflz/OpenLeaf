@@ -276,6 +276,13 @@ verified: true
   - en nas-adk, importar `fcntl`/`termios` de forma perezosa (para retirar el shim).
 - **Evidencia:** CHG-0019.
 
+### P3-UPD-1 / P3-BRAND-1 — Actualización desde la app y nombre OpenLeaf
+
+- **Estado:** ✅ DONE (2026-12-13)
+- **Entrega:** actualizador en la app, `/LSXUPDATE=1` en el instalador y cambio de nombre.
+- **Pendiente:** prueba completa con una release posterior a la 0.3.2.
+- **Evidencia:** CHG-0021.
+
 ## Orden de ejecución del swarm
 
 1. **O-KB** (orchestrator): OKF + AGENTS + plan. ✅

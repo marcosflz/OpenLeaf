@@ -1,4 +1,4 @@
-# Índice del OKF — LaTeX Studio / OpenLeaf
+# Índice del OKF — OpenLeaf
 
 > **Empieza aquí.** Busca por la pregunta que tienes, no por el nombre del archivo.
 > Estado vivo: `docs/board.md` · Plan incremental: `changes/PLAN-0.2.md` · Historia: `changes/CHANGELOG.md`.
@@ -29,7 +29,7 @@
 
 | ID | Nota | Estado | Actualizado |
 |---|---|---|---|
-| `kb/product/que-es` | [Qué es LaTeX Studio](product/01-que-es.md) | stable | 2026-10-24 |
+| `kb/product/que-es` | [Qué es OpenLeaf](product/01-que-es.md) | stable | 2026-10-24 |
 | `kb/product/promesas-ux` | [Promesas de experiencia](product/02-promesas-ux.md) | stable | 2026-10-24 |
 | `kb/product/primer-arranque` | [Primer arranque](product/03-primer-arranque.md) | draft | 2026-10-24 |
 

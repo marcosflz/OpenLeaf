@@ -1,5 +1,5 @@
 ---
-description: QA verifier del swarm LaTeX Studio. Verifica ramas y PRs contra el DoD, ejecuta gates y E2E con evidencia, hace pruebas adversariales y escribe informes en docs/qa/reports. Nunca arregla código.
+description: QA verifier del swarm OpenLeaf. Verifica ramas y PRs contra el DoD, ejecuta gates y E2E con evidencia, hace pruebas adversariales y escribe informes en docs/qa/reports. Nunca arregla código.
 mode: subagent
 ---
 

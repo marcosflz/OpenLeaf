@@ -1,4 +1,4 @@
-# Handoff — continuar LaTeX Studio (OpenLeaf) desde otro PC
+# Handoff — continuar OpenLeaf (OpenLeaf) desde otro PC
 
 > Este documento es para una sesión **nueva** de opencode que no conoce el historial de chat.
 > La fuente de verdad del estado es `docs/board.md`; aquí está el contexto mínimo para
@@ -6,11 +6,11 @@
 
 ## Qué es
 
-**LaTeX Studio** es un IDE LaTeX nativo para Windows: Rust + GPUI (gpui-kit 0.7.3), visor PDF
+**OpenLeaf** es un IDE LaTeX nativo para Windows: Rust + GPUI (gpui-kit 0.7.3), visor PDF
 propio (hayro), chat IA sobre **opencode portable** (`agent/opencode.exe`, 1.18.30) y
 distribución portable con TeX Live reducido. El repositorio se llama **OpenLeaf**
 (`https://github.com/marcosflz/OpenLeaf`), pero el producto y los binarios siguen llamándose
-`latex-studio`.
+`openleaf`.
 
 ## Estado al cerrar el relevo (2026-10-18)
 
@@ -29,7 +29,7 @@ distribución portable con TeX Live reducido. El repositorio se llama **OpenLeaf
 ```powershell
 git clone https://github.com/marcosflz/OpenLeaf.git
 cd OpenLeaf
-cargo build --release -p latex-studio      # primera vez: 15-25 min (GPUI)
+cargo build --release -p openleaf      # primera vez: 15-25 min (GPUI)
 cargo test --workspace                      # nextest no está instalado aquí
 ```
 
@@ -37,7 +37,7 @@ cargo test --workspace                      # nextest no está instalado aquí
 
 | Activo | Tamaño | Cómo conseguirlo |
 |---|---|---|
-| `tex\` (TeX Live reducido) | 4,4 GB | copiar del otro PC, o `LATESTUDIO_ROOT` apuntando a un TeX Live existente |
+| `tex\` (TeX Live reducido) | 4,4 GB | copiar del otro PC, o `OPENLEAF_ROOT` apuntando a un TeX Live existente |
 | `agent\opencode.exe` | 171 MB | `curl -L -o opencode.zip https://github.com/sst/opencode/releases/download/v1.18.30/opencode-windows-x64.zip` y extraer como `agent\opencode.exe` (es lo que hace la Action) |
 | `workspace\` (proyectos) | — | tus documentos; el repo no los lleva |
 | `config\settings.json` | — | se genera en el primer arranque |
@@ -51,11 +51,11 @@ de ello al terminar.
    - Ejecutar el workflow: en GitHub, *Actions → installer → Run workflow*, o
      `git tag v0.1.0 && git push origin v0.1.0`.
    - El job descarga el agente de `OPENCODE_VERSION` (v1.18.30), compila en release, monta
-     `dist\latex-ide` con `cargo xtask dist --no-tex --no-zip --clean`, instala Inno Setup 6
-     por Chocolatey, compila `installer\latex-studio.iss` y publica el artifact
-     `latex-studio-installer` (`Setup.exe` + `.sha256` + `SHA256SUMS.txt` + `VERSION`).
+     `dist\openleaf` con `cargo xtask dist --no-tex --no-zip --clean`, instala Inno Setup 6
+     por Chocolatey, compila `installer\openleaf.iss` y publica el artifact
+     `openleaf-installer` (`Setup.exe` + `.sha256` + `SHA256SUMS.txt` + `VERSION`).
    - Si falla, arreglar el workflow (lo más probable: `-Version` o `choco install innosetup`).
-   - Descargar el artifact, instalarlo en `%LOCALAPPDATA%\LaTeX Studio` y verificar el DoD.
+   - Descargar el artifact, instalarlo en `%LOCALAPPDATA%\OpenLeaf` y verificar el DoD.
 2. **Validaciones manuales que el usuario tiene pendientes** (lista completa en
    `docs/qa/reports/M2-feedback-2026-10-18-chat-dock-skills.md` §3 y `docs/qa/e2e.md` pasos
    5b-5d y 7b-7f): `Enter`/`Shift+Enter`, preset de permisos sin modal, ↩ revert + deshacer,
@@ -69,7 +69,7 @@ de ello al terminar.
 ## DoD del instalador (M3-1/M3-2)
 
 - [ ] El workflow `installer` termina en verde y publica el artifact.
-- [ ] `Setup.exe` instala **por usuario** (sin UAC) en `%LOCALAPPDATA%\LaTeX Studio`.
+- [ ] `Setup.exe` instala **por usuario** (sin UAC) en `%LOCALAPPDATA%\OpenLeaf`.
 - [ ] La app arranca desde ahí: encuentra `agent\opencode.exe` y `assets\skills` (el chat
       responde y `config\opencode.runtime.json` se genera con `skills.paths`).
 - [ ] Con `tex\` copiado, compila un proyecto del usuario (botón **Compilar**) y el visor

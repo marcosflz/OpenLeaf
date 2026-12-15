@@ -1,12 +1,12 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
-//! LaTeX Studio — binario principal.
+//! OpenLeaf — binario principal.
 //!
 //! Wiring de M1 (stream A): detecta la raíz portable, carga
 //! `config/settings.json`, prepara tema/idioma y abre la ventana con
 //! [`lsx_ui::app::AppRoot`] (dock de 4 paneles, toolbar, status bar).
 //!
 //! Si la raíz portable no se encuentra, se muestra una ventana de error con
-//! la instrucción para fijar `LATESTUDIO_ROOT` (los chequeos completos de
+//! la instrucción para fijar `OPENLEAF_ROOT` (los chequeos completos de
 //! primer arranque son de M3-3).
 
 use gpui_kit::component::{ActiveTheme as _, StyledExt as _, TitleBar, alert::Alert};
@@ -39,7 +39,7 @@ fn main() {
                 window_bounds: Some(lsx_ui::app::initial_window_bounds(&settings.ui.window, cx)),
                 window_min_size: Some(size(px(960.), px(600.))),
                 titlebar: Some(TitlebarOptions {
-                    title: Some("LaTeX Studio".into()),
+                    title: Some("OpenLeaf".into()),
                     ..TitleBar::title_bar_options()
                 }),
                 ..TitleBar::window_options()
@@ -98,7 +98,7 @@ fn open_error_window(cx: &mut App, message: String) {
             size(px(680.), px(240.)),
         ))),
         titlebar: Some(TitlebarOptions {
-            title: Some("LaTeX Studio".into()),
+            title: Some("OpenLeaf".into()),
             ..TitleBar::title_bar_options()
         }),
         ..TitleBar::window_options()
