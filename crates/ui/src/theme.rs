@@ -48,7 +48,7 @@ pub mod tokens {
     pub const RADIUS: f32 = 4.;
 
     /// Alto de fila del árbol (VS Code Explorer ≈ 22 px lógicos).
-    pub const TREE_ROW_HEIGHT: f32 = 22.;
+    pub const TREE_ROW_HEIGHT: f32 = 25.;
     /// Tamaño de fuente de las filas del árbol (≈13 px).
     pub const TREE_FONT_SIZE: f32 = 13.;
     /// Sangría extra por nivel de profundidad (≈10 px).
@@ -206,21 +206,21 @@ struct Palette {
 }
 
 const DARK: Palette = Palette {
-    editor: 0x1F1F1F,
-    chrome: 0x181818,
-    border: 0x2B2B2B,
-    text: 0xCCCCCC,
+    editor: 0x191F28,
+    chrome: 0x121821,
+    border: 0x293443,
+    text: 0xD6DFEB,
     text_strong: 0xFFFFFF,
-    text_muted: 0x9D9D9D,
-    muted: 0x2B2B2B,
-    popover: 0x202020,
-    input_border: 0x3C3C3C,
-    control: 0x313131,
-    control_hover: 0x3C3C3C,
+    text_muted: 0xA1B1C5,
+    muted: 0x293443,
+    popover: 0x1E2733,
+    input_border: 0x38485C,
+    control: 0x263344,
+    control_hover: 0x38485C,
     scroll_thumb: 0x7979_7966,
     scroll_thumb_hover: 0x6464_64B3,
-    active_line: 0x282828,
-    line_number: 0x6E7681,
+    active_line: 0x222E3C,
+    line_number: 0x8293AA,
 };
 
 const LIGHT: Palette = Palette {

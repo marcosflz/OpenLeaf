@@ -2,9 +2,12 @@
 id: kb/architecture/ui-shell
 title: Shell de cuatro hojas, paneles y estado visual
 status: stable
-updated: 2026-11-15
+updated: 2026-12-15
 source:
   - crates/ui/src/app.rs
+  - crates/ui/src/app/tools.rs
+  - crates/ui/src/app/terminal.rs
+  - crates/ui/src/project.rs
   - crates/ui/src/layout.rs
   - crates/ui/src/toolbar.rs
   - crates/ui/src/status_bar.rs
@@ -31,7 +34,7 @@ DockArea (split horizontal de 4 hojas; títulos en mayúsculas de 11 px)
   ├─ Tree   (cabecera = nombre del proyecto + árbol + dock inferior PROBLEMAS · SALIDA · SÍMBOLOS)
   ├─ Editor (pestañas + find/replace + diagnósticos; sin línea de estado propia)
   ├─ Pdf    (toolbar de 35 px: página, zoom, ancho/página; métricas solo con LSX_PDF_DEBUG=1)
-  └─ Chat   (modo · permisos · modelo · sesiones + conversación + composer)
+  └─ Agentes y terminales (pestañas IA, PowerShell y CMD)
 StatusBar (compilación · proyecto · Ln/Col · palabras · página · motor · IA)
 ```
 
@@ -41,6 +44,22 @@ StatusBar (compilación · proyecto · Ln/Col · palabras · página · motor ·
 - El motor TeX se muestra en la barra de estado; el bloque es accionable y abre el
   diálogo del motor.
 - `advanced.texBinOverride` y `advanced.pythonOverride` se aplican al resolver las rutas.
+
+## Carpetas e instancias
+
+- Abrir carpeta usa el selector nativo. El menú junto al nombre de la carpeta permite cerrarla.
+  Al inicio solo se restaura la última raíz explícita si existe. El menú conserva los proyectos
+  portables y recientes. La fachada guarda raíces externas absolutas y portables relativas.
+- Cambiar o cerrar pide confirmar el cierre de los procesos y guardar documentos pendientes.
+  Si el guardado falla se conserva la carpeta actual. Se cancela la compilación y se reemplaza
+  la vista raíz, con entidades y canales nuevos para el árbol, editor, PDF, compilador y agente.
+- La sesión, las copias y el archivo principal se separan en `config/folders/<hash>`.
+  La sesión común anterior se conserva en disco sin aplicarla a otra carpeta.
+- Cada pestaña IA posee un ChatPanel. Cada consola crea un pseudoterminal con portable-pty
+  y procesa la pantalla con vt100. La ruta de inicio permanece visible aunque se ejecute cd.
+  Ctrl+V pega, Ctrl+Mayús+C copia la pantalla y Ctrl+C interrumpe. Cerrar la pestaña cancela
+  su canal de entrada y el hilo propietario termina el proceso y libera ConPTY.
+- El árbol carga ramas al expandir y abre archivos con un clic o Intro.
 
 ## Layout persistido
 
@@ -65,7 +84,7 @@ StatusBar (compilación · proyecto · Ln/Col · palabras · página · motor ·
 
 - `theme::apply` sigue este orden: modo `dark`/`light`/`system` → `apply_palette` → `apply_accent`.
 - `apply_palette` fija las superficies VS Code «Dark Modern» / «Light Modern»:
-  - fondos: editor `#1F1F1F` y chrome `#181818` en oscuro; `#FFFFFF` y `#F8F8F8` en claro;
+  - fondos: editor `#191F28` y chrome `#121821` en oscuro; `#FFFFFF` y `#F8F8F8` en claro;
   - bordes, texto, pestañas, scrollbars y radio de 4 px;
   - colores del editor del kit (`highlight_theme.style`: fondo, línea activa, números).
 - Escala en `theme::tokens`: texto 11/12/13/14 y alturas 35 (título, cabecera, pestañas) y

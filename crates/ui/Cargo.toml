@@ -30,6 +30,8 @@ image = { version = "0.25", default-features = false }
 rfd.workspace = true
 # Actualizador (`updates.rs`): SHA-256 del instalador descargado.
 sha2.workspace = true
+portable-pty = "0.9"
+vt100 = "0.16"
 
 [dev-dependencies]
 # Tests de UI con `TestAppContext` (`#[gpui_kit::test]`): clics y teclado

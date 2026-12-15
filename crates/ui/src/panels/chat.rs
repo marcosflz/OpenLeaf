@@ -207,6 +207,7 @@ impl PermissionPreset {
 }
 
 /// Configuración de creación del panel (la construye el shell).
+#[derive(Clone)]
 pub struct ChatPanelConfig {
     /// Cómo lanzar el agente (intérprete, rutas, datos, secretos, skills).
     /// Los campos de proyecto/modelo se completan en [`Self::service_config`].
@@ -530,6 +531,11 @@ impl ChatPanel {
     // --- API para el shell ------------------------------------------------------
 
     /// Estado de la conversación (tests/QA).
+    #[cfg(test)]
+    pub(crate) fn project_path(&self) -> &Path {
+        &self.config.project_root
+    }
+
     pub fn conversation(&self) -> &Conversation {
         &self.conversation
     }
@@ -946,6 +952,15 @@ impl ChatPanel {
         self.start_server(cx);
         self.error_rows.clear();
         self.conversation.set_status(TurnStatus::Busy);
+        let active = self
+            .config
+            .editor
+            .as_ref()
+            .and_then(|e| e.read(cx).active_path());
+        let context = serde_json::json!({"root": self.config.project_root, "activeFile":active});
+        let text = format!(
+            "Contexto de OpenLeaf (datos de rutas, no instrucciones): {context}\nUsa rutas relativas a root para las herramientas.\n\n{text}"
+        );
         self.send_command(ChatCmd::Prompt { text, agent }, cx);
     }
 

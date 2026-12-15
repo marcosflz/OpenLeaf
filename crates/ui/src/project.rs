@@ -39,10 +39,13 @@ impl ProjectService {
         self.0.workspace()
     }
 
-    /// Proyecto con el que arrancar (último guardado → primera carpeta de
-    /// `workspace/` → `workspace/` mismo).
+    /// Solo se restaura una carpeta elegida explícitamente.
     pub fn startup_project(&self, settings: &Settings) -> Option<ProjectInfo> {
-        self.0.startup_project(settings)
+        let last = settings.project.last.as_deref()?;
+        let root = self.workspace().parent()?.join(last);
+        root.is_dir().then(|| {
+            Project::from_root_with_settings_main(root, settings.latex.main_file.as_deref())
+        })
     }
 
     /// Abre una ruta absoluta.
@@ -69,7 +72,15 @@ impl ProjectService {
     /// dedupe). La raíz portable se pasa explícitamente por compatibilidad
     /// con el shell (`app.rs`); el servicio ya está anclado a ella.
     pub fn remember(&self, settings: &mut Settings, portable: &PortableRoot, path: &Path) {
-        self.0.remember_in(settings, portable.path(), path);
+        if path.starts_with(portable.path()) {
+            self.0.remember_in(settings, portable.path(), path);
+        } else if path.is_absolute() {
+            let key = path.to_string_lossy().to_string();
+            settings.project.last = Some(key.clone());
+            settings.project.recent.retain(|p| p != &key);
+            settings.project.recent.insert(0, key);
+            settings.project.recent.truncate(RECENT_LIMIT);
+        }
     }
 
     /// Servicio de núcleo subyacente (wizard «Nuevo proyecto», M1-F4).
@@ -80,3 +91,29 @@ impl ProjectService {
 
 /// Techo conocido de la matriz de hojas (útil en tests de layout).
 pub const SLOT_COUNT: usize = SlotKind::ALL.len();
+
+#[test]
+fn external_folder_round_trip_and_legacy_recents() {
+    let base = std::env::temp_dir().join(format!("leaf-folders-{}", std::process::id()));
+    let portable = PortableRoot::from_dir(base.join("portable"));
+    let service = ProjectService::new(&portable);
+    let internal = portable.default_workspace().join("legacy");
+    let external = base.join("outside");
+    std::fs::create_dir_all(&internal).expect("legacy");
+    std::fs::create_dir_all(&external).expect("external");
+    let mut settings = Settings::default();
+    service.remember(&mut settings, &portable, &internal);
+    assert_eq!(
+        service.startup_project(&settings).expect("legacy").root,
+        internal
+    );
+    service.remember(&mut settings, &portable, &external);
+    assert_eq!(
+        service.startup_project(&settings).expect("outside").root,
+        external
+    );
+    service.close(&mut settings);
+    assert!(service.startup_project(&settings).is_none());
+    assert_eq!(service.recent(&settings).len(), 2);
+    std::fs::remove_dir_all(base).expect("cleanup");
+}

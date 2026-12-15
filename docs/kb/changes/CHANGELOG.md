@@ -2,7 +2,7 @@
 id: kb/changes/changelog
 title: Changelog incremental de OpenLeaf
 status: stable
-updated: 2026-12-13
+updated: 2026-12-15
 source:
   - docs/kb/changes/PLAN-0.2.md
   - git log
@@ -16,6 +16,15 @@ verified: true
 > Registro incremental de cambios con **porqué**, **territorio** y **evidencia**.
 > Formato: `CHG-NNNN`. Estado: `planned` · `doing` · `done` · `reverted`.
 > El estado vivo de las tareas está en `PLAN-0.2.md`; aquí queda la historia.
+
+## CHG-0022 — Carpetas locales, agente y terminales
+
+2026-12-15 · Validado localmente · lsx-ui
+
+El cambio de proyecto solo sustituía el árbol. Se reconstruye el shell para mantener una
+única raíz y se aíslan sesiones y copias. Se actualizan el tema oscuro, el explorador y el
+panel derecho con pestañas de agente y ConPTY. Evidencia en las pruebas de project, app
+y app::terminal. Cargo test superó 360 pruebas (5 omitidas), incluidos CMD y PowerShell en carpetas con espacios. Formato, Clippy y OKF correctos. Captura local de escritorio en `shots/shell-terminal.png` (sin versionar). [Funcionamiento](../architecture/06-ui-shell.md).
 
 ## CHG-0021 — Actualización desde la app y cambio de nombre a OpenLeaf (0.3.2)
 

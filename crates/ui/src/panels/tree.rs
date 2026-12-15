@@ -71,7 +71,7 @@ pub enum TreeOpenKind {
 /// Evento del panel de árbol hacia el shell (M1-F2/F4).
 #[derive(Clone, Debug)]
 pub enum TreePanelEvent {
-    /// Doble clic o Enter sobre un archivo de texto o un `.pdf`: el shell lo abre en el
+    /// Clic o Enter sobre un archivo de texto o un `.pdf`: el shell lo abre en el
     /// editor o en el visor (el panel no hace I/O fuera de su proyecto).
     OpenFile { rel: PathBuf, kind: TreeOpenKind },
     /// El wizard «Nuevo proyecto» creó `project` y el panel lo adoptó: el
@@ -151,9 +151,11 @@ impl TreePanel {
                 view.rebuild_tree(cx);
             }
         });
-        let tree_sub = cx.subscribe(&tree, |view, _state, event: &TreeEvent, _cx| match event {
+        let tree_sub = cx.subscribe(&tree, |view, _state, event: &TreeEvent, cx| match event {
             TreeEvent::Expanded(id) => {
-                view.expanded.insert(id.to_string());
+                if view.expanded.insert(id.to_string()) {
+                    view.rebuild_tree(cx);
+                }
             }
             TreeEvent::Collapsed(id) => {
                 view.expanded.remove(id.as_ref());
@@ -276,26 +278,12 @@ impl TreePanel {
         self.status.send(StatusMessage::Project {
             name: Some(name.clone()),
         });
-        self.expand_top_level(cx);
+        self.rebuild_tree(cx);
     }
 
     /// Recarga el árbol (botón de refresco / command palette).
     pub fn refresh(&mut self, cx: &mut Context<Self>) {
         self.last_action = String::new();
-        self.rebuild_tree(cx);
-    }
-
-    /// Expande las carpetas de primer nivel (primera impresión útil).
-    fn expand_top_level(&mut self, cx: &mut Context<Self>) {
-        if let Some(fs) = &self.fs
-            && let Ok(entries) = fs.list_dir(Path::new(""))
-        {
-            for entry in entries {
-                if entry.kind == EntryKind::Dir {
-                    self.expanded.insert(path_key(Path::new(&entry.name)));
-                }
-            }
-        }
         self.rebuild_tree(cx);
     }
 
@@ -335,36 +323,59 @@ impl TreePanel {
         };
 
         let mut item = TreeItem::new(id.clone(), name.to_owned()).expanded(expanded);
-        if let Ok(entries) = fs.list_dir(rel) {
-            for entry in entries {
-                let child_rel = rel.join(&entry.name);
-                match entry.kind {
-                    EntryKind::Dir => {
-                        let child = self.build_node(&child_rel, &entry.name, show_all, index);
-                        if filtered && !show_all && child.children.is_empty() {
-                            index.remove(&path_key(&child_rel));
-                            continue;
+        // El marcador conserva el chevron sin recorrer directorios cerrados.
+        if !expanded && !filtered {
+            item = item.child(TreeItem::new(format!("{id}/"), "…").disabled(true));
+            index.insert(id, item.clone());
+            return item;
+        }
+        match fs.list_dir(rel) {
+            Err(error) => {
+                item =
+                    item.child(TreeItem::new(format!("{id}/"), format!("⚠ {error}")).disabled(true))
+            }
+            Ok(entries) => {
+                for entry in entries {
+                    let child_rel = rel.join(&entry.name);
+                    match entry.kind {
+                        EntryKind::Dir => {
+                            let child = self.build_node(&child_rel, &entry.name, show_all, index);
+                            if filtered && !show_all && child.children.is_empty() {
+                                index.remove(&path_key(&child_rel));
+                                continue;
+                            }
+                            item = if child.children.is_empty() {
+                                // El kit decide «carpeta» por tener hijos; las
+                                // vacías necesitan un placeholder deshabilitado.
+                                let empty = TreeItem::new(
+                                    format!("{}/", path_key(&child_rel)),
+                                    rust_i18n::t!("ui.app.tree.empty_dir"),
+                                )
+                                .disabled(true);
+                                item.child(child.child(empty))
+                            } else {
+                                item.child(child)
+                            };
                         }
-                        item = if child.children.is_empty() {
-                            // El kit decide «carpeta» por tener hijos; las
-                            // vacías necesitan un placeholder deshabilitado.
-                            let empty = TreeItem::new(
-                                format!("{}/", path_key(&child_rel)),
-                                rust_i18n::t!("ui.app.tree.empty_dir"),
-                            )
-                            .disabled(true);
-                            item.child(child.child(empty))
-                        } else {
-                            item.child(child)
-                        };
-                    }
-                    EntryKind::File => {
-                        if show_all {
-                            item = item.child(TreeItem::new(path_key(&child_rel), entry.name));
+                        EntryKind::File => {
+                            if show_all {
+                                let key = path_key(&child_rel);
+                                let file = TreeItem::new(key.clone(), entry.name);
+                                index.insert(key, file.clone());
+                                item = item.child(file);
+                            }
                         }
                     }
                 }
             }
+        }
+        if id.is_empty() && item.children.is_empty() {
+            let label = if filtered {
+                "Sin coincidencias"
+            } else {
+                "Carpeta vacía"
+            };
+            item = item.child(TreeItem::new("/", label).disabled(true));
         }
         index.insert(id, item.clone());
         item
@@ -385,6 +396,29 @@ impl TreePanel {
                 state.set_selected_item(Some(item), cx);
             }
         });
+    }
+
+    pub(crate) fn reveal_file(&mut self, rel: &str, cx: &mut Context<Self>) {
+        let path = Path::new(rel);
+        let id = path_key(path);
+        if self.selected_id(cx) == Some(&id) {
+            return;
+        }
+        if !self.tree_index.contains_key(&id) {
+            self.expanded.extend(path.ancestors().skip(1).map(path_key));
+            self.rebuild_tree(cx);
+        }
+        if let Some(item) = self.tree_index.get(&id) {
+            self.tree
+                .update(cx, |state, cx| state.set_selected_item(Some(item), cx));
+        }
+    }
+
+    pub(crate) fn selected_id<'a>(&self, cx: &'a App) -> Option<&'a str> {
+        self.tree
+            .read(cx)
+            .selected_item()
+            .map(|item| item.id.as_ref())
     }
 
     /// Carpeta de destino para «nuevo archivo/carpeta» según la selección.
@@ -531,7 +565,7 @@ impl TreePanel {
         cx: &mut Context<Self>,
     ) {
         let name = project.name.clone();
-        self.set_project(project.clone(), cx);
+        // El shell valida los cambios pendientes antes de sustituir la raíz.
         window.push_notification(
             Notification::info(
                 rust_i18n::t!("ui.app.new_project.created", name = name).to_string(),
@@ -1296,7 +1330,7 @@ impl Render for TreePanel {
                         ),
                 );
 
-            // Doble clic en `.tex`/`.pdf` = abrir (M1-F2). El panel solo emite
+            // Clic en `.tex`/`.pdf` = abrir (M1-F2). El panel solo emite
             // el evento; el shell decide editor o visor.
             let openable = if is_dir {
                 None
@@ -1306,11 +1340,9 @@ impl Render for TreePanel {
             if let Some(kind) = openable {
                 let weak = weak_rows.clone();
                 let rel = PathBuf::from(entry.item().id.to_string());
-                item = item.on_click(move |event: &ClickEvent, _window, cx| {
-                    if event.click_count() >= 2 {
-                        let rel = rel.clone();
-                        let _ = weak.update(cx, |panel, cx| panel.emit_open(rel, kind, cx));
-                    }
+                item = item.on_click(move |_: &ClickEvent, _window, cx| {
+                    let rel = rel.clone();
+                    let _ = weak.update(cx, |panel, cx| panel.emit_open(rel, kind, cx));
                 });
             }
             item

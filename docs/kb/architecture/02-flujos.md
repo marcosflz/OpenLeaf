@@ -2,14 +2,14 @@
 id: kb/architecture/flujos
 title: Flujos de extremo a extremo (abrir, editar, compilar, ver, chatear)
 status: stable
-updated: 2026-10-24
+updated: 2026-12-15
 source:
   - crates/ui/src/app.rs
-  - crates/latex/src/controller.rs
+  - crates/latex/src/queue.rs
   - crates/chat/src/service.rs
   - docs/plan/INTERFACES.md §8
 tags: [arquitectura, flujos]
-related: [kb/architecture/crates, kb/architecture/chat-opencode]
+related: [kb/architecture/crates, kb/architecture/chat-agente]
 verified: true
 ---
 
@@ -20,7 +20,7 @@ verified: true
 1. `app/src/main.rs` detecta `PortableRoot`, carga `Settings` y aplica el tema.
 2. Abre la ventana (`AppRoot`) con el dock de cuatro hojas.
 3. `AppRoot::new` crea árbol, editor, PDF, chat, problemas y símbolos; conecta eventos.
-4. `ProjectService::startup_project` restaura el último proyecto o cae al workspace.
+4. `ProjectService::startup_project` de la UI restaura la última carpeta válida o deja la ventana sin carpeta.
 5. `ensure_layout()` crea `workspace/` y `config/` si faltan.
 
 ## Abrir y editar
@@ -50,10 +50,7 @@ verified: true
 
 ## Chatear
 
-- `ChatSupervisor` arranca `opencode serve` en un puerto libre con password y job object.
-- `ChatService` consume SSE (`/event`), reduce a `ChatEvent` y mantiene la sesión.
-- El panel pinta mensajes, razonamiento plegado, tool cards y permisos.
-- Aprobar un permiso llama `POST /session/:id/permissions/:permissionID`; si el preset es
-  `project`/`all`, el panel responde solo.
-- “Arreglar con IA” compone un prompt con diagnósticos y cola del log, y usa el agente
-  `latex-fix`.
+El panel abre sesiones en la raíz activa y añade al prompt la raíz y el archivo relativo.
+El supervisor arranca el agente Python en su directorio aislado y usa NDJSON. El agente
+resuelve las herramientas según el directorio de sesión y conserva las confirmaciones de
+escritura. Ver [agente](04-chat-agente.md) y [cambio de carpeta](06-ui-shell.md).

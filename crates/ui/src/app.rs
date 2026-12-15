@@ -230,6 +230,16 @@ pub struct AppRoot {
     _window_events: Vec<Subscription>,
 }
 
+fn folder_state(portable: &PortableRoot, path: &std::path::Path) -> PathBuf {
+    use sha2::{Digest, Sha256};
+    let identity = path.strip_prefix(portable.path()).unwrap_or(path);
+    let key = Sha256::digest(identity.as_os_str().as_encoded_bytes());
+    portable
+        .config_dir()
+        .join("folders")
+        .join(format!("{key:x}"))
+}
+
 impl AppRoot {
     /// Monta el shell completo. Ver el módulo para el orden de las piezas.
     pub fn new(
@@ -273,8 +283,9 @@ impl AppRoot {
         let editor_panel = cx.new(|cx| {
             EditorPanel::with_config(
                 editor_root,
-                portable.config_dir(),
+                folder_state(&portable, &chat_root),
                 EditorPanelConfig {
+                    restore_session: project_root.is_some(),
                     autosave: AutosaveConfig {
                         enabled: settings.editor.autosave.enabled,
                         interval_secs: u64::from(settings.editor.autosave.interval_secs),
@@ -325,9 +336,17 @@ impl AppRoot {
         if let Some(path) = &settings.advanced.python_override {
             chat_config.launch.python = resolve_python(path);
         }
-        let chat_panel = cx.new(|cx| ChatPanel::new(window, cx, chat_config));
-        let chat_events = chat_panel.clone();
-        let chat = cx.new(|cx| ChatSlot::new(chat_panel, Some(dock.downgrade()), cx));
+        let owner = cx.weak_entity();
+        let chat = cx.new(|cx| {
+            ChatSlot::new(
+                chat_config,
+                project_root.is_some(),
+                owner,
+                Some(dock.downgrade()),
+                window,
+                cx,
+            )
+        });
 
         let mut dock_layout = DockLayout::h_split();
         for kind in SlotKind::ALL {
@@ -457,13 +476,6 @@ impl AppRoot {
                 window,
                 |this, _panel, event: &PdfPanelEvent, window, cx| {
                     this.on_pdf_event(event, window, cx);
-                },
-            ),
-            cx.subscribe_in(
-                &chat_events,
-                window,
-                |this, _panel, event: &ChatPanelEvent, window, cx| {
-                    this.on_chat_event(event, window, cx);
                 },
             ),
             cx.subscribe_in(
@@ -654,7 +666,11 @@ impl AppRoot {
             let dirty = weak
                 .read_with(cx, |root, cx| root.editor_panel.read(cx).dirty_count())
                 .unwrap_or(0);
-            if dirty == 0 {
+            if dirty == 0
+                && !weak
+                    .read_with(cx, |root, cx| root.chat.read(cx).has_terminal())
+                    .unwrap_or(false)
+            {
                 return true;
             }
             let _ = weak.update(cx, |root, cx| {
@@ -692,6 +708,7 @@ impl AppRoot {
         // encuentren un `on_action` vivo.
         let handle = root.focus.clone();
         window.defer(cx, move |window, cx| handle.focus(window, cx));
+        root.reveal_active(cx);
         root.probe_engine(cx);
         root.refresh_recent_projects(cx);
         if root.settings.advanced.check_updates {
@@ -1079,6 +1096,14 @@ impl AppRoot {
         cx: &mut Context<Self>,
     ) {
         let weak = cx.weak_entity();
+        let mut description = if dirty > 0 {
+            rust_i18n::t!("ui.app.text.close_body", dirty = dirty).to_string()
+        } else {
+            String::new()
+        };
+        if self.chat.read(cx).has_terminal() {
+            description.push_str(" Se cerrarán las terminales y sus procesos.");
+        }
         window.open_dialog(cx, move |dialog, _window, _cx| {
             let weak_discard = weak.clone();
             let weak_save = weak.clone();
@@ -1087,10 +1112,7 @@ impl AppRoot {
             dialog
                 .title(rust_i18n::t!("ui.app.text.cerrar_openleaf").to_string())
                 .width(px(540.))
-                .child(
-                    DialogDescription::new()
-                        .child(rust_i18n::t!("ui.app.text.close_body", dirty = dirty).to_string()),
-                )
+                .child(DialogDescription::new().child(description.clone()))
                 .footer(
                     DialogFooter::new()
                         .child(
@@ -1158,7 +1180,7 @@ impl AppRoot {
     /// con cambios sin guardar se pregunta antes (en 0.2 cerraba sin avisar).
     fn request_quit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let dirty = self.editor_panel.read(cx).dirty_count();
-        if dirty == 0 || self.force_close {
+        if (dirty == 0 && !self.chat.read(cx).has_terminal()) || self.force_close {
             self.persist_window_state(cx);
             window.remove_window();
         } else {
@@ -1167,15 +1189,21 @@ impl AppRoot {
         }
     }
 
-    fn chat_panel(&self, cx: &App) -> Entity<ChatPanel> {
-        self.chat.read(cx).chat.clone()
+    fn chat_panel(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<Entity<ChatPanel>> {
+        if self.project_root.is_none() {
+            self.open_project_dialog(window, cx);
+            return None;
+        }
+        Some(self.chat.update(cx, |slot, cx| slot.show_agent(window, cx)))
     }
-
-    /// Ajustes cambió proveedores o modelos activos (`config/secrets/ai.json`): el chat
-    /// relee su catálogo sin reiniciar el agente.
     pub fn refresh_ai_providers(&mut self, cx: &mut Context<Self>) {
-        let chat = self.chat_panel(cx);
-        chat.update(cx, |panel, cx| panel.refresh_providers(cx));
+        for chat in self.chat.read(cx).agents() {
+            chat.update(cx, |p, cx| p.refresh_providers(cx));
+        }
     }
 
     /// «Arreglar errores con IA»: muestra el chat y envía el prompt de reparación.
@@ -1183,7 +1211,9 @@ impl AppRoot {
         if self.layout.is_collapsed(SlotKind::Chat) {
             self.toggle_slot(SlotKind::Chat, window, cx);
         }
-        let chat = self.chat_panel(cx);
+        let Some(chat) = self.chat_panel(window, cx) else {
+            return;
+        };
         chat.update(cx, |panel, cx| panel.request_fix(window, cx));
     }
 
@@ -1192,7 +1222,9 @@ impl AppRoot {
         if self.layout.is_collapsed(SlotKind::Chat) {
             self.toggle_slot(SlotKind::Chat, window, cx);
         }
-        let chat = self.chat_panel(cx);
+        let Some(chat) = self.chat_panel(window, cx) else {
+            return;
+        };
         chat.update(cx, |panel, cx| panel.new_session(cx));
     }
 
@@ -1402,58 +1434,141 @@ impl AppRoot {
 
     // --- proyecto -----------------------------------------------------------
 
-    /// Diálogo "abrir proyecto": candidatos de `workspace/` + recientes.
     pub fn open_project_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let candidates = self.project.candidates(&self.settings);
-        let current = self
-            .tree
-            .read(cx)
-            .project()
-            .map(|project| project.root.clone());
-        let weak = cx.weak_entity();
-        window.open_dialog(cx, move |dialog, _window, _cx| {
-            let mut body = v_flex().gap_1();
-            if candidates.is_empty() {
-                body = body.child(
-                    div()
-                        .py_4()
-                        .text_sm()
-                        .text_center()
-                        .child(rust_i18n::t!("ui.app.project.empty").to_string()),
-                );
-            }
-            for info in &candidates {
-                let weak = weak.clone();
-                let path = info.root.clone();
-                let is_current = current.as_deref() == Some(path.as_path());
-                let mut row =
-                    Button::new(SharedString::from(format!("project-{}", path.display())))
-                        .ghost()
-                        .small()
-                        .icon(IconName::FolderClosed)
-                        .label(format!("{}   {}", info.name, path.display()))
-                        .selected(is_current);
-                row = row.on_click(move |_, window, cx| {
-                    let path = path.clone();
-                    let _ = weak.update(cx, |root, cx| {
-                        root.open_project(path, window, cx);
-                    });
-                    window.close_dialog(cx);
+        let picker = rfd::AsyncFileDialog::new().set_title("Abrir carpeta");
+        cx.spawn_in(window, async move |this, cx| {
+            if let Some(folder) = picker.pick_folder().await {
+                let _ = this.update_in(cx, |root, window, cx| {
+                    root.open_project(folder.path().to_owned(), window, cx)
                 });
-                body = body.child(row);
             }
+        })
+        .detach();
+    }
+
+    fn change_folder(
+        &mut self,
+        target: Option<PathBuf>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.project_root == target {
+            return;
+        }
+        let dirty = self.editor_panel.read(cx).dirty_count();
+        let count = self.chat.read(cx).tabs.len();
+        if dirty == 0 && count == 0 {
+            self.mount_folder(target, window, cx);
+            return;
+        }
+        let weak = cx.weak_entity();
+        let message = format!(
+            "Se cerrarán las pestañas de agente y terminal ({count}) y se detendrán sus procesos. Documentos por guardar: {dirty}."
+        );
+        let title = if target.is_some() {
+            "Cambiar de carpeta"
+        } else {
+            "Cerrar carpeta"
+        };
+        let label = if dirty > 0 {
+            "Guardar todo y continuar"
+        } else {
+            "Continuar"
+        };
+        window.open_dialog(cx, move |dialog, _, _| {
+            let weak = weak.clone();
+            let next = target.clone();
+            let confirm = Button::new("switch-folder")
+                .primary()
+                .label(label)
+                .on_click(move |_, window, cx| {
+                    let _ = weak.update(cx, |root, cx| {
+                        window.close_dialog(cx);
+                        let saved = root.editor_panel.update(cx, |e, cx| e.save_all(cx));
+                        if saved && root.editor_panel.read(cx).dirty_count() == 0 {
+                            root.mount_folder(next.clone(), window, cx);
+                        } else {
+                            let error = "No se pudo guardar todo. La carpeta sigue abierta.";
+                            notifications::error(error.to_owned(), window, cx);
+                        }
+                    });
+                });
+            let cancel = Button::new("cancel-folder").label("Cancelar").outline();
             dialog
-                .title(rust_i18n::t!("ui.app.project.dialog_title").to_string())
-                .width(px(560.))
-                .child(
-                    DialogDescription::new()
-                        .child(rust_i18n::t!("ui.app.project.dialog_hint").to_string()),
+                .title(title)
+                .width(px(490.))
+                .child(DialogDescription::new().child(message.clone()))
+                .footer(
+                    DialogFooter::new()
+                        .child(DialogClose::new().child(cancel))
+                        .child(confirm),
                 )
-                .child(body)
         });
     }
 
-    /// Abre el wizard «Nuevo proyecto» (M1-F4).
+    // Una entidad nueva aísla también las tareas diferidas, los eventos de
+    // SyncTeX y los canales de los paneles de la carpeta que se abandona.
+    fn mount_folder(
+        &mut self,
+        target: Option<PathBuf>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let mut settings = self.settings.clone();
+        let portable = self.portable.clone();
+        if let Some(old) = &self.project_root {
+            self.editor_panel
+                .update(cx, |editor, cx| editor.persist_session(cx));
+            let folder = folder_state(&portable, old);
+            let result = std::fs::create_dir_all(&folder).and_then(|_| {
+                std::fs::write(
+                    folder.join("main.json"),
+                    serde_json::to_vec(&settings.latex.main_file)?,
+                )
+            });
+            if let Err(err) = result {
+                notifications::error(
+                    format!("No se pudo guardar la configuración: {err}"),
+                    window,
+                    cx,
+                );
+                return;
+            }
+        }
+        settings.latex.main_file = target
+            .as_ref()
+            .and_then(|p| std::fs::read(folder_state(&portable, p).join("main.json")).ok())
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+            .flatten();
+        if let Some(path) = target {
+            if let Err(err) = std::fs::read_dir(&path) {
+                notifications::error(
+                    format!("No se puede abrir {}: {err}", path.display()),
+                    window,
+                    cx,
+                );
+                return;
+            }
+            self.project.remember(&mut settings, &portable, &path);
+        } else {
+            self.project.close(&mut settings);
+        }
+        if let Err(err) = settings.save(&portable) {
+            notifications::error(err.to_string(), window, cx);
+            return;
+        }
+        if let Some(controller) = &self.compile {
+            controller.cancel_all();
+        }
+        self.settings = settings.clone();
+        window.defer(cx, move |window, cx| {
+            window.replace_root(cx, move |window, cx| {
+                let view = cx.new(|cx| Self::new(portable, settings, vec![], window, cx));
+                gpui_kit::base::Root::new(view, window, cx)
+            });
+        });
+    }
+
     pub fn open_new_project_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let weak = cx.weak_entity();
         let parent = self.project.workspace().to_path_buf();
@@ -1479,24 +1594,7 @@ impl AppRoot {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        match self.project.open(&path) {
-            Ok(info) => {
-                self.project
-                    .remember(&mut self.settings, &self.portable, &info.root);
-                let _ = self.settings.save(&self.portable);
-                self.tree
-                    .update(cx, |tree, cx| tree.set_project(info.clone(), cx));
-                self.status_model.project = Some(info.name.clone());
-                self.refresh_recent_projects(cx);
-                notifications::info(
-                    rust_i18n::t!("ui.app.tree.welcome", name = info.name).to_string(),
-                    window,
-                    cx,
-                );
-            }
-            Err(err) => notifications::error(err.to_string(), window, cx),
-        }
-        cx.notify();
+        self.change_folder(Some(path), window, cx);
     }
 
     // --- acciones de shell ---------------------------------------------------
@@ -1615,6 +1713,12 @@ impl AppRoot {
     }
 
     /// Eventos del panel de editor (apertura de documento → posible main.tex).
+    fn reveal_active(&self, cx: &mut Context<Self>) {
+        if let Some(path) = self.editor_panel.read(cx).active_path() {
+            self.tree.update(cx, |tree, cx| tree.reveal_file(&path, cx));
+        }
+    }
+
     fn on_editor_event(
         &mut self,
         event: &EditorPanelEvent,
@@ -1623,6 +1727,7 @@ impl AppRoot {
     ) {
         match event {
             EditorPanelEvent::Opened { path } => {
+                self.reveal_active(cx);
                 if path.ends_with(".tex")
                     && let (Some(controller), Some(root)) = (&self.compile, &self.project_root)
                     && let Some(root) = Utf8Path::from_path(root)
@@ -1639,6 +1744,7 @@ impl AppRoot {
                 self.schedule_sync_forward(cx);
             }
             EditorPanelEvent::DirtyChanged { dirty } => {
+                self.reveal_active(cx);
                 self.editor_dirty = *dirty;
             }
             EditorPanelEvent::NewProjectRequested => self.open_new_project_dialog(window, cx),
@@ -1656,7 +1762,9 @@ impl AppRoot {
                 if self.layout.is_collapsed(SlotKind::Chat) {
                     self.toggle_slot(SlotKind::Chat, window, cx);
                 }
-                let chat = self.chat_panel(cx);
+                let Some(chat) = self.chat_panel(window, cx) else {
+                    return;
+                };
                 let (path, line, selection) = (path.clone(), *line, selection.clone());
                 chat.update(cx, |panel, cx| {
                     panel.ask_about(path, line, selection, window, cx)
@@ -2154,10 +2262,13 @@ impl AppRoot {
         self.warnings = settings.validate();
         let model_changed = settings.ai.model != self.settings.ai.model;
         self.settings = settings;
+        self.chat
+            .update(cx, |slot, _| slot.sync_settings(&self.settings));
         // El predeterminado (`ai.model`) es también el modelo del chat, como su selector.
         if model_changed && let Some(model) = self.settings.ai.model.clone() {
-            let chat = self.chat_panel(cx);
-            chat.update(cx, |panel, cx| panel.apply_default_model(&model, cx));
+            for chat in self.chat.read(cx).agents() {
+                chat.update(cx, |panel, cx| panel.apply_default_model(&model, cx));
+            }
         }
         // El diálogo de ajustes también puede cambiar `latex.syncScroll`.
         self.sync_scroll = self.settings.latex.sync_scroll;
@@ -2256,14 +2367,27 @@ impl AppRoot {
                         }
                     },
                 );
-                toolbar::project_menu(
+                let menu = toolbar::project_menu(
                     window,
                     cx,
                     menu,
                     &recents,
                     current_root.as_deref(),
                     callbacks,
-                )
+                );
+                let weak = weak.clone();
+                if current_root.is_some() {
+                    menu.separator().item(
+                        gpui_kit::component::menu::PopupMenuItem::new("Cerrar carpeta").on_click(
+                            move |_, window, cx| {
+                                let _ = weak
+                                    .update(cx, |root, cx| root.change_folder(None, window, cx));
+                            },
+                        ),
+                    )
+                } else {
+                    menu
+                }
             });
 
         let mut toggles = h_flex().items_center().gap_0p5();
@@ -2453,28 +2577,9 @@ impl Render for PdfSlot {
 
 /// Hoja Chat del shell: panel de chat real (M1-E) con el chrome del contrato
 /// `Pane` (mismo patrón que `PdfSlot`).
-struct ChatSlot {
-    state: PaneState,
-    chat: Entity<ChatPanel>,
-}
-
-impl ChatSlot {
-    fn new(
-        chat: Entity<ChatPanel>,
-        dock_area: Option<WeakEntity<DockArea>>,
-        cx: &mut Context<Self>,
-    ) -> Self {
-        Self {
-            state: PaneState::new(SlotKind::Chat, dock_area, cx),
-            chat,
-        }
-    }
-
-    fn set_visible(&mut self, visible: bool, cx: &mut Context<Self>) {
-        self.state.set_visible(visible, cx);
-    }
-}
-
+mod terminal;
+mod tools;
+use tools::ChatSlot;
 impl Pane for ChatSlot {
     fn pane_state(&self) -> &PaneState {
         &self.state
@@ -2528,20 +2633,6 @@ impl gpui_kit::EventEmitter<PaneEvent> for ChatSlot {}
 impl gpui_kit::Focusable for ChatSlot {
     fn focus_handle(&self, _cx: &App) -> FocusHandle {
         self.state.focus_handle().clone()
-    }
-}
-
-impl Render for ChatSlot {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        pane_container(SlotKind::Chat, cx)
-            .flex()
-            .flex_col()
-            .track_focus(self.state.focus_handle())
-            .on_mouse_down(
-                gpui_kit::MouseButton::Left,
-                cx.listener(|this, _, window, cx| this.activate_by_user(window, cx)),
-            )
-            .child(self.chat.clone())
     }
 }
 
@@ -3092,6 +3183,8 @@ mod tests {
         std::fs::create_dir_all(dir.join("config")).expect("config temporal");
         let portable = PortableRoot::from_dir(dir.clone());
         let mut settings = Settings::default();
+        std::fs::create_dir_all(dir.join("sample")).expect("sample");
+        settings.project.last = Some("sample".into());
         settings.ai.auto_start = false;
         // Los tests no consultan GitHub.
         settings.advanced.check_updates = false;
@@ -3193,6 +3286,70 @@ mod tests {
                 assert_ne!(after, before, "{id}: el clic no abrió el menú");
             });
         }
+    }
+
+    #[test]
+    fn switch_rebuilds_editor_tree_and_agent_and_close_clears_all() {
+        with_shell("folders", |cx, old| {
+            cx.update(|_, cx| cx.set_reduce_motion(true));
+            let path = cx.read(|cx| old.read(cx).portable.path().join("next"));
+            std::fs::create_dir_all(&path).expect("folder");
+            std::fs::write(path.join("main.tex"), "\\documentclass{article}").expect("main");
+            cx.update(|window, cx| {
+                old.update(cx, |root, cx| root.open_project(path.clone(), window, cx))
+            });
+            cx.update(|window, cx| window.render_frame(cx));
+            cx.run_until_parked();
+            cx.update(|window, cx| window.render_frame(cx));
+            cx.update(|window, cx| window.click("switch-folder", cx));
+            cx.update(|window, cx| window.render_frame(cx));
+            let new = cx.update(|window, cx| {
+                gpui_kit::base::Root::read(window, cx)
+                    .view()
+                    .clone()
+                    .downcast::<AppRoot>()
+                    .expect("shell")
+            });
+            cx.read(|cx| {
+                let root = new.read(cx);
+                assert_eq!(root.project_root.as_ref(), Some(&path));
+                assert_eq!(root.tree.read(cx).selected_id(cx), Some("main.tex"));
+                assert_eq!(root.tree.read(cx).project().map(|p| &p.root), Some(&path));
+                assert_eq!(
+                    root.editor_panel.read(cx).active_path().as_deref(),
+                    Some("main.tex")
+                );
+                assert_eq!(root.chat.read(cx).agents()[0].read(cx).project_path(), path);
+            });
+            cx.update(|window, cx| new.update(cx, |root, cx| root.mount_folder(None, window, cx)));
+            cx.update(|window, cx| window.render_frame(cx));
+            cx.update(|window, cx| {
+                let empty = gpui_kit::base::Root::read(window, cx)
+                    .view()
+                    .clone()
+                    .downcast::<AppRoot>()
+                    .expect("shell");
+                let root = empty.read(cx);
+                assert!(root.project_root.is_none());
+                assert!(root.chat.read(cx).agents().is_empty());
+                assert_eq!(root.editor_panel.read(cx).tab_count(), 0);
+            });
+        });
+    }
+
+    #[test]
+    fn agent_tabs_keep_distinct_panels() {
+        with_shell("agent-tabs", |cx, root| {
+            let first = cx.read(|cx| root.read(cx).chat.read(cx).agents()[0].clone());
+            cx.update(|window, cx| window.click("+ IA", cx));
+            cx.update(|window, cx| window.render_frame(cx));
+            cx.read(|cx| {
+                let tabs = root.read(cx).chat.read(cx).agents();
+                assert_eq!(tabs.len(), 2);
+                assert_eq!(tabs[0], first);
+                assert_ne!(tabs[1], first);
+            });
+        });
     }
 
     fn collapsed(layout: &ShellLayout) -> Vec<SlotKind> {

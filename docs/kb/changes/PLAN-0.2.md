@@ -2,7 +2,7 @@
 id: kb/changes/plan-0.2
 title: Plan incremental 0.2 — de MVP a producto instalable
 status: stable
-updated: 2026-10-24
+updated: 2026-12-15
 source:
   - docs/kb/quality/01-auditoria-2026-10-24.md
   - docs/kb/product/02-promesas-ux.md
@@ -13,6 +13,10 @@ verified: true
 ---
 
 # Plan incremental 0.2 — de MVP a producto instalable
+
+## 2026-12-15 · Carpetas y consolas
+
+Validación local superada (CHG-0022). Selector nativo, sesiones por carpeta, agentes y terminales ConPTY. Vista de escritorio revisada con CMD y un proyecto de prueba. Falta validar con un proveedor real y TeX Live.
 
 > **Objetivo:** que una persona sin TeX pueda instalar, abrir, configurar su IA y compilar
 > sin tocar una terminal; y que la app deje de parecer una demo.
