@@ -17,6 +17,12 @@ verified: true
 > Formato: `CHG-NNNN`. Estado: `planned` · `doing` · `done` · `reverted`.
 > El estado vivo de las tareas está en `PLAN-0.2.md`; aquí queda la historia.
 
+## CHG-0023 — Página visual experimental
+
+2026-12-15 · En curso · lsx-ui
+
+Para evaluar la escritura sobre el documento sin perder macros se proyectan rangos del editor sobre campos GPUI. La cinta ofrece estilos y plantillas. Las pruebas visual_roundtrip y visual_inline_selection verifican edición, selección, historial entre vistas y conservación al guardar. El archivo guardado en la primera prueba produjo un PDF de una página con pdfLaTeX.
+
 ## CHG-0022 — Carpetas locales, agente y terminales
 
 2026-12-15 · Validado localmente · lsx-ui

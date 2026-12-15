@@ -15,6 +15,8 @@ source:
   - crates/ui/src/settings_ui.rs
   - crates/ui/src/quick_open.rs
   - crates/ui/src/panels/editor.rs
+  - crates/ui/src/panels/editor/projection.rs
+  - crates/ui/src/panels/editor/visual.rs
   - crates/ui/src/panels/pdf.rs
   - crates/ui/src/panels/tree.rs
 tags: [arquitectura, ui, gpui]
@@ -188,6 +190,14 @@ StatusBar (compilación · proyecto · Ln/Col · palabras · página · motor ·
   `ui.app.text.*` en `locales/es.yml`. Quedan fijos los textos que devuelven
   `&'static str`: categorías de símbolos, presets de permisos del chat, mensajes de
   SyncTeX y etiquetas del motor.
+
+## Experimento Visual
+
+En la rama `experiment/visual-latex`, iniciar con `OPENLEAF_VISUAL=1` activa una página fluida en el panel del editor para archivos TeX con delimitadores de documento en líneas propias. El modo Código sigue disponible. El botón PDF alterna el visor existente y «Guardar y compilar» guarda todos los documentos modificados antes de enviar la petición habitual.
+
+La proyección reconoce un subconjunto por líneas. Cada tramo editable tiene un campo GPUI y rangos de bytes UTF-8 en el editor original. Al escribir se escapan caracteres especiales y se sustituye la diferencia entre el campo y el texto sincronizado. Deshacer y rehacer se dirigen al editor original. Los fragmentos opacos abren su rango en Código. Las plantillas de ecuaciones, tablas y referencias también se editan allí.
+
+La selección visual queda limitada a un campo. La numeración y el ajuste de línea son aproximados. La detección de macros y entornos es conservadora y no evalúa TeX. Para validar la composición se requiere compilar.
 
 ## Puntos de extensión
 

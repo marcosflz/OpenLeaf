@@ -174,6 +174,7 @@ impl Default for EditorPanelConfig {
 
 /// Un documento abierto: metadatos + la entidad `EditorState` del kit.
 struct OpenDocument {
+    page: visual::Page,
     meta: DocumentMeta,
     editor: Entity<EditorState>,
     /// Último set de diagnósticos aplicado (se re-aplica tras una recarga).
@@ -188,6 +189,7 @@ struct OpenDocument {
 
 /// Panel del editor. Ver la cabecera del módulo.
 pub struct EditorPanel {
+    visual_enabled: bool,
     root: PathBuf,
     fs: Rc<FsService>,
     session: SessionStore,
@@ -307,6 +309,7 @@ impl EditorPanel {
         ]);
 
         let mut this = Self {
+            visual_enabled: std::env::var("OPENLEAF_VISUAL").as_deref() == Ok("1"),
             root,
             fs,
             session: SessionStore::new(&config_dir),
@@ -391,6 +394,7 @@ impl EditorPanel {
         // observador filtra por `(ruta, línea)` antes de emitir.
         let cursor_obs = cx.observe(&editor, |this, _editor, cx| this.on_editor_notify(cx));
         self.docs.push(OpenDocument {
+            page: visual::Page::default(),
             meta,
             editor,
             diagnostics: Vec::new(),
@@ -1479,6 +1483,9 @@ impl EditorPanel {
     }
 
     fn goto_line(&mut self, ix: usize, line: u32, window: &mut Window, cx: &mut Context<Self>) {
+        if self.visual_enabled {
+            self.docs[ix].page.code = true;
+        }
         self.docs[ix].editor.update(cx, |state, cx| {
             state.set_cursor_position(Position::new(line.saturating_sub(1), 0), window, cx);
         });
@@ -1502,6 +1509,11 @@ impl EditorPanel {
 
     /// Abre la barra de búsqueda (o la de reemplazo) y enfoca el campo.
     pub fn toggle_find(&mut self, replace_mode: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if self.visual_enabled
+            && let Some(ix) = self.active
+        {
+            self.docs[ix].page.code = true;
+        }
         self.find_open = true;
         if replace_mode {
             self.find_replace_mode = true;
@@ -2155,6 +2167,8 @@ fn language_for(rel: &Path) -> &'static str {
     }
 }
 
+mod projection;
+mod visual;
 impl Render for EditorPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // Recuperación pendiente (M1-B5): se propone tras el primer frame para
@@ -2236,7 +2250,7 @@ impl Render for EditorPanel {
             .when_some(tabs, |this, tabs| this.child(tabs))
             .when_some(breadcrumb, |this, crumbs| this.child(crumbs))
             .when_some(find_bar, |this, find| this.child(find))
-            .child(body)
+            .child(self.visual_body(body, window, cx))
     }
 }
 
@@ -2348,6 +2362,105 @@ mod tests {
         let editor = panel.unwrap();
         cx.update(|window, cx| window.draw(cx).clear(cx));
         f(cx, editor)
+    }
+
+    #[test]
+    fn visual_roundtrip() {
+        let root = temp_project("visual");
+        let input = "\\documentclass{article}\n\\newcommand{\\custom}[1]{#1}\n\\begin{document}\nHola\n% intacto\n\\custom{a}\n\\end{document}\n";
+        std::fs::write(root.join("main.tex"), input).unwrap();
+        with_editor(&root, &mut TestAppContext::single(), |cx, editor| {
+            let command = |cx: &mut VisualTestContext, cmd: &str| {
+                cx.update(|w, cx| {
+                    editor.update(cx, |p, cx| {
+                        p.visual_enabled = true;
+                        p.visual_command(cmd, w, cx)
+                    })
+                });
+                cx.update(|w, cx| w.draw(cx).clear(cx));
+            };
+            command(cx, "Visual");
+            command(cx, "Guardar");
+            assert_eq!(
+                std::fs::read(root.join("main.tex")).unwrap(),
+                input.as_bytes()
+            );
+            let field = cx.read(|cx| {
+                editor.read(cx).docs[0].page.fields[0]
+                    .as_ref()
+                    .unwrap()
+                    .state
+                    .clone()
+            });
+            cx.update(|w, cx| w.click(("input", field.entity_id()), cx));
+            cx.update(|_, cx| field.update(cx, |s, cx| s.set_selected_range(0..0, cx)));
+            cx.update(|w, cx| w.input("¡", cx));
+            assert_eq!(cx.read(|cx| field.read(cx).value().to_string()), "¡Hola");
+            cx.update(|w, cx| w.draw(cx).clear(cx));
+            let text =
+                |cx: &mut VisualTestContext| cx.read(|cx| editor.read(cx).active_text(cx).unwrap());
+            assert_eq!(text(cx), input.replace("Hola", "¡Hola"));
+            command(cx, "section");
+            let styled = input.replace("Hola", "\\section{¡Hola}");
+            assert_eq!(text(cx), styled);
+            command(cx, "Código");
+            command(cx, "↶");
+            assert_eq!(text(cx), input.replace("Hola", "¡Hola"));
+            command(cx, "Visual");
+            command(cx, "↷");
+            assert_eq!(text(cx), styled);
+            command(cx, "Guardar");
+            assert_eq!(
+                std::fs::read_to_string(root.join("main.tex")).unwrap(),
+                styled
+            );
+            command(cx, "Matemáticas");
+            command(cx, "equation");
+            assert!(text(cx).contains("\\begin{equation}\nE=mc^2\n\\end{equation}"));
+            command(cx, "↶");
+            assert_eq!(text(cx), styled);
+        });
+    }
+
+    #[test]
+    fn visual_inline_selection() {
+        let root = temp_project("visual-inline");
+        let input = "\\begin{document}\nHola mundo\n\\end{document}\n";
+        std::fs::write(root.join("main.tex"), input).unwrap();
+        with_editor(&root, &mut TestAppContext::single(), |cx, editor| {
+            cx.update(|w, cx| {
+                editor.update(cx, |p, cx| {
+                    p.visual_enabled = true;
+                    p.visual_command("Visual", w, cx);
+                })
+            });
+            cx.update(|w, cx| w.draw(cx).clear(cx));
+            let field = cx.read(|cx| {
+                editor.read(cx).docs[0].page.fields[0]
+                    .as_ref()
+                    .unwrap()
+                    .state
+                    .clone()
+            });
+            cx.update(|w, cx| w.click(("input", field.entity_id()), cx));
+            cx.update(|_, cx| field.update(cx, |s, cx| s.set_selected_range(0..4, cx)));
+            cx.update(|w, cx| editor.update(cx, |p, cx| p.visual_command("textbf", w, cx)));
+            cx.update(|w, cx| w.draw(cx).clear(cx));
+            let field = cx.read(|cx| {
+                editor.read(cx).docs[0].page.fields[1]
+                    .as_ref()
+                    .unwrap()
+                    .state
+                    .clone()
+            });
+            cx.update(|w, cx| w.click(("input", field.entity_id()), cx));
+            cx.update(|_, cx| field.update(cx, |s, cx| s.set_selected_range(6..6, cx)));
+            cx.update(|w, cx| w.input("50%", cx));
+            assert_eq!(
+                cx.read(|cx| editor.read(cx).active_text(cx).unwrap()),
+                input.replace("Hola mundo", r"\textbf{Hola} mundo50\%")
+            );
+        });
     }
 
     /// Regresión (QA 2026-10-18): el clic dentro del editor debe dejar el foco

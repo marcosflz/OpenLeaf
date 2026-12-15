@@ -14,6 +14,10 @@ verified: true
 
 # Plan incremental 0.2 — de MVP a producto instalable
 
+## 2026-12-15 · Edición visual experimental
+
+En curso (CHG-0023). Primer recorrido de escritura, formato, código, guardado y compilación bajo opción experimental. Pendientes la edición de objetos complejos, la compilación aislada de cambios sin guardar, paginación, sincronización avanzada y validación de accesibilidad y rendimiento en Windows.
+
 ## 2026-12-15 · Carpetas y consolas
 
 Validación local superada (CHG-0022). Selector nativo, sesiones por carpeta, agentes y terminales ConPTY. Vista de escritorio revisada con CMD y un proyecto de prueba. Falta validar con un proveedor real y TeX Live.
