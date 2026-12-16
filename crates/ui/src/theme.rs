@@ -138,6 +138,9 @@ pub fn apply_palette(cx: &mut App) {
     Theme::update(cx, |theme| {
         let p = if theme.is_dark() { DARK } else { LIGHT };
         let c = &mut theme.colors;
+        if std::env::var("OPENLEAF_VISUAL").as_deref() == Ok("1") {
+            c.caret = rgb(0x079668).into();
+        }
         c.background = hex(p.editor);
         c.foreground = hex(p.text);
         c.muted = hex(p.muted);

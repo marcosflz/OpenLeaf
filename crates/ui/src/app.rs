@@ -534,7 +534,7 @@ impl AppRoot {
         };
 
         // Layout persistido; si no parsea, default + aviso.
-        let layout = match ShellLayout::from_value(&settings.ui.dock) {
+        let mut layout = match ShellLayout::from_value(&settings.ui.dock) {
             Ok(layout) => layout,
             Err(err) => {
                 warnings.push(ConfigWarning::new(
@@ -547,6 +547,7 @@ impl AppRoot {
 
         // Barra de menús de escritorio (Archivo/Ver/Herramientas/Ayuda). Los
         // items despachan acciones que el `render` de la raíz escucha.
+        visual_layout(&mut layout);
         let menus = app_menus(&layout);
         GlobalState::global_mut(cx).set_app_menus(menus.into_iter().map(Menu::owned).collect());
         let menu_bar = AppMenuBar::new(cx);
@@ -709,7 +710,9 @@ impl AppRoot {
         // El foco arranca en la raíz para que los atajos globales siempre
         // encuentren un `on_action` vivo.
         let handle = root.focus.clone();
-        window.defer(cx, move |window, cx| handle.focus(window, cx));
+        if root.gallery.is_none() || root.editor_panel.read(cx).active_path().is_none() {
+            window.defer(cx, move |window, cx| handle.focus(window, cx));
+        }
         root.reveal_active(cx);
         root.probe_engine(cx);
         root.refresh_recent_projects(cx);
@@ -1167,7 +1170,8 @@ impl AppRoot {
 
     /// Restablece el layout de cuatro columnas y lo persiste.
     fn reset_layout(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let layout = ShellLayout::four_columns();
+        let mut layout = ShellLayout::four_columns();
+        visual_layout(&mut layout);
         self.apply_layout(&layout, window, cx);
         self.sync_app_menus(cx);
         self.schedule_layout_save(cx);
@@ -3086,6 +3090,20 @@ pub fn exit_focus(layout: &mut ShellLayout) -> bool {
 }
 
 mod gallery;
+fn visual_layout(layout: &mut ShellLayout) {
+    if std::env::var("OPENLEAF_VISUAL").as_deref() != Ok("1") {
+        return;
+    }
+    if layout.focus.is_some() {
+        exit_focus(layout);
+    }
+    if let Some(slot) = layout.slot_mut(SlotKind::Pdf) {
+        slot.collapsed = true;
+    }
+    if let Some(slot) = layout.slot_mut(SlotKind::Editor) {
+        slot.collapsed = false;
+    }
+}
 impl Render for AppRoot {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let project = self

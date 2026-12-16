@@ -17,6 +17,10 @@ verified: true
 > Formato: `CHG-NNNN`. Estado: `planned` · `doing` · `done` · `reverted`.
 > El estado vivo de las tareas está en `PLAN-0.2.md`; aquí queda la historia.
 
+## CHG-0025 — Foco de escritura y visor opcional
+
+2026-12-16 · lsx-ui · El editor visual gana espacio al ocultar el PDF de inicio. El cursor verde facilita localizar el punto de inserción sobre papel claro y oscuro. La prueba visual_roundtrip comprueba el foco y escribe sin hacer clic.
+
 ## CHG-0024 — Galería de inicio visual
 
 2026-12-16 · lsx-ui · El arranque experimental parecía idéntico al habitual. La galería permite iniciar un documento o recuperar proyectos desde la primera pantalla. La prueba gallery_blank_opens_creation_dialog cubre selección, cancelación y regreso al editor.

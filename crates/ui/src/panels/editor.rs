@@ -2366,6 +2366,7 @@ mod tests {
 
     #[test]
     fn visual_roundtrip() {
+        use gpui_kit::Focusable as _;
         let root = temp_project("visual");
         let input = "\\documentclass{article}\n\\newcommand{\\custom}[1]{#1}\n\\begin{document}\nHola\n% intacto\n\\custom{a}\n\\end{document}\n";
         std::fs::write(root.join("main.tex"), input).unwrap();
@@ -2392,8 +2393,7 @@ mod tests {
                     .state
                     .clone()
             });
-            cx.update(|w, cx| w.click(("input", field.entity_id()), cx));
-            cx.update(|_, cx| field.update(cx, |s, cx| s.set_selected_range(0..0, cx)));
+            cx.update(|w, cx| assert!(field.focus_handle(cx).is_focused(w)));
             cx.update(|w, cx| w.input("¡", cx));
             assert_eq!(cx.read(|cx| field.read(cx).value().to_string()), "¡Hola");
             cx.update(|w, cx| w.draw(cx).clear(cx));

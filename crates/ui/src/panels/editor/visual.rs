@@ -277,7 +277,7 @@ impl EditorPanel {
                     window.dispatch_action(Box::new(crate::app::CompileProject), cx)
                 }
             }
-            "PDF" => window.dispatch_action(Box::new(crate::app::TogglePdfPane), cx),
+
             "Concentración" => window.dispatch_action(Box::new(crate::app::ToggleFocusMode), cx),
             "Papel" => page.dark = !page.dark,
             "−" => page.zoom = (page.zoom - 10).max(-30),
@@ -355,7 +355,8 @@ impl EditorPanel {
             page.snapshot = text;
             page.blocks = blocks;
         }
-        if !page.code && doc.editor.focus_handle(cx).is_focused(window) {
+        if !page.code && (page.fields.is_empty() || doc.editor.focus_handle(cx).is_focused(window))
+        {
             page.focus
                 .get_or_insert(doc.editor.read(cx).selected_range().start);
             if page.blocks.iter().all(|b| b.command == RAW) {
@@ -383,7 +384,6 @@ impl EditorPanel {
             if page.collapsed { "▾" } else { "▴" },
             "Visual",
             "Código",
-            "PDF",
             "Guardar",
             "Guardar y compilar",
             "↶",
@@ -553,6 +553,7 @@ impl EditorPanel {
                     .when(b.command == "underline", |d| d.underline())
                     .child(
                         Textarea::new(state)
+                            .cursor_text()
                             .appearance(false)
                             .bordered(false)
                             .text_color(rgb(if page.dark { 0xeef4f2 } else { 0x202827 }))

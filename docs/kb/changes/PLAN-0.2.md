@@ -16,7 +16,7 @@ verified: true
 
 ## 2026-12-16 · Inicio visual
 
-CHG-0024 incorpora galería, búsqueda, plantillas personales de un archivo y recientes al experimento.
+CHG-0025 prioriza la página editable y deja el PDF disponible desde Ver. CHG-0024 incorpora galería, búsqueda, plantillas personales de un archivo y recientes al experimento.
 
 ## 2026-12-15 · Edición visual experimental
 
