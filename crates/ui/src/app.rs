@@ -167,6 +167,7 @@ pub fn register_keybindings(cx: &mut App) {
 
 /// Vista raíz de la aplicación.
 pub struct AppRoot {
+    gallery: Option<gallery::Gallery>,
     portable: PortableRoot,
     settings: Settings,
     warnings: Vec<ConfigWarning>,
@@ -551,6 +552,7 @@ impl AppRoot {
         let menu_bar = AppMenuBar::new(cx);
 
         let mut root = Self {
+            gallery: gallery::Gallery::startup(window, cx),
             portable,
             settings,
             warnings,
@@ -1453,6 +1455,8 @@ impl AppRoot {
         cx: &mut Context<Self>,
     ) {
         if self.project_root == target {
+            self.gallery = None;
+            cx.notify();
             return;
         }
         let dirty = self.editor_panel.read(cx).dirty_count();
@@ -1563,16 +1567,35 @@ impl AppRoot {
         self.settings = settings.clone();
         window.defer(cx, move |window, cx| {
             window.replace_root(cx, move |window, cx| {
-                let view = cx.new(|cx| Self::new(portable, settings, vec![], window, cx));
+                let view = cx.new(|cx| {
+                    let mut app = Self::new(portable, settings, vec![], window, cx);
+                    app.gallery = None;
+                    app
+                });
                 gpui_kit::base::Root::new(view, window, cx)
             });
         });
     }
 
     pub fn open_new_project_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(g) = gallery::Gallery::startup(window, cx) {
+            self.gallery = Some(g);
+            self.focus.focus(window, cx);
+            cx.notify();
+            return;
+        }
+        self.create_from_template(None, window, cx)
+    }
+    fn create_from_template(
+        &mut self,
+        template: Option<(String, String)>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let weak = cx.weak_entity();
         let parent = self.project.workspace().to_path_buf();
-        crate::new_project::open_new_project_dialog(
+        crate::new_project::open_template_dialog(
+            template,
             window,
             cx,
             crate::new_project::NewProjectDialogConfig {
@@ -3062,6 +3085,7 @@ pub fn exit_focus(layout: &mut ShellLayout) -> bool {
     true
 }
 
+mod gallery;
 impl Render for AppRoot {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let project = self
@@ -3156,14 +3180,20 @@ impl Render for AppRoot {
                 this.editor_panel.update(cx, |panel, cx| panel.save_all(cx));
             }))
             .child(self.render_title_bar(window, cx))
-            .child(div().flex_1().min_h_0().child(self.dock.clone()))
-            .child(status_bar::render(
-                &self.status_model,
-                cx,
-                cx.listener(|this, _, window, cx| this.open_engine_help(window, cx)),
-                cx.listener(|this, _, window, cx| this.open_ai_settings(window, cx)),
-                cx.listener(|this, _, window, cx| this.open_update_dialog(window, cx)),
-            ))
+            .children(self.gallery.as_ref().map(|g| self.render_gallery(g, cx)))
+            .children(self.gallery.is_none().then(|| {
+                v_flex()
+                    .flex_1()
+                    .min_h_0()
+                    .child(div().flex_1().min_h_0().child(self.dock.clone()))
+                    .child(status_bar::render(
+                        &self.status_model,
+                        cx,
+                        cx.listener(|this, _, window, cx| this.open_engine_help(window, cx)),
+                        cx.listener(|this, _, window, cx| this.open_ai_settings(window, cx)),
+                        cx.listener(|this, _, window, cx| this.open_update_dialog(window, cx)),
+                    ))
+            }))
     }
 }
 
@@ -3204,6 +3234,34 @@ mod tests {
         let result = f(cx, root.expect("AppRoot"));
         let _ = std::fs::remove_dir_all(dir);
         result
+    }
+
+    #[test]
+    fn gallery_blank_opens_creation_dialog() {
+        with_shell("gallery", |cx, root| {
+            cx.update(|w, cx| {
+                root.update(cx, |app, cx| {
+                    if app.gallery.is_none() {
+                        app.gallery = Some(gallery::Gallery::new(w, cx));
+                    }
+                    cx.notify();
+                })
+            });
+            cx.update(|w, cx| w.click("resume-editor", cx));
+            assert!(cx.read(|cx| root.read(cx).gallery.is_none()));
+            cx.update(|w, cx| {
+                root.update(cx, |app, cx| {
+                    app.gallery = Some(gallery::Gallery::new(w, cx));
+                    cx.notify();
+                })
+            });
+            cx.update(|w, cx| w.click(("template", 0usize), cx));
+            cx.update(|w, cx| w.click("new-project-cancel", cx));
+
+            cx.run_until_parked();
+            cx.update(|w, cx| w.render_frame(cx));
+            assert!(cx.read(|cx| root.read(cx).gallery.is_some()));
+        });
     }
 
     /// Regresión (0.3.0): el engranaje abre Ajustes y un toggle oculta su panel.

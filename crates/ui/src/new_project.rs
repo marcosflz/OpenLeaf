@@ -80,6 +80,15 @@ pub fn open_new_project_dialog(
     config: NewProjectDialogConfig,
     on_created: impl Fn(Project, &mut Window, &mut App) + 'static,
 ) {
+    open_template_dialog(None, window, cx, config, on_created)
+}
+pub(crate) fn open_template_dialog(
+    preset: Option<(String, String)>,
+    window: &mut Window,
+    cx: &mut App,
+    config: NewProjectDialogConfig,
+    on_created: impl Fn(Project, &mut Window, &mut App) + 'static,
+) {
     let name_input = cx.new(|cx| {
         InputState::new(window, cx)
             .placeholder(rust_i18n::t!("ui.app.new_project.name_placeholder").to_string())
@@ -111,7 +120,8 @@ pub fn open_new_project_dialog(
                 cx,
                 rust_i18n::t!("ui.app.new_project.template").to_string(),
             ))
-            .child(template_choices(&form, cx))
+            .children(preset.as_ref().map(|(name, _)| div().child(name.clone())))
+            .children(preset.is_none().then(|| template_choices(&form, cx)))
             .child(field_label(
                 cx,
                 rust_i18n::t!("ui.app.new_project.destination").to_string(),
@@ -138,6 +148,7 @@ pub fn open_new_project_dialog(
                 let name_input = name_input.clone();
                 let destination_input = destination_input.clone();
                 let form = form.clone();
+                let preset = preset.clone();
                 let on_created = on_created.clone();
                 move |_, window, cx| {
                     let name = name_input.read(cx).value().trim().to_string();
@@ -151,6 +162,19 @@ pub fn open_new_project_dialog(
                     let template = form.read(cx).template;
                     match crate::project::create_project(&parent, &name, template) {
                         Ok(project) => {
+                            if let Some((_, source)) = &preset
+                                && let Err(error) =
+                                    std::fs::write(project.root.join("main.tex"), source)
+                            {
+                                window.push_notification(
+                                    Notification::error(format!(
+                                        "No se pudo aplicar la plantilla en {}: {error}",
+                                        project.root.display()
+                                    )),
+                                    cx,
+                                );
+                                return false;
+                            }
                             on_created(project, window, cx);
                             true
                         }

@@ -2,9 +2,11 @@
 id: kb/architecture/ui-shell
 title: Shell de cuatro hojas, paneles y estado visual
 status: stable
-updated: 2026-12-15
+updated: 2026-12-16
 source:
   - crates/ui/src/app.rs
+  - crates/ui/src/app/gallery.rs
+  - crates/ui/src/new_project.rs
   - crates/ui/src/app/tools.rs
   - crates/ui/src/app/terminal.rs
   - crates/ui/src/project.rs
@@ -192,6 +194,8 @@ StatusBar (compilación · proyecto · Ln/Col · palabras · página · motor ·
   SyncTeX y etiquetas del motor.
 
 ## Experimento Visual
+
+La galería de inicio ocupa el área del dock al arrancar en modo experimental y al solicitar un proyecto nuevo. Permite buscar diseños, abrir carpetas recientes y crear proyectos a partir de un documento en blanco, una plantilla integrada o un archivo personal .tex en UTF-8. Solo se copia el archivo elegido como main.tex. Los recursos externos se incorporan por separado. Al cambiar de carpeta se muestra el editor directamente.
 
 En la rama `experiment/visual-latex`, iniciar con `OPENLEAF_VISUAL=1` activa una página fluida en el panel del editor para archivos TeX con delimitadores de documento en líneas propias. El modo Código sigue disponible. El botón PDF alterna el visor existente y «Guardar y compilar» guarda todos los documentos modificados antes de enviar la petición habitual.
 

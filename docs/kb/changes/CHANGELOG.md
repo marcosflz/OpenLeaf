@@ -2,7 +2,7 @@
 id: kb/changes/changelog
 title: Changelog incremental de OpenLeaf
 status: stable
-updated: 2026-12-15
+updated: 2026-12-16
 source:
   - docs/kb/changes/PLAN-0.2.md
   - git log
@@ -16,6 +16,10 @@ verified: true
 > Registro incremental de cambios con **porqué**, **territorio** y **evidencia**.
 > Formato: `CHG-NNNN`. Estado: `planned` · `doing` · `done` · `reverted`.
 > El estado vivo de las tareas está en `PLAN-0.2.md`; aquí queda la historia.
+
+## CHG-0024 — Galería de inicio visual
+
+2026-12-16 · lsx-ui · El arranque experimental parecía idéntico al habitual. La galería permite iniciar un documento o recuperar proyectos desde la primera pantalla. La prueba gallery_blank_opens_creation_dialog cubre selección, cancelación y regreso al editor.
 
 ## CHG-0023 — Página visual experimental
 

@@ -2,7 +2,7 @@
 id: kb/changes/plan-0.2
 title: Plan incremental 0.2 — de MVP a producto instalable
 status: stable
-updated: 2026-12-15
+updated: 2026-12-16
 source:
   - docs/kb/quality/01-auditoria-2026-10-24.md
   - docs/kb/product/02-promesas-ux.md
@@ -13,6 +13,10 @@ verified: true
 ---
 
 # Plan incremental 0.2 — de MVP a producto instalable
+
+## 2026-12-16 · Inicio visual
+
+CHG-0024 incorpora galería, búsqueda, plantillas personales de un archivo y recientes al experimento.
 
 ## 2026-12-15 · Edición visual experimental
 
