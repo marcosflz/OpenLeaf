@@ -348,6 +348,17 @@ fn classify_message(message: &str) -> DiagnosticKind {
 
 /// Extrae el paquete de ``File `x.sty' not found`` o ``I can't find file `x'``.
 fn extract_missing_package(message: &str) -> Option<String> {
+    // babel reparte cada idioma en un paquete distinto.
+    if let Some((_, rest)) = message.split_once("Package babel Error: Unknown option '") {
+        let language = rest.split('\'').next()?;
+        let name = match language {
+            "ngerman" | "naustrian" | "nswissgerman" => "german",
+            "portuguese" | "brazilian" | "brazil" => "portuges",
+            "british" | "american" | "UKenglish" | "USenglish" => "english",
+            other => other,
+        };
+        return Some(format!("babel-{name}"));
+    }
     if !message.contains("not found") && !message.contains("can't find") {
         return None;
     }
@@ -745,6 +756,26 @@ Underfull \\hbox (badness 2357) in paragraph at lines 25--27
             Some("main.tex")
         );
         assert!(d.raw_block.contains("l.4 Hola"));
+    }
+
+    #[test]
+    fn idioma_de_babel_sin_instalar_es_un_paquete_que_falta() {
+        let message = "Package babel Error: Unknown option 'french'. Either you misspelled it";
+        assert_eq!(
+            classify_message(message),
+            DiagnosticKind::MissingPackage {
+                package: "babel-french".into()
+            }
+        );
+        for (option, package) in [("ngerman", "babel-german"), ("brazilian", "babel-portuges")] {
+            let message = format!("Package babel Error: Unknown option '{option}'.");
+            assert_eq!(
+                classify_message(&message),
+                DiagnosticKind::MissingPackage {
+                    package: package.into()
+                }
+            );
+        }
     }
 
     #[test]

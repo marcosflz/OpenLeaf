@@ -1,0 +1,174 @@
+// Única puerta a Rust: comandos y eventos de `src-tauri/src/main.rs`.
+import { invoke } from "@tauri-apps/api/core";
+
+/** Medidas en puntos TeX (`flow.rs`). */
+export interface Metrics {
+  width: number;
+  height: number;
+  indent: number;
+  skip: number;
+  line: number;
+  font: number;
+  list: number;
+  sublist: number;
+}
+export interface Layout {
+  chapters: boolean;
+  spanish: boolean;
+  slides: boolean;
+  /** Idioma del documento (`es`, `en`…), si lo dice. */
+  language: string | null;
+  /** Letra: `modern`, `times`, `helvetica` u `other`; `null` si no se puede cambiar. */
+  font: string | null;
+  size: number | null;
+  spacing: string | null;
+  /** Estimación hasta la primera compilación. */
+  metrics: Metrics;
+  left: number;
+  top: number;
+}
+export interface Area {
+  page: number;
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+export interface Place {
+  kind: "paragraph" | "heading" | "title" | "raw";
+  /** [hoja, línea base] de cada línea impresa. */
+  lines: [number, number][];
+  /** Palabras por línea y ancho de la última (o de su trozo). */
+  words: { count: number; last: number }[];
+  indent: number;
+  areas: Area[];
+  floating: boolean;
+}
+export interface Flow {
+  metrics: Metrics;
+  sheets: { left: number; top: number; bottom: number }[];
+  places: Place[];
+}
+export interface DocumentInfo {
+  id: string;
+  name: string;
+  path: string | null;
+  saved: boolean;
+  /** Cerrar ahora perdería algo. */
+  unsaved: boolean;
+  /** Nombre del archivo principal. */
+  main: string;
+  recovered: boolean;
+  layout: Layout;
+}
+export interface Opened {
+  info: DocumentInfo;
+  page: object;
+}
+export interface Entry {
+  id: string;
+  name: string;
+  path: string | null;
+  modified: number;
+  favorite: boolean;
+  pending: boolean;
+}
+export interface Template {
+  id: string;
+  name: string;
+  /** Creada con «Guardar como plantilla». */
+  own: boolean;
+}
+export interface FileInfo {
+  name: string;
+  size: number;
+  text: boolean;
+}
+export interface Problem {
+  message: string;
+  line: number | null;
+  /** Paquete de LaTeX que falta y se puede descargar. */
+  package: string | null;
+}
+/** Falta de ortografía: posiciones en unidades UTF-16. */
+export interface Mistake {
+  start: number;
+  length: number;
+  repeated: boolean;
+}
+export type PreviewState =
+  | { state: "running"; id: string; installing: string | null }
+  | {
+      state: "ready";
+      id: string;
+      generation: number;
+      pages: [number, number][];
+      milliseconds: number;
+      flow: Flow | null;
+    }
+  | { state: "failed"; id: string; problems: Problem[] }
+  | { state: "unavailable"; id: string };
+
+export interface AppError {
+  kind: "conflict" | "other";
+  message: string;
+}
+
+export function errorOf(error: unknown): AppError {
+  if (error && typeof error === "object" && "message" in error) {
+    const kind = "kind" in error && error.kind === "conflict" ? "conflict" : "other";
+    return { kind, message: String(error.message) };
+  }
+  return { kind: "other", message: String(error) };
+}
+
+export const api = {
+  /** Documento que corresponde a esta ventana, o `null` para la pantalla de inicio. */
+  startup: () => invoke<Opened | null>("startup"),
+  /** Ventana nueva con un documento o con la pantalla de inicio. */
+  openWindow: (path: string | null) => invoke<void>("open_window", { path }),
+  saveTemplate: (id: string, name: string) => invoke<void>("save_template", { id, name }),
+  removeTemplate: (id: string) => invoke<void>("remove_template", { id }),
+  templates: () => invoke<Template[]>("templates"),
+  recents: () => invoke<Entry[]>("recents"),
+  setFavorite: (id: string, favorite: boolean) => invoke<void>("set_favorite", { id, favorite }),
+  removeRecent: (id: string) => invoke<void>("remove_recent", { id }),
+  create: (template: string) => invoke<Opened>("new_document", { template }),
+  /** `null` si el documento ya estaba abierto en otra ventana. */
+  openPath: (path: string) => invoke<Opened | null>("open_path", { path }),
+  openRecent: (id: string) => invoke<Opened | null>("open_recent", { id }),
+  close: (discard: boolean) => invoke<void>("close_document", { discard }),
+  apply: (id: string, page: object, autosave: boolean) =>
+    invoke<DocumentInfo>("apply", { id, page, autosave }),
+  save: (id: string, force: boolean) => invoke<DocumentInfo>("save", { id, force }),
+  saveAs: (id: string, parent: string, name: string) =>
+    invoke<DocumentInfo>("save_as", { id, parent, name }),
+  reload: (id: string) => invoke<Opened>("reload", { id }),
+  previewState: () => invoke<PreviewState | null>("preview_state"),
+  files: (id: string) => invoke<FileInfo[]>("files", { id }),
+  fileText: (id: string, name: string) => invoke<string>("file_text", { id, name }),
+  defaultFolder: () => invoke<string>("default_folder"),
+  pickDocument: () => invoke<string | null>("pick_document"),
+  pickFolder: () => invoke<string | null>("pick_folder"),
+  pickExport: (name: string, kind: "pdf" | "zip") =>
+    invoke<string | null>("pick_export", { name, kind }),
+  exportPdf: (id: string, target: string) => invoke<void>("export_pdf", { id, target }),
+  exportZip: (id: string, target: string) => invoke<void>("export_zip", { id, target }),
+  reveal: (id: string) => invoke<void>("reveal", { id }),
+  /** Vuelve a compilar descargando los paquetes que falten. */
+  installPackages: () => invoke<void>("install_packages"),
+  /** Faltas de cada texto, o `null` si Windows no corrige ese idioma. */
+  spellCheck: (language: string, texts: string[]) =>
+    invoke<Mistake[][] | null>("spell_check", { language, texts }),
+  spellSuggest: (language: string, word: string) =>
+    invoke<string[]>("spell_suggest", { language, word }),
+  spellLearn: (word: string) => invoke<void>("spell_learn", { word }),
+  placeMaximize: (rect: [number, number, number, number] | null) =>
+    invoke<void>("place_maximize", { rect }),
+};
+
+/** Dirección de una página del PDF (la sirve `page_response`). */
+export const pageUrl = (generation: number, page: number, scale: number) =>
+  `http://page.localhost/${generation}/${page}/${scale.toFixed(3)}`;
+
+export const templateUrl = (id: string) => `http://page.localhost/template/${id}`;

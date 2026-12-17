@@ -21,6 +21,8 @@
 | Ver los problemas abiertos y su severidad | `quality/01-auditoria-2026-10-24.md` |
 | Revisar una pantalla antes de darla por buena | `quality/03-checklist-ui.md` |
 | Saber qué se está ejecutando ahora | `changes/PLAN-0.2.md` |
+| Tocar la aplicación Tauri, el formato `.leaf` o la página de edición | `architecture/07-escritorio.md` |
+| Conocer el rediseño propuesto como procesador de textos | `changes/PLAN-0.4.md`, `docs/decisions/ADR-002-interfaz-tauri-fluent.md` |
 | Ver qué cambió y con qué evidencia | `changes/CHANGELOG.md` |
 
 ## Notas
@@ -43,6 +45,7 @@
 | `kb/architecture/chat-agente` | [Chat y agente LaTeX](architecture/04-chat-agente.md) | stable | 2026-11-15 |
 | `kb/architecture/instalador` | [Instalador y distribución](architecture/05-instalador.md) | draft | 2026-10-24 |
 | `kb/architecture/ui-shell` | [Shell, paneles y temas](architecture/06-ui-shell.md) | stable | 2026-11-15 |
+| `kb/architecture/escritorio` | [Aplicación de escritorio (Tauri)](architecture/07-escritorio.md) | draft | 2026-12-17 |
 
 ### Operaciones
 
@@ -66,6 +69,7 @@
 | ID | Documento | Estado | Actualizado |
 |---|---|---|---|
 | `kb/changes/plan-0.2` | [Plan incremental 0.2](changes/PLAN-0.2.md) | **DOING** | 2026-10-24 |
+| `kb/changes/plan-0.4` | [Plan 0.4: procesador de textos sobre LaTeX](changes/PLAN-0.4.md) | draft | 2026-12-17 |
 | `kb/changes/changelog` | [Changelog](changes/CHANGELOG.md) | viva | 2026-10-24 |
 
 ## Notas por crear (backlog de conocimiento)

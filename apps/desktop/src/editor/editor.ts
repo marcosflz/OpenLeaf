@@ -1,0 +1,462 @@
+// Editor de la página: ProseMirror más el envío periódico de cambios a Rust.
+import {
+  baseKeymap,
+  chainCommands,
+  exitCode,
+} from "prosemirror-commands";
+import { dropCursor } from "prosemirror-dropcursor";
+import { gapCursor } from "prosemirror-gapcursor";
+import { history, redo, redoDepth, undo, undoDepth } from "prosemirror-history";
+import { InputRule, inputRules, textblockTypeInputRule, wrappingInputRule } from "prosemirror-inputrules";
+import { keymap } from "prosemirror-keymap";
+import { Fragment, type Mark, Node, Slice } from "prosemirror-model";
+import { splitListItem } from "prosemirror-schema-list";
+import { search } from "prosemirror-search";
+import { type Command, EditorState, NodeSelection, Plugin, Selection, TextSelection } from "prosemirror-state";
+import { EditorView } from "prosemirror-view";
+import {
+  type Align,
+  changeCase,
+  commands,
+  currentAlign,
+  currentList,
+  currentSize,
+  currentStyle,
+  indent,
+  type MarkName,
+  outdent,
+  setAlign,
+  setStyle,
+  stepSize,
+  type Style,
+} from "./commands";
+import { flowPlugin, holdSheets, place, type Sheets } from "./flow";
+import { cleanHtml, type Lost } from "./paste";
+import { rawView } from "./raw";
+import { schema } from "./schema";
+import { type Checker, Spelling, type SpellingStatus } from "./spelling";
+
+const { nodes, marks } = schema;
+
+/** Lo que la cinta necesita saber. Solo se publica cuando cambia. */
+export interface Toolbar {
+  marks: MarkName[];
+  color: string | null;
+  highlight: string | null;
+  /** Tamaño en puntos, o `null` si la selección mezcla varios. */
+  size: number | null;
+  style: Style;
+  align: Align | undefined;
+  list: "bullet" | "ordered" | null;
+  undo: boolean;
+  redo: boolean;
+  selection: boolean;
+  /** Ajustes del documento entero (atributos del nodo raíz). */
+  settings: { language: string | null; font: string | null; size: number | null; spacing: string | null };
+  numbered: boolean | null;
+  /** Faltas de ortografía marcadas. */
+  mistakes: number;
+}
+
+/** Falta de ortografía bajo el ratón o el cursor. */
+export interface MistakeMenu {
+  x: number;
+  y: number;
+  from: number;
+  to: number;
+  word: string;
+  repeated: boolean;
+}
+
+export interface EditorEvents {
+  /** Cambió el contenido (aún sin enviar). */
+  onChange(): void;
+  onEditLatex(pos: number, latex: string): void;
+  /** Cuerpo de letra del documento en puntos. */
+  body(): number;
+  /** Idioma por defecto si el documento no lo dice. */
+  language(): string | null;
+  check: Checker;
+  onSpellingStatus(status: SpellingStatus): void;
+  onMistake(menu: MistakeMenu): void;
+  /** Se pegó contenido que la página no puede guardar. */
+  onPasteLost(lost: Lost): void;
+}
+
+const MARK_NAMES: MarkName[] = ["strong", "em", "underline", "strike", "sub", "sup", "code"];
+
+const lineBreak: Command = chainCommands(exitCode, (state, dispatch) => {
+  dispatch?.(state.tr.replaceSelectionWith(nodes.hard_break.create()).scrollIntoView());
+  return true;
+});
+
+/** Tras un título se sigue escribiendo texto normal; en la portada se pasa a la línea siguiente. */
+const enterInTitle: Command = (state, dispatch) => {
+  const { $from } = state.selection;
+  if ($from.depth < 2 || $from.node(-1).type !== nodes.title_block) return false;
+  const last = $from.index(-1) === 2;
+  const after = $from.after();
+  if (dispatch) {
+    const { tr } = state;
+    if (last) {
+      const end = $from.after(-1);
+      if (end === state.doc.content.size) tr.insert(end, nodes.paragraph.create());
+      tr.setSelection(NodeSelection.near(tr.doc.resolve(end), 1));
+    } else tr.setSelection(NodeSelection.near(tr.doc.resolve(after), 1));
+    dispatch(tr.scrollIntoView());
+  }
+  return true;
+};
+
+function plugins(chapters: boolean, body: () => number, extra: Plugin[]): Plugin[] {
+  const heading = (n: 1 | 2 | 3) => setStyle(`heading${n}`, chapters);
+  return [
+    inputRules({
+      rules: [
+        wrappingInputRule(/^\s*[-*•]\s$/, nodes.bullet_list),
+        wrappingInputRule(/^\s*1[.)]\s$/, nodes.ordered_list),
+        textblockTypeInputRule(/^(#{1,3})\s$/, nodes.heading, (match) => ({
+          level: match[1].length - (chapters ? 1 : 0),
+        })),
+        // Comillas tipográficas, como la autocorrección de Word.
+        new InputRule(/(?:^|[\s([{¿¡—–])(")$/, "“"),
+        new InputRule(/"$/, "”"),
+        new InputRule(/\.\.\.$/, "…"),
+        // Guiones de Word: «--» es la raya corta y un tercero, la larga.
+        new InputRule(/–-$/, "—"),
+        new InputRule(/(?<![-–—])--$/, "–"),
+      ],
+    }),
+    keymap({
+      "Mod-z": undo,
+      "Mod-y": redo,
+      "Shift-Mod-z": redo,
+      "Mod-b": commands.strong,
+      "Mod-i": commands.em,
+      "Mod-u": commands.underline,
+      "Mod-a": commands.selectAll,
+      "Mod-Shift->": (state, dispatch) => stepSize(true, body())(state, dispatch),
+      "Mod-Shift-<": (state, dispatch) => stepSize(false, body())(state, dispatch),
+      "Mod-]": (state, dispatch) => stepSize(true, body())(state, dispatch),
+      "Mod-[": (state, dispatch) => stepSize(false, body())(state, dispatch),
+      "Shift-F3": (state, dispatch) => {
+        const { from, to } = state.selection;
+        const text = state.doc.textBetween(from, to);
+        const upper = text.toLocaleUpperCase("es");
+        return changeCase(
+          text === upper ? "lower" : text === text.toLocaleLowerCase("es") ? "title" : "upper",
+        )(state, dispatch);
+      },
+      "Mod-Alt-0": setStyle("normal", chapters),
+      "Mod-Alt-1": heading(1),
+      "Mod-Alt-2": heading(2),
+      "Mod-Alt-3": heading(3),
+      "Mod-Shift-l": setAlign("left"),
+      "Mod-Shift-e": setAlign("center"),
+      "Mod-Shift-r": setAlign("right"),
+      "Mod-Shift-j": setAlign(null),
+      "Shift-Enter": lineBreak,
+      Enter: chainCommands(enterInTitle, splitListItem(nodes.list_item)),
+      // Tabulador nunca saca el foco de la página.
+      Tab: chainCommands(indent, () => true),
+      "Shift-Tab": chainCommands(outdent, () => true),
+    }),
+    keymap(baseKeymap),
+    history(),
+    dropCursor({ color: "var(--acc)", width: 2 }),
+    gapCursor(),
+    search(),
+    flowPlugin(),
+    ...extra,
+  ];
+}
+
+export class PageEditor {
+  readonly view: EditorView;
+  private toolbar: Toolbar;
+  private key = "";
+  private listeners = new Set<() => void>();
+  private painter: readonly Mark[] | null = null;
+  readonly spelling: Spelling;
+
+  constructor(
+    host: HTMLElement,
+    page: object,
+    private readonly chapters: boolean,
+    private readonly events: EditorEvents,
+  ) {
+    const doc = read(page);
+    // Empezar en texto y no seleccionando un índice o una figura.
+    const selection = Selection.findFrom(doc.resolve(0), 1, true) ?? undefined;
+    this.spelling = new Spelling({
+      check: events.check,
+      language: () => this.view?.state.doc.attrs.language ?? events.language(),
+      onStatus: (status) => events.onSpellingStatus(status),
+    });
+    const body = () => this.view?.state.doc.attrs.size ?? events.body();
+    const state = EditorState.create({
+      doc,
+      selection,
+      plugins: plugins(chapters, body, [this.spelling.plugin()]),
+    });
+    this.view = new EditorView(host, {
+      state,
+      // El idioma también decide cómo parte palabras el navegador, igual que babel.
+      attributes: (current) => ({
+        class: "page-text",
+        lang: current.doc.attrs.language ?? events.language() ?? "en",
+        // La ortografía la revisa Windows con el idioma del documento.
+        spellcheck: "false",
+        role: "textbox",
+        "aria-multiline": "true",
+        "aria-label": "Página del documento",
+      }),
+      nodeViews: { raw_block: rawView, raw_inline: rawView },
+      transformPastedHTML: (html) => {
+        // Lo copiado de la propia página ya está limpio.
+        if (/data-pm-slice/.test(html)) return html;
+        const title = this.hasTitle();
+        const cleaned = cleanHtml(html, { title });
+        if (cleaned.lost.images || cleaned.lost.equations) events.onPasteLost(cleaned.lost);
+        return cleaned.html;
+      },
+      transformPasted: (slice) => this.oneTitle(slice),
+      dispatchTransaction: (transaction) => {
+        this.view.updateState(this.view.state.apply(transaction));
+        if (transaction.docChanged) {
+          this.events.onChange();
+          this.hold();
+        }
+        this.publish();
+      },
+      handleDOMEvents: {
+        contextmenu: (view, event) => {
+          const found = view.posAtCoords({ left: event.clientX, top: event.clientY });
+          const mistake = found && this.spelling.mistakeAt(view.state, found.pos);
+          if (!mistake) return false;
+          event.preventDefault();
+          events.onMistake({ x: event.clientX, y: event.clientY, ...mistake });
+          return true;
+        },
+        mouseup: () => {
+          // La selección se asienta después del evento.
+          if (this.painter) setTimeout(() => this.applyPainter());
+          return false;
+        },
+      },
+    });
+    this.view.dom.addEventListener("edit-latex", (event) => {
+      const { pos, latex } = (event as CustomEvent).detail;
+      this.events.onEditLatex(pos, latex);
+    });
+    this.toolbar = this.read();
+  }
+
+  private hasTitle(): boolean {
+    let found = false;
+    this.view.state.doc.forEach((node) => {
+      found ||= node.type === nodes.title_block;
+    });
+    return found;
+  }
+
+  /** Solo puede haber una portada: la pegada pasa a ser un título sin número. */
+  private oneTitle(slice: Slice): Slice {
+    if (!this.hasTitle()) return slice;
+    const swap = (fragment: Fragment): Fragment => {
+      const out: Node[] = [];
+      fragment.forEach((node) => {
+        if (node.type === nodes.title_block) {
+          const title = node.firstChild!;
+          if (title.content.size) out.push(nodes.heading.create({ level: 1, numbered: false }, title.content));
+        } else out.push(node.copy(swap(node.content)));
+      });
+      return Fragment.from(out);
+    };
+    return new Slice(swap(slice.content), slice.openStart, slice.openEnd);
+  }
+
+  /** Lleva a la siguiente falta y la muestra con sus sugerencias (F7). */
+  nextMistake(): boolean {
+    const { state } = this.view;
+    const found = this.spelling.next(state, state.selection.to);
+    if (!found) return false;
+    const selection = TextSelection.create(state.doc, found.from, found.to);
+    this.view.dispatch(state.tr.setSelection(selection).scrollIntoView());
+    const box = this.view.coordsAtPos(found.from);
+    this.events.onMistake({ x: box.left, y: box.bottom + 4, ...found });
+    return true;
+  }
+
+  /** Sustituye una falta por una sugerencia, o la borra si es una palabra repetida. */
+  correct(from: number, to: number, text: string): void {
+    const { state } = this.view;
+    const tr = text
+      ? state.tr.insertText(text, from, to)
+      : state.tr.delete(state.doc.textBetween(from - 1, from) === " " ? from - 1 : from, to);
+    this.view.dispatch(tr);
+    this.view.focus();
+  }
+  private holding = 0;
+
+  /** Antes de pintar, mantiene las hojas siguientes en su sitio. */
+  private hold(): void {
+    if (this.holding) return;
+    this.holding = requestAnimationFrame(() => {
+      this.holding = 0;
+      if (!this.view.isDestroyed) holdSheets(this.view);
+    });
+  }
+
+  /** Pulsar en un margen lleva el cursor a la línea de esa altura. */
+  focusNear(x: number, y: number): void {
+    const { view } = this;
+    const box = view.dom.getBoundingClientRect();
+    const inside = (value: number, low: number, high: number) =>
+      Math.min(Math.max(value, low + 1), high - 1);
+    const found = view.posAtCoords({
+      left: inside(x, box.left, box.right),
+      top: inside(y, box.top, box.bottom),
+    });
+    if (found) {
+      const near = Selection.near(view.state.doc.resolve(found.pos));
+      view.dispatch(view.state.tr.setSelection(near));
+    }
+    view.focus();
+  }
+
+  /** Coloca el texto donde lo puso LaTeX. */
+  place(sheets: Sheets): boolean {
+    return place(this.view, sheets);
+  }
+
+  private read(): Toolbar {
+    const { state } = this.view;
+    const { from, to, empty, $from } = state.selection;
+    const active = state.storedMarks ?? $from.marks();
+    const on = (name: MarkName) =>
+      empty ? !!marks[name].isInSet(active) : state.doc.rangeHasMark(from, to, marks[name]);
+    const here = empty ? active : ($from.nodeAfter?.marks ?? active);
+    const color = marks.color.isInSet(here);
+    const highlight = marks.highlight.isInSet(here);
+    const { attrs } = state.doc;
+    const body = attrs.size ?? this.events.body();
+    const heading = $from.parent.type === nodes.heading ? $from.parent : null;
+    return {
+      marks: MARK_NAMES.filter(on),
+      color: color?.attrs.value ?? null,
+      highlight: highlight?.attrs.value ?? null,
+      size: currentSize(state, body),
+      style: currentStyle(state, this.chapters),
+      align: currentAlign(state),
+      list: currentList(state),
+      undo: undoDepth(state) > 0,
+      redo: redoDepth(state) > 0,
+      selection: !empty,
+      settings: {
+        language: attrs.language,
+        font: attrs.font,
+        size: attrs.size,
+        spacing: attrs.spacing,
+      },
+      numbered: heading ? heading.attrs.numbered : null,
+      mistakes: this.spelling.count(state),
+    };
+  }
+
+  private publish(): void {
+    const next = this.read();
+    const key = JSON.stringify(next);
+    if (key === this.key) return;
+    this.key = key;
+    this.toolbar = next;
+    this.listeners.forEach((listener) => listener());
+  }
+
+  // Par de `useSyncExternalStore`.
+  subscribe = (listener: () => void): (() => void) => {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  };
+  snapshot = (): Toolbar => this.toolbar;
+
+  run(command: Command): void {
+    command(this.view.state, this.view.dispatch, this.view);
+    this.view.focus();
+  }
+
+  /** Cuerpo de letra del documento en puntos. */
+  body(): number {
+    return this.view.state.doc.attrs.size ?? this.events.body();
+  }
+
+  json(): object {
+    return this.view.state.doc.toJSON();
+  }
+
+  words(): number {
+    const text = this.view.state.doc.textBetween(0, this.view.state.doc.content.size, " ", " ");
+    return text.match(/[\p{L}\p{N}][\p{L}\p{N}'’.,-]*/gu)?.length ?? 0;
+  }
+
+  /** Sustituye el contenido entero (al recargar del disco). */
+  load(page: object): void {
+    this.view.updateState(
+      EditorState.create({ doc: read(page), plugins: this.view.state.plugins }),
+    );
+    this.publish();
+  }
+
+  /** Cambia el LaTeX de un fragmento protegido; vacío lo elimina. */
+  setLatex(pos: number, latex: string): void {
+    const node = this.view.state.doc.nodeAt(pos);
+    if (!node?.type.spec.attrs?.latex) return;
+    const { tr } = this.view.state;
+    this.view.dispatch(
+      latex.trim() ? tr.setNodeAttribute(pos, "latex", latex) : tr.delete(pos, pos + node.nodeSize),
+    );
+    this.view.focus();
+  }
+
+  /** Copia el formato de la selección; el siguiente arrastre lo aplica. */
+  startPainter(): void {
+    const { $from, empty } = this.view.state.selection;
+    this.painter = empty ? $from.marks() : ($from.nodeAfter?.marks ?? $from.marks());
+    this.view.dom.classList.add("painting");
+    this.view.focus();
+  }
+
+  private applyPainter(): void {
+    const painted = this.painter;
+    this.painter = null;
+    this.view.dom.classList.remove("painting");
+    const { from, to, empty } = this.view.state.selection;
+    if (!painted || empty) return;
+    const { tr } = this.view.state;
+    for (const type of Object.values(marks)) tr.removeMark(from, to, type);
+    for (const mark of painted) tr.addMark(from, to, mark);
+    this.view.dispatch(tr);
+  }
+
+  async paste(plain: boolean): Promise<void> {
+    const [item] = await navigator.clipboard.read();
+    const read = async (type: string) =>
+      item?.types.includes(type) ? (await item.getType(type)).text() : "";
+    const html = plain ? "" : await read("text/html");
+    if (html) this.view.pasteHTML(html);
+    else this.view.pasteText(await read("text/plain"));
+    this.view.focus();
+  }
+
+  destroy(): void {
+    cancelAnimationFrame(this.holding);
+    this.view.destroy();
+  }
+}
+
+function read(page: object): Node {
+  const doc = Node.fromJSON(schema, page);
+  doc.check();
+  return doc;
+}
+

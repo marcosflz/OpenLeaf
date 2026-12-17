@@ -8,6 +8,11 @@
 .worktrees/
 /shots
 
+# App de escritorio (Tauri)
+/apps/desktop/node_modules
+/apps/desktop/dist
+/apps/desktop/src-tauri/gen
+
 # Distribución pesada y legacy (se quedan en disco, no en git)
 /legacy
 /tex

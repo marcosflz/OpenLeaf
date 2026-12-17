@@ -1,0 +1,39 @@
+[package]
+name = "openleaf-desktop"
+description = "OpenLeaf: procesador de textos sobre LaTeX"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[build-dependencies]
+tauri-build = { version = "2.8", features = [] }
+
+[dependencies]
+async-channel.workspace = true
+camino.workspace = true
+flate2 = "1"
+lsx-document.workspace = true
+lsx-latex.workspace = true
+lsx-pdf.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tauri = { version = "2.13", features = [] }
+tauri-plugin-dialog = "2"
+tauri-plugin-single-instance = "2"
+zip = { version = "9.9.0", default-features = false, features = ["deflate"] }
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.61", features = ["Win32_Globalization", "Win32_System_Com"] }
+windows-sys = { version = "0.61", features = [
+  "Win32_Foundation",
+  "Win32_Graphics_Gdi",
+  "Win32_System_LibraryLoader",
+  "Win32_UI_Controls",
+  "Win32_UI_Input_KeyboardAndMouse",
+  "Win32_UI_WindowsAndMessaging",
+] }
+
+[features]
+# Lo activa `tauri build`: sirve la interfaz empaquetada en vez del servidor de Vite.
+custom-protocol = ["tauri/custom-protocol"]

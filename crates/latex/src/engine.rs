@@ -87,6 +87,8 @@ pub struct CompileRequest {
     pub clean: bool,
     /// Auto-install de paquetes con `tlmgr` (M1-D4, tope 3 por compilación).
     pub auto_install: bool,
+    /// Variables de entorno extra (p. ej. `TEXINPUTS` al compilar una copia).
+    pub env: Vec<(String, String)>,
 }
 
 impl CompileRequest {
@@ -100,6 +102,7 @@ impl CompileRequest {
             timeout: DEFAULT_TIMEOUT,
             clean: false,
             auto_install: false,
+            env: Vec::new(),
         }
     }
 }
@@ -512,6 +515,7 @@ impl TexLiveEngine {
         }
 
         let mut cmd = self.command(project, &build_args(req, out_dir, &main_arg, ctx.force));
+        cmd.envs(req.env.iter().map(|(name, value)| (name, value)));
         tracing::debug!(
             target: "lsx::latex",
             program = %self.paths.latexmk,

@@ -1607,8 +1607,12 @@ impl AppRoot {
             },
             move |project, window, cx| {
                 let path = project.root.clone();
-                let _ = weak.update(cx, |root, cx| {
-                    root.open_project(path, window, cx);
+                let weak = weak.clone();
+                // El kit cierra el diálogo superior al volver de `on_ok`. Abrir
+                // aquí la confirmación de cambio de carpeta haría que cerrase
+                // esa y dejase vivo el asistente.
+                window.defer(cx, move |window, cx| {
+                    let _ = weak.update(cx, |root, cx| root.open_project(path, window, cx));
                 });
             },
         );
@@ -3279,6 +3283,51 @@ mod tests {
             cx.run_until_parked();
             cx.update(|w, cx| w.render_frame(cx));
             assert!(cx.read(|cx| root.read(cx).gallery.is_some()));
+        });
+    }
+
+    /// Regresión: el asistente se cerraba llevándose por delante la
+    /// confirmación de cambio de carpeta y el documento creado nunca se abría.
+    #[test]
+    fn crear_desde_plantilla_abre_el_documento() {
+        with_shell("gallery-create", |cx, root| {
+            cx.update(|_, cx| cx.set_reduce_motion(true));
+            let workspace = cx.read(|cx| root.read(cx).project.workspace().to_path_buf());
+            std::fs::create_dir_all(&workspace).expect("workspace");
+            cx.update(|w, cx| {
+                root.update(cx, |app, cx| {
+                    app.gallery = Some(gallery::Gallery::new(w, cx));
+                    cx.notify();
+                })
+            });
+            cx.update(|w, cx| w.click(("template", 0usize), cx));
+            cx.update(|w, cx| w.render_frame(cx));
+            cx.update(|w, cx| w.input("nuevo", cx));
+            cx.update(|w, cx| w.click("new-project-create", cx));
+            cx.run_until_parked();
+            cx.update(|w, cx| w.render_frame(cx));
+            let path = workspace.join("nuevo");
+            assert!(path.join("main.tex").is_file());
+            cx.update(|w, cx| w.click("switch-folder", cx));
+            cx.run_until_parked();
+            cx.update(|w, cx| w.render_frame(cx));
+            let new = cx.update(|w, cx| {
+                gpui_kit::base::Root::read(w, cx)
+                    .view()
+                    .clone()
+                    .downcast::<AppRoot>()
+                    .expect("shell")
+            });
+            cx.read(|cx| {
+                let root = new.read(cx);
+                assert_eq!(root.project_root.as_ref(), Some(&path));
+                assert!(root.gallery.is_none());
+                assert_eq!(
+                    root.editor_panel.read(cx).active_path().as_deref(),
+                    Some("main.tex")
+                );
+            });
+            cx.update(|w, cx| assert!(!w.has_active_dialog(cx)));
         });
     }
 

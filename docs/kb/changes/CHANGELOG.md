@@ -2,7 +2,7 @@
 id: kb/changes/changelog
 title: Changelog incremental de OpenLeaf
 status: stable
-updated: 2026-12-16
+updated: 2026-12-18
 source:
   - docs/kb/changes/PLAN-0.2.md
   - git log
@@ -16,6 +16,30 @@ verified: true
 > Registro incremental de cambios con **porqué**, **territorio** y **evidencia**.
 > Formato: `CHG-NNNN`. Estado: `planned` · `doing` · `done` · `reverted`.
 > El estado vivo de las tareas está en `PLAN-0.2.md`; aquí queda la historia.
+
+## CHG-0031 — Fase F2: página editable con formato, pegado y ortografía
+
+2026-12-18 · lsx-document (`settings.rs`, `unicode.rs`, `parse.rs`, `emit.rs`, `pm.rs`), lsx-latex (`logparse.rs`), apps/desktop · Completa la fase F2 del plan: letra, tamaño, resaltado, interlineado, idioma y cuerpo del documento, título con o sin número, pegado limpio desde Word y la web, búsqueda con mayúsculas y palabra completa, y ortografía con el corrector de Windows. Los ajustes del documento entero viven en el preámbulo dentro de un bloque marcado; volver atrás deja el archivo igual. `ulem.sty` viaja con la aplicación porque las instalaciones de TeX de este equipo no lo traen. Un paquete o idioma de babel que falta se ofrece descargar; nunca sin pedirlo. Los subrayados de ortografía se pintan con la API de resaltados de CSS: como decoraciones partían el texto y cambiaban los cortes de línea. Evidencia: `cargo test -p lsx-document` (ida y vuelta y ediciones aleatorias sin tocar bytes ajenos, también en archivos rotos), Vitest con un HTML real de Word, `e2e/page.mjs`, `e2e/fidelity.mjs` con 13 documentos (2 nuevos en Times y Helvetica a 1,5) y los recorridos de F0 y F1.
+
+## CHG-0030 — Fase F1: inicio, plantillas y documentos en ventanas
+
+2026-12-17 · apps/desktop, assets/templates · Elimina el nombre, la carpeta y la confirmación previos a escribir. Ocho plantillas, «Guardar como plantilla» con sus recursos, pregunta al cerrar sin guardar, una ventana por documento, instancia única, abrir desde el Explorador, exportar zip y lista de archivos. Un documento vacío ya produce una hoja en blanco en vez de un error. Evidencia: `e2e/documents.mjs`, 17 de 17 pasos en release.
+
+## CHG-0029 — `.leaf`: un zip con el LaTeX y sus recursos
+
+2026-12-17 · apps/desktop (`package.rs`, `session.rs`) · Un documento es un solo archivo que cualquiera puede descomprimir. Al guardar solo se reescribe el `.tex` principal; el resto se copia sin recomprimir. También abre zips de otros editores y carpetas con `.tex`. «Guardar como» desde una carpeta incluye solo los archivos que usa el documento; antes perdía las imágenes. La extracción ignora rutas fuera de su carpeta y limita tamaño y número de archivos. Evidencia: pruebas de `session.rs` y, en la aplicación real, un `.leaf` extraído con `Expand-Archive` y compilado con latexmk.
+
+## CHG-0028 — La página de edición coincide con el PDF
+
+2026-12-17 · apps/desktop (`flow.rs`, `flow.ts`, `lines.ts`), lsx-document (`leaves`) · La edición calculaba márgenes y saltos por su cuenta y difería del PDF hasta 256 px, a menudo en otra hoja. Ahora toma de SyncTeX y de una sonda en la copia compilada las medidas, hojas, líneas y cortes reales. Tablas, figuras y cabeceras se muestran recortadas del PDF. Adelanta la paginación prevista en F3. Evidencia: `e2e/fidelity.mjs` compara 11 documentos: mismas hojas y cortes, menos de 1 px en vertical y 2,4 px en horizontal en títulos centrados.
+
+## CHG-0027 — Prueba F0: aplicación Tauri con página editable
+
+2026-12-17 · apps/desktop, lsx-document (nuevos), lsx-latex (`CompileRequest::env`) · Comprueba si Tauri, Fluent UI y ProseMirror permiten la experiencia de Word antes de retirar GPUI. `lsx-document` convierte el `.tex` en bloques y reescribe solo los que cambian. La aplicación cubre inicio, cinta, guardado, recuperación, PDF y código. `env` permite compilar una copia en la carpeta de trabajo con las imágenes del documento. Evidencia: pruebas de ida y vuelta y de edición aleatoria, Vitest, 14 pasos sobre la aplicación real (`npm run e2e`) y medidas de escritura (`e2e/typing.mjs`) recogidas en [PLAN-0.4](PLAN-0.4.md).
+
+## CHG-0026 — Los documentos creados desde plantilla se abren
+
+2026-12-17 · lsx-ui (`app.rs`) · El asistente abría la confirmación de cambio de carpeta antes de cerrarse y el kit cerraba esa confirmación en su lugar. El documento quedaba creado sin abrirse. Ahora la apertura se aplaza. La prueba crear_desde_plantilla_abre_el_documento fallaba antes del arreglo y ahora pasa. Formato, Clippy, pruebas del workspace y OKF correctos. El rediseño posterior se propone en [PLAN-0.4](PLAN-0.4.md).
 
 ## CHG-0025 — Foco de escritura y visor opcional
 

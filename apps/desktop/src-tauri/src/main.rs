@@ -1,0 +1,698 @@
+//! `openleaf-desktop` — ventana Tauri del plan 0.4 (ADR-002). La interfaz está en
+//! `apps/desktop/src`; aquí solo hay archivos, LaTeX y PDF.
+
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod flow;
+mod library;
+mod package;
+mod preview;
+mod session;
+#[cfg(windows)]
+mod snap;
+mod spell;
+mod templates;
+
+use std::collections::HashMap;
+use std::env;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
+use library::{Entry, Library};
+use preview::{Preview, PreviewState};
+use serde::Serialize;
+use serde_json::Value;
+use session::{AppError, DocumentInfo, FileInfo, Result, Session};
+use tauri::http::{Response, StatusCode, header};
+use tauri::{AppHandle, Manager, State, WebviewWindow, WebviewWindowBuilder, WindowEvent};
+use tauri_plugin_dialog::DialogExt;
+use templates::Template;
+
+#[derive(Default)]
+struct Window {
+    session: Option<Session>,
+    preview: Option<Arc<Preview>>,
+    /// Archivo que debe abrir al arrancar.
+    start: Option<PathBuf>,
+}
+
+struct Work {
+    library: Library,
+    windows: HashMap<String, Window>,
+}
+
+struct App(Mutex<Work>);
+
+impl App {
+    fn lock(&self) -> MutexGuard<'_, Work> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+impl Work {
+    fn window(&mut self, window: &WebviewWindow) -> &mut Window {
+        self.windows.entry(window.label().into()).or_default()
+    }
+
+    /// Sesión `id` y biblioteca. Falla si la página habla de un documento ya cerrado.
+    fn current(
+        &mut self,
+        window: &WebviewWindow,
+        id: &str,
+    ) -> Result<(&mut Session, &mut Library)> {
+        self.windows
+            .get_mut(window.label())
+            .and_then(|window| window.session.as_mut())
+            .filter(|session| session.id() == id)
+            .map(|session| (session, &mut self.library))
+            .ok_or_else(|| AppError::new("Ese documento ya no está abierto."))
+    }
+
+    fn compile(&mut self, window: &WebviewWindow) {
+        self.build(window, false);
+    }
+
+    fn build(&mut self, window: &WebviewWindow, install: bool) {
+        let Some(open) = self.windows.get_mut(window.label()) else {
+            return;
+        };
+        if let Some(session) = &open.session {
+            let preview = open.preview.get_or_insert_with(|| {
+                Arc::new(Preview::new(
+                    window.app_handle().clone(),
+                    window.label().into(),
+                ))
+            });
+            let folder = self.library.folder(session.id());
+            preview.submit(session, &folder, &self.library.styles(), install);
+        }
+    }
+
+    fn show(&mut self, window: &WebviewWindow, session: Session) -> Opened {
+        let opened = Opened::new(&session);
+        self.window(window).session = Some(session);
+        self.compile(window);
+        opened
+    }
+
+    fn preview(&self, label: &str) -> Option<Arc<Preview>> {
+        self.windows.get(label)?.preview.clone()
+    }
+
+    /// «Documento1», «Documento2»… sin repetir los abiertos ni los borradores.
+    fn new_name(&self) -> String {
+        let entries = self.library.entries();
+        let open = self
+            .windows
+            .values()
+            .filter_map(|window| window.session.as_ref());
+        let used: Vec<&str> = open
+            .map(Session::name)
+            .chain(entries.iter().map(|entry| entry.name.as_str()))
+            .collect();
+        (1..)
+            .map(|n| format!("Documento{n}"))
+            .find(|name| !used.contains(&name.as_str()))
+            .unwrap_or_default()
+    }
+
+    /// Ventana que ya tiene abierto un documento, si no es `except`.
+    fn showing(&self, except: &str, found: impl Fn(&Session) -> bool) -> Option<String> {
+        self.windows
+            .iter()
+            .find(|(label, window)| {
+                label.as_str() != except && window.session.as_ref().is_some_and(&found)
+            })
+            .map(|(label, _)| label.clone())
+    }
+}
+
+#[derive(Serialize)]
+struct Opened {
+    info: DocumentInfo,
+    page: Value,
+}
+
+impl Opened {
+    fn new(session: &Session) -> Self {
+        Self {
+            info: session.info(),
+            page: session.page(),
+        }
+    }
+}
+
+fn focus(app: &AppHandle, label: &str) {
+    if let Some(window) = app.get_webview_window(label) {
+        let _ = window.unminimize();
+        let _ = window.set_focus();
+    }
+}
+
+fn same_file(a: Option<&Path>, b: &Path) -> bool {
+    a.is_some_and(|a| {
+        a == b || matches!((a.canonicalize(), b.canonicalize()), (Ok(a), Ok(b)) if a == b)
+    })
+}
+
+/// Primer argumento que sea un archivo: «Abrir con» desde el Explorador.
+fn file_argument(arguments: impl IntoIterator<Item = String>, folder: &Path) -> Option<PathBuf> {
+    arguments
+        .into_iter()
+        .skip(1)
+        .map(|argument| folder.join(argument))
+        .find(|path| path.is_file())
+}
+
+fn create_window(app: &AppHandle, label: &str) -> tauri::Result<()> {
+    let mut config = app.config().app.windows[0].clone();
+    config.label = label.into();
+    // Cada ventana nueva asoma por detrás de la que se estaba usando.
+    let windows = app.webview_windows();
+    let last = windows
+        .values()
+        .find(|window| window.is_focused().unwrap_or(false))
+        .or_else(|| windows.values().next());
+    if let Some(window) = last
+        && !window.is_maximized().unwrap_or(false)
+    {
+        let scale = window.scale_factor()?;
+        let position = window.outer_position()?.to_logical::<f64>(scale);
+        config.center = false;
+        (config.x, config.y) = (Some(position.x + 32.0), Some(position.y + 32.0));
+    }
+    // Se crea aquí porque el permiso del portapapeles (botón Pegar) no es configurable.
+    WebviewWindowBuilder::from_config(app, &config)?
+        .enable_clipboard_access()
+        .build()?;
+    Ok(())
+}
+
+/// Ventana nueva, con un documento o con la pantalla de inicio.
+fn add_window(app: &AppHandle, start: Option<PathBuf>) -> Result<()> {
+    static NEXT: AtomicU32 = AtomicU32::new(1);
+    let state = app.state::<App>();
+    let open = start.as_deref().and_then(|path| {
+        state
+            .lock()
+            .showing("", |session| same_file(session.path(), path))
+    });
+    if let Some(label) = open {
+        focus(app, &label);
+        return Ok(());
+    }
+    let label = format!("doc-{}", NEXT.fetch_add(1, Ordering::Relaxed));
+    let window = Window {
+        start,
+        ..Window::default()
+    };
+    state.lock().windows.insert(label.clone(), window);
+    create_window(app, &label)
+        .map_err(|error| AppError::new(format!("No se pudo abrir otra ventana: {error}")))
+}
+
+#[tauri::command(async)]
+fn open_window(app: AppHandle, path: Option<PathBuf>) -> Result<()> {
+    add_window(&app, path)
+}
+
+/// Lo que debe mostrar la ventana al cargar: su documento, el archivo con el que se abrió o,
+/// si no hay ninguno, la pantalla de inicio.
+#[tauri::command(async)]
+fn startup(app: State<'_, App>, window: WebviewWindow) -> Result<Option<Opened>> {
+    let mut work = app.lock();
+    let open = work.window(&window);
+    if let Some(session) = &open.session {
+        return Ok(Some(Opened::new(session)));
+    }
+    let Some(path) = open.start.take() else {
+        return Ok(None);
+    };
+    let session = Session::open(&path, &mut work.library)?;
+    Ok(Some(work.show(&window, session)))
+}
+
+#[tauri::command]
+fn templates(app: State<'_, App>) -> Vec<Template> {
+    templates::list(&app.lock().library)
+}
+
+#[tauri::command(async)]
+fn save_template(app: State<'_, App>, window: WebviewWindow, id: &str, name: &str) -> Result<()> {
+    let mut work = app.lock();
+    let preview = work.preview(window.label());
+    let (session, library) = work.current(&window, id)?;
+    let thumbnail = preview.and_then(|preview| match preview.state() {
+        Some(PreviewState::Ready {
+            generation, pages, ..
+        }) => preview.page(generation, 0, 240.0 / pages.first()?.0, None),
+        _ => None,
+    });
+    templates::add(library, name, thumbnail, |path| {
+        session.export(path, library)
+    })
+}
+
+#[tauri::command]
+fn remove_template(app: State<'_, App>, id: &str) -> Result<()> {
+    templates::remove(&app.lock().library, id)
+}
+
+#[tauri::command]
+fn recents(app: State<'_, App>) -> Vec<Entry> {
+    app.lock().library.entries()
+}
+
+#[tauri::command]
+fn set_favorite(app: State<'_, App>, id: &str, favorite: bool) -> Result<()> {
+    app.lock()
+        .library
+        .set_favorite(id, favorite)
+        .map_err(|error| AppError::new(error.to_string()))
+}
+
+#[tauri::command]
+fn remove_recent(app: State<'_, App>, id: &str) -> Result<()> {
+    let mut work = app.lock();
+    if work.showing("", |session| session.id() == id).is_some() {
+        return Err(AppError::new("Cierra antes ese documento."));
+    }
+    work.library
+        .remove(id)
+        .map_err(|error| AppError::new(error.to_string()))
+}
+
+#[tauri::command(async)]
+fn new_document(app: State<'_, App>, window: WebviewWindow, template: &str) -> Result<Opened> {
+    let mut work = app.lock();
+    let session = Session::from_template(template, work.new_name(), &work.library)?;
+    Ok(work.show(&window, session))
+}
+
+/// Abre en esta ventana. Devuelve `None` si otra ya lo tenía abierto y pasa a primer plano.
+#[tauri::command(async)]
+fn open_path(app: State<'_, App>, window: WebviewWindow, path: PathBuf) -> Result<Option<Opened>> {
+    let mut work = app.lock();
+    let session = Session::open(&path, &mut work.library)?;
+    let other = work.showing(window.label(), |open| {
+        session
+            .path()
+            .is_some_and(|path| same_file(open.path(), path))
+    });
+    if let Some(label) = other {
+        drop(work);
+        focus(window.app_handle(), &label);
+        return Ok(None);
+    }
+    Ok(Some(work.show(&window, session)))
+}
+
+#[tauri::command(async)]
+fn open_recent(app: State<'_, App>, window: WebviewWindow, id: &str) -> Result<Option<Opened>> {
+    let mut work = app.lock();
+    if let Some(label) = work.showing(window.label(), |session| session.id() == id) {
+        drop(work);
+        focus(window.app_handle(), &label);
+        return Ok(None);
+    }
+    let entry = work
+        .library
+        .get(id)
+        .cloned()
+        .ok_or_else(|| AppError::new("Ese documento ya no está en la lista."))?;
+    let session = match &entry.path {
+        Some(path) => Session::open(path, &mut work.library)?,
+        None => Session::open_draft(&entry, &work.library)?,
+    };
+    Ok(Some(work.show(&window, session)))
+}
+
+/// Cierra el documento. Con `discard`, olvida lo que no esté guardado.
+#[tauri::command]
+fn close_document(app: State<'_, App>, window: WebviewWindow, discard: bool) -> Result<()> {
+    let mut work = app.lock();
+    let session = work.window(&window).session.take();
+    match session {
+        Some(session) if discard => session.discard(&mut work.library),
+        _ => Ok(()),
+    }
+}
+
+#[tauri::command(async)]
+fn apply(
+    app: State<'_, App>,
+    window: WebviewWindow,
+    id: &str,
+    page: Value,
+    autosave: bool,
+) -> Result<DocumentInfo> {
+    let mut work = app.lock();
+    let (session, library) = work.current(&window, id)?;
+    let before = session.source().to_string();
+    let applied = session.apply(&page, autosave, library);
+    let info = session.info();
+    // Aunque el guardado choque con el disco, la página debe verse compilada.
+    if session.source() != before {
+        work.compile(&window);
+    }
+    applied.map(|_| info)
+}
+
+#[tauri::command(async)]
+fn save(app: State<'_, App>, window: WebviewWindow, id: &str, force: bool) -> Result<DocumentInfo> {
+    let mut work = app.lock();
+    let (session, library) = work.current(&window, id)?;
+    session.save(force, library)?;
+    Ok(session.info())
+}
+
+#[tauri::command(async)]
+fn save_as(
+    app: State<'_, App>,
+    window: WebviewWindow,
+    id: &str,
+    parent: PathBuf,
+    name: &str,
+) -> Result<DocumentInfo> {
+    let mut work = app.lock();
+    let (session, library) = work.current(&window, id)?;
+    session.save_as(&parent, name, library)?;
+    let info = session.info();
+    work.compile(&window);
+    Ok(info)
+}
+
+#[tauri::command(async)]
+fn reload(app: State<'_, App>, window: WebviewWindow, id: &str) -> Result<Opened> {
+    let mut work = app.lock();
+    let (session, library) = work.current(&window, id)?;
+    session.reload(library)?;
+    let opened = Opened::new(session);
+    work.compile(&window);
+    Ok(opened)
+}
+
+#[tauri::command]
+fn preview_state(app: State<'_, App>, window: WebviewWindow) -> Option<PreviewState> {
+    app.lock().preview(window.label())?.state()
+}
+
+/// Vuelve a compilar y descarga los paquetes de LaTeX que falten.
+#[tauri::command]
+fn install_packages(app: State<'_, App>, window: WebviewWindow) {
+    app.lock().build(&window, true);
+}
+
+/// Faltas de cada texto, o `None` si Windows no tiene corrector para ese idioma.
+#[tauri::command(async)]
+fn spell_check(
+    app: State<'_, App>,
+    language: &str,
+    texts: Vec<String>,
+) -> Option<Vec<Vec<spell::Mistake>>> {
+    let words = app.lock().library.dictionary();
+    spell::check(language, &texts, &words)
+}
+
+#[tauri::command(async)]
+fn spell_suggest(language: &str, word: &str) -> Vec<String> {
+    spell::suggest(language, word)
+}
+
+/// Añade una palabra al diccionario personal.
+#[tauri::command(async)]
+fn spell_learn(app: State<'_, App>, word: &str) -> Result<()> {
+    app.lock()
+        .library
+        .learn(word)
+        .map_err(|error| AppError::new(format!("No se pudo guardar la palabra: {error}")))
+}
+
+#[tauri::command]
+fn files(app: State<'_, App>, window: WebviewWindow, id: &str) -> Result<Vec<FileInfo>> {
+    let mut work = app.lock();
+    let (session, library) = work.current(&window, id)?;
+    Ok(session.list_files(library))
+}
+
+#[tauri::command]
+fn file_text(app: State<'_, App>, window: WebviewWindow, id: &str, name: &str) -> Result<String> {
+    let mut work = app.lock();
+    let (session, library) = work.current(&window, id)?;
+    session.file_text(name, library)
+}
+
+/// Carpeta propuesta al guardar: `Documentos/OpenLeaf`.
+#[tauri::command]
+fn default_folder(app: AppHandle) -> Result<PathBuf> {
+    if let Some(folder) = env::var_os("OPENLEAF_DOCUMENTS") {
+        return Ok(PathBuf::from(folder));
+    }
+    app.path()
+        .document_dir()
+        .map(|documents| documents.join("OpenLeaf"))
+        .map_err(|error| AppError::new(error.to_string()))
+}
+
+#[tauri::command(async)]
+fn pick_document(window: WebviewWindow) -> Option<PathBuf> {
+    window
+        .dialog()
+        .file()
+        .set_parent(&window)
+        .set_title("Abrir")
+        .add_filter("Documentos", &["leaf", "tex", "zip"])
+        .blocking_pick_file()
+        .and_then(|path| path.into_path().ok())
+}
+
+#[tauri::command(async)]
+fn pick_folder(window: WebviewWindow) -> Option<PathBuf> {
+    window
+        .dialog()
+        .file()
+        .set_parent(&window)
+        .set_title("Elegir ubicación")
+        .blocking_pick_folder()
+        .and_then(|path| path.into_path().ok())
+}
+
+/// Dónde exportar: `kind` es `pdf` o `zip`.
+#[tauri::command(async)]
+fn pick_export(window: WebviewWindow, name: &str, kind: &str) -> Option<PathBuf> {
+    let filter = if kind == "pdf" {
+        "PDF"
+    } else {
+        "Proyecto LaTeX"
+    };
+    window
+        .dialog()
+        .file()
+        .set_parent(&window)
+        .set_title("Exportar")
+        .set_file_name(format!("{name}.{kind}"))
+        .add_filter(filter, &[kind])
+        .blocking_save_file()
+        .and_then(|path| path.into_path().ok())
+}
+
+#[tauri::command(async)]
+fn export_pdf(app: State<'_, App>, window: WebviewWindow, id: &str, target: PathBuf) -> Result<()> {
+    let work = app.lock();
+    let folder = work.library.folder(id);
+    let pdf = work
+        .preview(window.label())
+        .and_then(|preview| preview.pdf(&folder))
+        .ok_or_else(|| AppError::new("El PDF aún no está listo."))?;
+    drop(work);
+    std::fs::copy(pdf, &target)
+        .map(|_| ())
+        .map_err(|error| AppError::new(format!("No se pudo exportar el PDF: {error}")))
+}
+
+/// Zip con el LaTeX y sus recursos, para Overleaf u otro editor.
+#[tauri::command(async)]
+fn export_zip(app: State<'_, App>, window: WebviewWindow, id: &str, target: PathBuf) -> Result<()> {
+    let mut work = app.lock();
+    let (session, library) = work.current(&window, id)?;
+    if same_file(session.path(), &target) {
+        return Err(AppError::new(
+            "Elige otro nombre: ese archivo es el propio documento.",
+        ));
+    }
+    session.export(&target, library)
+}
+
+/// Muestra el documento en el Explorador.
+#[tauri::command]
+fn reveal(app: State<'_, App>, window: WebviewWindow, id: &str) -> Result<()> {
+    let mut work = app.lock();
+    let path = work
+        .current(&window, id)?
+        .0
+        .path()
+        .ok_or_else(|| AppError::new("Guarda el documento para ver su carpeta."))?;
+    let mut explorer = std::process::Command::new("explorer");
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        // El Explorador no entiende las comillas que pondría Rust alrededor de todo.
+        explorer.raw_arg(format!("/select,\"{}\"", path.display()));
+    }
+    #[cfg(not(windows))]
+    explorer.arg(path.parent().unwrap_or(path));
+    explorer
+        .spawn()
+        .map(|_| ())
+        .map_err(|error| AppError::new(error.to_string()))
+}
+
+/// Posición del botón de maximizar, en píxeles CSS. `None` cuando no se dibuja.
+#[tauri::command]
+fn place_maximize(window: WebviewWindow, rect: Option<(f64, f64, f64, f64)>) {
+    #[cfg(windows)]
+    {
+        let scale = window.scale_factor().unwrap_or(1.0);
+        let Ok(parent) = window.hwnd().map(|handle| handle.0 as isize) else {
+            return;
+        };
+        let (app, label) = (window.app_handle().clone(), window.label().to_string());
+        let _ = window.run_on_main_thread(move || {
+            let pixels = |value: f64| (value * scale).round() as i32;
+            snap::place(
+                &app,
+                &label,
+                parent,
+                rect.map(|(x, y, width, height)| snap::Rect {
+                    x: pixels(x),
+                    y: pixels(y),
+                    width: pixels(width),
+                    height: pixels(height),
+                }),
+            );
+        });
+    }
+    #[cfg(not(windows))]
+    let _ = (window, rect);
+}
+
+/// Responde `/<generación>/<página>/<escala>` con la página dibujada. Con
+/// `/<izquierda>/<arriba>/<derecha>/<abajo>` detrás (puntos TeX), solo ese recorte.
+/// `/template/<id>` es la miniatura de una plantilla propia.
+fn page_response(app: &AppHandle, label: &str, path: &str) -> Response<Vec<u8>> {
+    let mut parts = path.trim_matches('/').split('/');
+    let page = (|| {
+        let app = app.try_state::<App>()?;
+        if let Some(id) = path.strip_prefix("/template/") {
+            let folder = templates::folder(&app.lock().library, id)?;
+            return std::fs::read(folder.join("thumbnail.bmp")).ok();
+        }
+        let generation = parts.next()?.parse().ok()?;
+        let page = parts.next()?.parse().ok()?;
+        let scale = parts.next()?.parse().ok()?;
+        let crop: Vec<f32> = parts.map_while(|part| part.parse().ok()).collect();
+        let preview = app.lock().preview(label)?;
+        preview.page(generation, page, scale, crop.try_into().ok())
+    })();
+    let mut response = Response::new(Vec::new());
+    match page {
+        Some(bytes) => {
+            let headers = response.headers_mut();
+            headers.insert(
+                header::CONTENT_TYPE,
+                header::HeaderValue::from_static("image/bmp"),
+            );
+            *response.body_mut() = bytes;
+        }
+        None => *response.status_mut() = StatusCode::NOT_FOUND,
+    }
+    response
+}
+
+fn main() {
+    let isolated = env::var_os("OPENLEAF_DATA");
+    let mut builder = tauri::Builder::default();
+    if isolated.is_none() {
+        // Dos procesos a la vez se pisarían la lista de documentos.
+        builder = builder.plugin(tauri_plugin_single_instance::init(
+            |app, arguments, folder| {
+                let start = file_argument(arguments, Path::new(&folder));
+                let app = app.clone();
+                std::thread::spawn(move || add_window(&app, start));
+            },
+        ));
+    }
+    builder
+        .plugin(tauri_plugin_dialog::init())
+        .register_asynchronous_uri_scheme_protocol("page", |context, request, responder| {
+            let app = context.app_handle().clone();
+            let label = context.webview_label().to_string();
+            tauri::async_runtime::spawn_blocking(move || {
+                responder.respond(page_response(&app, &label, request.uri().path()));
+            });
+        })
+        .setup(|app| {
+            // La variable permite probar sin tocar los documentos de la persona.
+            let root = match isolated {
+                Some(root) => PathBuf::from(root),
+                None => app.path().app_local_data_dir()?,
+            };
+            let library = Library::open(root);
+            library.clean();
+            let main = Window {
+                start: file_argument(env::args(), &env::current_dir().unwrap_or_default()),
+                ..Window::default()
+            };
+            app.manage(App(Mutex::new(Work {
+                library,
+                windows: HashMap::from([("main".into(), main)]),
+            })));
+            create_window(app.handle(), "main")?;
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            if matches!(event, WindowEvent::Destroyed) {
+                #[cfg(windows)]
+                snap::forget(window.label());
+                if let Some(app) = window.try_state::<App>() {
+                    app.lock().windows.remove(window.label());
+                }
+            }
+        })
+        .invoke_handler(tauri::generate_handler![
+            apply,
+            close_document,
+            default_folder,
+            export_pdf,
+            export_zip,
+            file_text,
+            files,
+            install_packages,
+            new_document,
+            open_path,
+            open_recent,
+            open_window,
+            pick_document,
+            pick_export,
+            pick_folder,
+            place_maximize,
+            preview_state,
+            recents,
+            reload,
+            remove_recent,
+            remove_template,
+            reveal,
+            save,
+            save_as,
+            save_template,
+            set_favorite,
+            spell_check,
+            spell_learn,
+            spell_suggest,
+            startup,
+            templates,
+        ])
+        .run(tauri::generate_context!())
+        .expect("no se pudo abrir la ventana de OpenLeaf");
+}

@@ -1,0 +1,714 @@
+//! LaTeX → modelo. Nunca falla: lo que no se reconoce queda protegido.
+
+use std::ops::Range;
+
+use crate::model::{Align, Block, Inline, InlineKind, Marks, canonical_inlines};
+use crate::pm::is_size;
+use crate::scan;
+use crate::{Leaf, LeafKind};
+
+/// Nivel de cada comando de sección.
+pub(crate) const HEADINGS: [(&str, u8); 4] = [
+    ("chapter", 0),
+    ("section", 1),
+    ("subsection", 2),
+    ("subsubsection", 3),
+];
+
+/// Comandos de tamaño, de menor a mayor.
+pub(crate) const SIZES: [&str; 10] = [
+    "tiny",
+    "scriptsize",
+    "footnotesize",
+    "small",
+    "normalsize",
+    "large",
+    "Large",
+    "LARGE",
+    "huge",
+    "Huge",
+];
+
+/// Colores de resaltado.
+pub(crate) const HIGHLIGHTS: [&str; 8] = [
+    "yellow",
+    "green",
+    "cyan",
+    "magenta",
+    "pink",
+    "lime",
+    "orange",
+    "lightgray",
+];
+
+/// Signos que LaTeX forma con varios caracteres.
+const LIGATURES: [(&str, &str); 9] = [
+    ("---", "—"),
+    ("--", "–"),
+    ("``", "“"),
+    ("''", "”"),
+    (",,", "„"),
+    ("<<", "«"),
+    (">>", "»"),
+    ("?`", "¿"),
+    ("!`", "¡"),
+];
+
+/// Letras con acento: (comando, base, resultado).
+const ACCENTS: &[(&str, &str, &str)] = &[
+    ("'", "aeiouyAEIOUY", "áéíóúýÁÉÍÓÚÝ"),
+    ("`", "aeiouAEIOU", "àèìòùÀÈÌÒÙ"),
+    ("^", "aeiouAEIOU", "âêîôûÂÊÎÔÛ"),
+    ("\"", "aeiouAEIOU", "äëïöüÄËÏÖÜ"),
+    ("~", "nNaoAO", "ñÑãõÃÕ"),
+    ("c", "cC", "çÇ"),
+];
+
+/// Bloques con el tramo del archivo que ocupa cada uno.
+type Placed = Vec<(Block, Range<usize>)>;
+
+struct Parser<'s> {
+    s: &'s str,
+    /// Datos de portada del preámbulo, si hay `\title`.
+    title: Option<Block>,
+}
+
+/// Bloques del cuerpo con su rango en `s`.
+pub(crate) fn blocks(s: &str, body: Range<usize>) -> Placed {
+    let preamble = scan::preamble(s, body.start);
+    let field =
+        |name| scan::command_argument(s, preamble.clone(), name).map(|range| inlines(&s[range]));
+    let title = field("title").map(|title| Block::Title {
+        title,
+        author: field("author").unwrap_or_default(),
+        date: field("date").unwrap_or_else(|| {
+            vec![Inline {
+                kind: InlineKind::Raw(r"\today".into()),
+                marks: Marks::default(),
+            }]
+        }),
+    });
+    Parser { s, title }.range(body).0
+}
+
+/// Hojas de `blocks` en el orden de la página, entrando en listas, citas y resumen.
+pub(crate) fn leaves(s: &str, blocks: &[(Block, Range<usize>)]) -> Vec<Leaf> {
+    let mut out = Vec::new();
+    Parser { s, title: None }.leaves(blocks, &mut out);
+    out
+}
+
+/// Contenido de línea de un fragmento suelto, en forma canónica.
+pub(crate) fn inlines(s: &str) -> Vec<Inline> {
+    let mut out = Vec::new();
+    inline(s, &Marks::default(), &mut out);
+    canonical_inlines(out)
+}
+
+impl Parser<'_> {
+    /// Bloques de un rango y si entre ellos hay comentarios.
+    fn range(&self, range: Range<usize>) -> (Placed, bool) {
+        let s = self.s;
+        let mut out = Vec::new();
+        let mut comments = false;
+        let mut pos = range.start;
+        while pos < range.end {
+            let byte = s.as_bytes()[pos];
+            if byte.is_ascii_whitespace() {
+                pos += 1;
+            } else if byte == b'%' {
+                comments = true;
+                pos = scan::comment_end(s, pos).min(range.end);
+            } else {
+                let (block, end) = self.block(pos, range.end);
+                out.push((block, pos..end));
+                pos = end;
+            }
+        }
+        (out, comments)
+    }
+
+    fn leaves(&self, blocks: &[(Block, Range<usize>)], out: &mut Vec<Leaf>) {
+        for (block, range) in blocks {
+            let kind = match block {
+                Block::Paragraph { content, .. } if content.is_empty() => continue,
+                Block::Paragraph { .. } => LeafKind::Paragraph,
+                Block::Heading { .. } => LeafKind::Heading,
+                Block::Title { .. } => LeafKind::Title,
+                Block::Raw(_) => LeafKind::Raw,
+                Block::List { .. } | Block::Quote(_) | Block::Abstract(_) => {
+                    let Some((name, start)) = scan::environment(self.s, range.start, "begin")
+                    else {
+                        continue;
+                    };
+                    let Some((end, _)) = scan::environment_end(self.s, name, start, range.end)
+                    else {
+                        continue;
+                    };
+                    if matches!(block, Block::List { .. }) {
+                        for item in self.items(start..end).unwrap_or_default() {
+                            self.leaves(&item, out);
+                        }
+                    } else {
+                        self.leaves(&self.range(start..end).0, out);
+                    }
+                    continue;
+                }
+            };
+            out.push(Leaf {
+                kind,
+                range: range.clone(),
+            });
+        }
+    }
+
+    fn raw(&self, range: Range<usize>) -> Block {
+        Block::Raw(self.s[range].to_string())
+    }
+
+    /// Bloque que empieza en `at`, y su fin.
+    fn block(&self, at: usize, limit: usize) -> (Block, usize) {
+        let s = self.s;
+        if let Some((name, inner)) = scan::environment(s, at, "begin") {
+            let Some((inner_end, end)) = scan::environment_end(s, name, inner, limit) else {
+                return (self.raw(at..limit), limit);
+            };
+            let block = self
+                .environment(name, inner..inner_end)
+                .unwrap_or_else(|| self.raw(at..end));
+            return (block, end);
+        }
+        if (s[at..].starts_with("$$") || s[at..].starts_with(r"\["))
+            && let Some(end) = scan::math_end(s, at).filter(|end| *end <= limit)
+        {
+            return (self.raw(at..end), end);
+        }
+        if let Some((name, end)) = scan::command(s, at) {
+            if name == "maketitle" {
+                let block = self.title.clone().unwrap_or_else(|| self.raw(at..end));
+                return (block, end);
+            }
+            if let Some((_, level)) = HEADINGS.into_iter().find(|(heading, _)| *heading == name)
+                && let Some(found) = self.heading(level, end, limit)
+            {
+                return found;
+            }
+        }
+        let end = self.paragraph_end(at, limit);
+        let text = s[at..end].trim_end();
+        let end = at + text.len();
+        let content = inlines(text);
+        // Solo comandos (\newpage, \tableofcontents…): no es texto, se protege entero.
+        let text_or_math = content.iter().any(|inline| match &inline.kind {
+            InlineKind::Text(text) => !text.trim().is_empty(),
+            InlineKind::Raw(latex) => latex.starts_with(['$']) || latex.starts_with(r"\("),
+            InlineKind::Break => false,
+        });
+        if text_or_math {
+            (Block::paragraph(content), end)
+        } else {
+            (self.raw(at..end), end)
+        }
+    }
+
+    fn heading(&self, level: u8, mut at: usize, limit: usize) -> Option<(Block, usize)> {
+        let s = self.s;
+        let numbered = !s[at..].starts_with('*');
+        if !numbered {
+            at += 1;
+        }
+        let (inner, mut end) = scan::argument(s, at)?;
+        if end > limit || has_comment(&s[inner.clone()]) {
+            return None;
+        }
+        let mut label = None;
+        if let Some(("label", after)) = scan::command(s, end)
+            && let Some((name, after)) = scan::argument(s, after)
+        {
+            label = Some(s[name].to_string());
+            end = after;
+        }
+        let block = Block::Heading {
+            level,
+            numbered,
+            label,
+            content: inlines(&s[inner]),
+        };
+        Some((block, end))
+    }
+
+    /// Entornos editables. `None` si algo de su interior obliga a protegerlo.
+    fn environment(&self, name: &str, inner: Range<usize>) -> Option<Block> {
+        if let Some(align) = Align::ALL.into_iter().find(|a| a.environment() == name) {
+            return match without_ranges(self.contents(inner)?).as_slice() {
+                [
+                    Block::Paragraph {
+                        align: None,
+                        content,
+                    },
+                ] => Some(Block::Paragraph {
+                    align: Some(align),
+                    content: content.clone(),
+                }),
+                _ => None,
+            };
+        }
+        match name {
+            "quote" => self
+                .contents(inner)
+                .map(|blocks| Block::Quote(without_ranges(blocks))),
+            "abstract" => self
+                .contents(inner)
+                .map(|blocks| Block::Abstract(without_ranges(blocks))),
+            "itemize" | "enumerate" => {
+                let items = self.items(inner)?;
+                Some(Block::List {
+                    ordered: name == "enumerate",
+                    items: items.into_iter().map(without_ranges).collect(),
+                })
+            }
+            _ => None,
+        }
+    }
+
+    /// Bloques interiores; `None` si hay comentarios que se perderían al reescribir.
+    fn contents(&self, range: Range<usize>) -> Option<Placed> {
+        let (blocks, comments) = self.range(range);
+        // La portada y el resumen solo son editables fuera de otros bloques.
+        let nested = blocks
+            .iter()
+            .any(|(block, _)| matches!(block, Block::Title { .. } | Block::Abstract(_)));
+        (!comments && !nested && !blocks.is_empty()).then_some(blocks)
+    }
+
+    fn items(&self, inner: Range<usize>) -> Option<Vec<Placed>> {
+        let s = self.s;
+        let mut starts = Vec::new();
+        let mut pos = inner.start;
+        while pos < inner.end {
+            if let Some((name, after)) = scan::environment(s, pos, "begin") {
+                pos = scan::environment_end(s, name, after, inner.end)?.1;
+            } else if let Some(("item", after)) = scan::command(s, pos) {
+                if s[after..inner.end].trim_start().starts_with('[') {
+                    return None;
+                }
+                starts.push((pos, after));
+                pos = after;
+            } else if s.as_bytes()[pos] == b'{' {
+                pos = scan::group_end(s, pos)?;
+            } else {
+                pos = scan::step(s, pos);
+            }
+        }
+        let first = starts.first()?.0;
+        if !s[inner.start..first].trim().is_empty() {
+            return None;
+        }
+        let mut items = Vec::new();
+        for (i, (_, from)) in starts.iter().enumerate() {
+            let to = starts.get(i + 1).map_or(inner.end, |(next, _)| *next);
+            let mut blocks = if s[*from..to].trim().is_empty() {
+                Vec::new()
+            } else {
+                self.contents(*from..to)?
+            };
+            if blocks.is_empty() {
+                blocks.push((Block::paragraph(Vec::new()), *from..*from));
+            }
+            if !matches!(blocks[0].0, Block::Paragraph { .. }) {
+                return None;
+            }
+            items.push(blocks);
+        }
+        Some(items)
+    }
+
+    /// Fin del párrafo: línea en blanco o inicio de otro bloque.
+    fn paragraph_end(&self, at: usize, limit: usize) -> usize {
+        let s = self.s;
+        let mut pos = at;
+        while pos < limit {
+            let byte = s.as_bytes()[pos];
+            if byte == b'\n' && scan::blank_line(s, pos) {
+                return pos;
+            }
+            if byte == b'%' {
+                let end = scan::comment_end(s, pos);
+                // El salto del comentario ya cuenta: basta una línea vacía detrás.
+                if scan::blank_line(s, end - 1) {
+                    return end - 1;
+                }
+                pos = end;
+                continue;
+            }
+            if byte == b'$' || s[pos..].starts_with(r"\[") || s[pos..].starts_with(r"\(") {
+                let display = s[pos..].starts_with("$$") || s[pos..].starts_with(r"\[");
+                if display && pos > at {
+                    return pos;
+                }
+                pos = scan::math_end(s, pos).unwrap_or_else(|| scan::step(s, pos));
+                continue;
+            }
+            if byte == b'\\' && pos > at {
+                let name = scan::command(s, pos).map_or("", |(name, _)| name);
+                if matches!(name, "begin" | "end" | "maketitle" | "par")
+                    || HEADINGS.iter().any(|(heading, _)| *heading == name)
+                {
+                    return pos;
+                }
+            }
+            pos = match byte {
+                b'{' => scan::group_end(s, pos).unwrap_or(pos + 1),
+                _ => scan::step(s, pos),
+            };
+        }
+        pos.min(limit)
+    }
+}
+
+fn without_ranges(blocks: Placed) -> Vec<Block> {
+    blocks.into_iter().map(|(block, _)| block).collect()
+}
+
+fn has_comment(s: &str) -> bool {
+    let mut pos = 0;
+    while pos < s.len() {
+        if s.as_bytes()[pos] == b'%' {
+            return true;
+        }
+        pos = scan::step(s, pos);
+    }
+    false
+}
+
+fn push(out: &mut Vec<Inline>, kind: InlineKind, marks: &Marks) {
+    out.push(Inline {
+        kind,
+        marks: marks.clone(),
+    });
+}
+
+fn push_text(out: &mut Vec<Inline>, text: &str, marks: &Marks) {
+    if let Some(Inline {
+        kind: InlineKind::Text(previous),
+        marks: same,
+    }) = out.last_mut()
+        && same == marks
+    {
+        previous.push_str(text);
+    } else {
+        push(out, InlineKind::Text(text.to_string()), marks);
+    }
+}
+
+/// Formato que añade un comando con un argumento de texto.
+fn mark(name: &str, marks: &Marks) -> Option<Marks> {
+    let mut marks = marks.clone();
+    match name {
+        "textbf" => marks.strong = true,
+        "textit" | "emph" => marks.em = Some(name.to_string()),
+        "underline" | "uline" => marks.underline = true,
+        "hl" => marks.highlight = Some("yellow".into()),
+        "sout" => marks.strike = true,
+        "textsubscript" => marks.sub = true,
+        "textsuperscript" => marks.sup = true,
+        "texttt" => marks.code = true,
+        _ => return None,
+    }
+    Some(marks)
+}
+
+/// Color de `\textcolor…` cuyo nombre termina en `at`, y posición de su segundo argumento.
+fn color(s: &str, at: usize) -> Option<(String, usize)> {
+    if let Some(rest) = s[at..].strip_prefix("[HTML]") {
+        let start = s.len() - rest.len();
+        let (value, end) = scan::argument(s, start)?;
+        let value = &s[value];
+        return (value.len() == 6 && value.bytes().all(|b| b.is_ascii_hexdigit()))
+            .then(|| (format!("#{}", value.to_uppercase()), end));
+    }
+    let (value, end) = scan::argument(s, at)?;
+    let value = &s[value];
+    value
+        .bytes()
+        .all(|b| b.is_ascii_alphabetic())
+        .then(|| (value.to_string(), end))
+}
+
+/// Fin de los espacios que TeX ignora tras un comando de letras.
+fn skip_spaces(s: &str, at: usize) -> usize {
+    at + s[at..]
+        .find(|c: char| !c.is_ascii_whitespace())
+        .unwrap_or(s.len() - at)
+}
+
+fn inline(s: &str, marks: &Marks, out: &mut Vec<Inline>) {
+    let mut pos = 0;
+    while pos < s.len() {
+        let rest = &s[pos..];
+        match s.as_bytes()[pos] {
+            b'%' => {
+                let end = scan::comment_end(s, pos);
+                push(out, InlineKind::Raw(s[pos..end].into()), marks);
+                pos = end;
+            }
+            b'$' => {
+                let end = scan::math_end(s, pos).unwrap_or(s.len());
+                push(out, InlineKind::Raw(s[pos..end].into()), marks);
+                pos = end;
+            }
+            b'{' => {
+                if rest.starts_with("{[}") || rest.starts_with("{*}") {
+                    push_text(out, &rest[1..2], marks);
+                    pos += 3;
+                    continue;
+                }
+                // Separa dos signos que juntos formarían otro.
+                if rest.starts_with("{}")
+                    && rest[2..].starts_with(['-', '`', '\'', ','])
+                    && s[..pos].ends_with(['-', '`', '\'', ',', '?', '!'])
+                {
+                    pos += 2;
+                    continue;
+                }
+                let end = scan::group_end(s, pos).unwrap_or(s.len());
+                if let Some((nested, inner)) = switches(&s[pos..end], marks) {
+                    inline(inner, &nested, out);
+                    pos = end;
+                    continue;
+                }
+                push(out, InlineKind::Raw(s[pos..end].into()), marks);
+                pos = end;
+            }
+            b'}' | b'&' | b'#' | b'^' | b'_' => {
+                push(out, InlineKind::Raw(rest[..1].into()), marks);
+                pos += 1;
+            }
+            // Atajos de babel ("-, "/…): significan algo, no son comillas.
+            b'"' if rest[1..].starts_with(['-', '=', '~', '/', '<', '>', '`', '\'', '|']) => {
+                push(out, InlineKind::Raw(rest[..2].into()), marks);
+                pos += 2;
+            }
+            b'~' => {
+                push_text(out, "\u{a0}", marks);
+                pos += 1;
+            }
+            b'\\' => pos = inline_command(s, pos, marks, out),
+            _ => {
+                let ligature = LIGATURES
+                    .into_iter()
+                    .find(|(from, _)| rest.starts_with(from));
+                if let Some((from, to)) = ligature {
+                    push_text(out, to, marks);
+                    pos += from.len();
+                } else {
+                    let c = rest.chars().next().unwrap_or(' ');
+                    push_text(out, c.encode_utf8(&mut [0; 4]), marks);
+                    pos += c.len_utf8();
+                }
+            }
+        }
+    }
+}
+
+/// Interpreta el comando en `pos` y devuelve por dónde seguir.
+fn inline_command(s: &str, pos: usize, marks: &Marks, out: &mut Vec<Inline>) -> usize {
+    let Some((name, end)) = scan::command(s, pos) else {
+        push(out, InlineKind::Raw(s[pos..].into()), marks);
+        return s.len();
+    };
+    if matches!(name, "%" | "&" | "$" | "#" | "_" | "{" | "}") {
+        push_text(out, name, marks);
+        return end;
+    }
+    if name == "\\" && !s[end..].starts_with(['[', '*']) {
+        push(out, InlineKind::Break, marks);
+        return end;
+    }
+    let symbol = match name {
+        "textbackslash" => Some("\\"),
+        "textasciitilde" => Some("~"),
+        "textasciicircum" => Some("^"),
+        "textquotedbl" => Some("\""),
+        "textless" => Some("<"),
+        "textgreater" => Some(">"),
+        "textbar" => Some("|"),
+        "dots" | "ldots" | "textellipsis" => Some("…"),
+        _ => None,
+    };
+    if let Some(symbol) = symbol {
+        push_text(out, symbol, marks);
+        return if s[end..].starts_with("{}") {
+            end + 2
+        } else {
+            skip_spaces(s, end)
+        };
+    }
+    if let Some((c, end)) = accent(s, name, end) {
+        push_text(out, c.encode_utf8(&mut [0; 4]), marks);
+        return end;
+    }
+    let nested = if name == "textcolor" {
+        color(s, end).map(|(color, end)| {
+            let mut marks = marks.clone();
+            marks.color = Some(color);
+            (marks, end)
+        })
+    } else if name == "resaltado" {
+        scan::argument(s, end)
+            .filter(|(color, _)| HIGHLIGHTS.contains(&&s[color.clone()]))
+            .map(|(color, end)| {
+                let mut marks = marks.clone();
+                marks.highlight = Some(s[color].into());
+                (marks, end)
+            })
+    } else if name == "mbox" {
+        // \mbox{\textsubscript{…}}: así se escriben los índices subrayados o resaltados.
+        scan::argument(s, end)
+            .filter(|(inner, _)| {
+                let text = &s[inner.clone()];
+                ["\\textsubscript{", "\\textsuperscript{"]
+                    .iter()
+                    .any(|start| {
+                        text.starts_with(start)
+                            && scan::group_end(text, start.len() - 1) == Some(text.len())
+                    })
+            })
+            .map(|_| (marks.clone(), end))
+    } else {
+        mark(name, marks).map(|marks| (marks, end))
+    };
+    if let Some((nested, at)) = nested
+        && let Some((inner, after)) = scan::argument(s, at)
+        && !has_comment(&s[inner.clone()])
+        && !s[inner.clone()].trim().is_empty()
+    {
+        inline(&s[inner], &nested, out);
+        return after;
+    }
+    // Desconocido: se protege con los argumentos pegados a él.
+    let mut after = raw_command_end(s, pos, end);
+    if after == end && name.starts_with(|c: char| c.is_ascii_alphabetic()) {
+        after = skip_spaces(s, end);
+    }
+    push(out, InlineKind::Raw(s[pos..after].into()), marks);
+    after
+}
+
+fn raw_command_end(s: &str, pos: usize, end: usize) -> usize {
+    if s[pos..].starts_with(r"\(") {
+        return scan::math_end(s, pos).unwrap_or(s.len());
+    }
+    let verbatim = scan::step(s, pos);
+    if verbatim > end {
+        return verbatim;
+    }
+    let mut after = end;
+    if s[after..].starts_with('*') {
+        after += 1;
+    }
+    while let Some(next) = scan::group_end(s, after) {
+        // `\foo{a}{\large b}`: lo segundo es texto con tamaño, no un argumento.
+        let text = switches(&s[after..next], &Marks::default()).is_some();
+        // Tras un argumento obligatorio, un corchete solo cuenta si detrás viene otro.
+        let bracket = after > end
+            && s[after..].starts_with('[')
+            && (!s[next..].starts_with('{') || s[after + 1..next].contains(['{', '[']));
+        if text || bracket {
+            break;
+        }
+        after = next;
+    }
+    after
+}
+
+/// `{\large\bfseries texto\par}`: formato que abre el grupo y el texto al que se aplica.
+fn switches<'s>(group: &'s str, marks: &Marks) -> Option<(Marks, &'s str)> {
+    /// Cambian la letra o el párrafo de una forma que la página no muestra.
+    const OTHERS: [&str; 16] = [
+        "rm",
+        "sf",
+        "tt",
+        "sc",
+        "sffamily",
+        "rmfamily",
+        "ttfamily",
+        "scshape",
+        "slshape",
+        "upshape",
+        "mdseries",
+        "normalfont",
+        "centering",
+        "raggedright",
+        "raggedleft",
+        "color",
+    ];
+    let mut rest = group.strip_prefix('{')?.strip_suffix('}')?.trim_start();
+    let mut marks = marks.clone();
+    let mut found = false;
+    while let Some((name, end)) = scan::command(rest, 0) {
+        let mut end = end;
+        match name {
+            "bfseries" | "bf" => marks.strong = true,
+            "itshape" | "it" | "em" => marks.em = Some("textit".into()),
+            "fontsize" => {
+                let (size, at) = scan::argument(rest, end)?;
+                let (_, at) = scan::argument(rest, at)?;
+                let size = rest[size].trim().trim_end_matches("pt");
+                if !is_size(size) {
+                    return None;
+                }
+                marks.size = Some(size.into());
+                let ("selectfont", at) = scan::command(rest, at)? else {
+                    return None;
+                };
+                end = at;
+            }
+            size if SIZES.contains(&size) => marks.size = Some(size.into()),
+            _ => break,
+        }
+        found = true;
+        rest = &rest[end..];
+        // Con «{}» detrás, los espacios siguientes cuentan.
+        if let Some(text) = rest.strip_prefix("{}") {
+            rest = text;
+            break;
+        }
+        rest = rest.trim_start();
+    }
+    let text = rest.trim_end();
+    let text = text
+        .strip_suffix(r"\par")
+        .filter(|text| !text.ends_with('\\'))
+        .unwrap_or(rest);
+    let mut pos = 0;
+    while pos < text.len() {
+        let other = scan::command(text, pos).is_some_and(|(name, _)| {
+            OTHERS.contains(&name) || name == "par" || name == "item" || name == "begin"
+        });
+        if other {
+            return None;
+        }
+        pos = scan::step(text, pos);
+    }
+    (found && !text.trim().is_empty() && !has_comment(text) && !scan::has_blank_line(text))
+        .then_some((marks, text))
+}
+
+/// `\'a`, `\'{a}` y `\'\i` → carácter acentuado.
+fn accent(s: &str, name: &str, end: usize) -> Option<(char, usize)> {
+    let (_, bases, results) = ACCENTS.iter().find(|(command, ..)| *command == name)?;
+    let (base, after) = if let Some((inner, after)) = scan::argument(s, end) {
+        (&s[inner], after)
+    } else if let Some(("i", after)) = scan::command(s, end) {
+        ("i", after)
+    } else if name == "c" {
+        return None;
+    } else {
+        let c = s[end..].chars().next()?;
+        (&s[end..end + c.len_utf8()], end + c.len_utf8())
+    };
+    let base = if base == r"\i" { "i" } else { base };
+    let index = bases.chars().position(|c| base.chars().eq([c]))?;
+    Some((results.chars().nth(index)?, after))
+}

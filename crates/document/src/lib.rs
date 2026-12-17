@@ -1,0 +1,446 @@
+//! `lsx-document` — LaTeX ⇄ modelo editable, sin pérdida (plan 0.4, F0/F2).
+//!
+//! El `.tex` es la única fuente de verdad. [`Document`] guarda el texto original y los
+//! rangos de cada bloque. Al aplicar un modelo editado se comparan los bloques y solo se
+//! reescriben los que cambiaron: el resto conserva sus bytes, comentarios incluidos.
+//!
+//! Lo que no se entiende viaja como bloque o fragmento protegido ([`Block::Raw`],
+//! [`InlineKind::Raw`]) con su LaTeX literal.
+
+mod emit;
+mod model;
+mod parse;
+mod pm;
+mod scan;
+mod settings;
+mod unicode;
+
+use std::collections::HashMap;
+use std::mem::discriminant;
+use std::ops::Range;
+
+pub use model::{Align, Block, Inline, InlineKind, Marks};
+pub use pm::PmError;
+pub use settings::Settings;
+
+use model::canonical_blocks;
+
+/// El archivo no puede mostrarse como página.
+#[derive(Debug, thiserror::Error, PartialEq, Eq)]
+pub enum DocumentError {
+    #[error("el archivo no contiene \\begin{{document}} y \\end{{document}}")]
+    NoBody,
+}
+
+/// Clase de una [`Leaf`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LeafKind {
+    Paragraph,
+    Heading,
+    Title,
+    Raw,
+}
+
+/// Parte de la página que LaTeX coloca por separado, con su rango en el texto.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Leaf {
+    pub kind: LeafKind,
+    pub range: Range<usize>,
+}
+
+/// Documento LaTeX abierto: texto original más bloques localizados en él.
+#[derive(Debug, Clone)]
+pub struct Document {
+    source: String,
+    body: Range<usize>,
+    blocks: Vec<(Block, Range<usize>)>,
+}
+
+impl Document {
+    /// Analiza un archivo completo.
+    pub fn parse(source: impl Into<String>) -> Result<Self, DocumentError> {
+        let source = source.into();
+        let body = scan::body_range(&source).ok_or(DocumentError::NoBody)?;
+        let blocks = parse::blocks(&source, body.clone());
+        Ok(Self {
+            source,
+            body,
+            blocks,
+        })
+    }
+
+    /// Texto LaTeX actual.
+    pub fn source(&self) -> &str {
+        &self.source
+    }
+
+    /// Bloques del cuerpo, en orden.
+    pub fn blocks(&self) -> impl Iterator<Item = &Block> {
+        self.blocks.iter().map(|(block, _)| block)
+    }
+
+    /// Párrafos, títulos y bloques protegidos, en el orden de la página y sin los vacíos.
+    pub fn leaves(&self) -> Vec<Leaf> {
+        parse::leaves(&self.source, &self.blocks)
+    }
+
+    /// Modelo en el JSON de ProseMirror que consume la página.
+    pub fn to_pm(&self) -> serde_json::Value {
+        pm::to_json(self.blocks(), &self.settings())
+    }
+
+    /// Idioma, letra, cuerpo e interlineado del documento.
+    pub fn settings(&self) -> Settings {
+        settings::read(&self.source[scan::preamble(&self.source, self.body.start)])
+    }
+
+    /// Cambia los ajustes que difieran. Devuelve `true` si cambió el texto.
+    pub fn apply_settings(&mut self, new: &Settings) -> bool {
+        if *new == self.settings() {
+            return false;
+        }
+        let preamble = scan::preamble(&self.source, self.body.start);
+        let eol = if self.source.contains("\r\n") {
+            "\r\n"
+        } else {
+            "\n"
+        };
+        let text = settings::write(&self.source[preamble.clone()], new, eol);
+        if text == self.source[preamble.clone()] {
+            return false;
+        }
+        let mut source = self.source.clone();
+        source.replace_range(preamble, &text);
+        if let Ok(next) = Self::parse(source) {
+            *self = next;
+        }
+        true
+    }
+
+    /// Aplica el JSON de ProseMirror editado. Devuelve `true` si cambió el texto.
+    pub fn apply_pm(&mut self, json: &serde_json::Value) -> Result<bool, PmError> {
+        let blocks = pm::from_json(json)?;
+        let settings = pm::settings(json, &self.settings());
+        let settings = self.apply_settings(&settings);
+        Ok(self.apply(blocks) || settings)
+    }
+
+    /// Reescribe solo los bloques que difieren. Devuelve `true` si cambió el texto.
+    pub fn apply(&mut self, new: Vec<Block>) -> bool {
+        let new = canonical_blocks(new);
+        let old: Vec<Block> = self
+            .blocks
+            .iter()
+            .map(|(block, _)| block.clone().canonical())
+            .collect();
+        if old == new {
+            return false;
+        }
+        // Primero se intenta sin tocar las separaciones. Si así los bloques se leyeran de otra
+        // forma (archivos a medio escribir), se separan con líneas en blanco.
+        let mut body = self.rebuild(&old, &new, false);
+        if !self.reads_as(&body, &new) {
+            body = self.rebuild(&old, &new, true);
+        }
+        let mut edits = vec![(self.body.clone(), body)];
+        self.preamble_edits(&old, &new, &mut edits);
+        edits.sort_by_key(|(range, _)| (range.start, range.end));
+        let mut source = self.source.clone();
+        for (range, text) in edits.into_iter().rev() {
+            source.replace_range(range, &text);
+        }
+        let changed = source != self.source;
+        // La emisión nunca toca los delimitadores del cuerpo.
+        if let Ok(next) = Self::parse(source) {
+            *self = next;
+        }
+        changed
+    }
+
+    /// El cuerpo `body` contiene justo esos bloques.
+    fn reads_as(&self, body: &str, blocks: &[Block]) -> bool {
+        let source = format!(
+            "{}{body}{}",
+            &self.source[..self.body.start],
+            &self.source[self.body.end..]
+        );
+        // Los datos de la portada aún no están en el preámbulo: basta con que siga ahí.
+        let same = |found: Block, block: &Block| match block {
+            Block::Title { .. } => {
+                matches!(&found, Block::Title { .. }) || found == Block::Raw(r"\maketitle".into())
+            }
+            _ => found.canonical() == *block,
+        };
+        Self::parse(source).is_ok_and(|parsed| {
+            parsed.blocks.len() == blocks.len()
+                && parsed
+                    .blocks
+                    .into_iter()
+                    .zip(blocks)
+                    .all(|((found, _), block)| same(found, block))
+        })
+    }
+
+    /// Final de línea del archivo aplicado a texto generado.
+    fn eol(&self, text: &str) -> String {
+        if self.source.contains("\r\n") {
+            text.replace("\r\n", "\n").replace('\n', "\r\n")
+        } else {
+            text.to_string()
+        }
+    }
+
+    /// Qué bloque antiguo ocupa el lugar de cada bloque nuevo, en orden creciente.
+    fn origins(old: &[Block], new: &[Block]) -> Vec<Option<usize>> {
+        let mut ids: HashMap<&Block, usize> = HashMap::new();
+        let mut key = |block| {
+            let next = ids.len();
+            *ids.entry(block).or_insert(next)
+        };
+        let a: Vec<usize> = old.iter().map(&mut key).collect();
+        let b: Vec<usize> = new.iter().map(&mut key).collect();
+        let mut origins = vec![None; new.len()];
+        for op in similar::capture_diff_slices(similar::Algorithm::Myers, &a, &b) {
+            let (from, to) = (op.old_range(), op.new_range());
+            // Un bloque editado sigue siendo el mismo: así se reescribe solo lo que cambia.
+            let edited = from.len() == to.len();
+            for (o, n) in from.zip(to) {
+                if a[o] == b[n] || edited && discriminant(&old[o]) == discriminant(&new[n]) {
+                    origins[n] = Some(o);
+                }
+            }
+        }
+        origins
+    }
+
+    /// LaTeX de un bloque editado. Del original se conserva todo lo que hay antes y después
+    /// del cambio: cortes de línea, espacios y formas de escribir los acentos.
+    fn revise(&self, at: usize, old: &Block, new: &Block) -> String {
+        let source = &self.source[self.blocks[at].1.clone()];
+        let (before, after) = (emit::block(old), emit::block(new));
+        let mut head = common(before.chars(), after.chars());
+        let room = before.len().min(after.len()) - head;
+        let mut tail = common(before.chars().rev(), after.chars().rev()).min(room);
+        while !before.is_char_boundary(before.len() - tail)
+            || !after.is_char_boundary(after.len() - tail)
+        {
+            tail -= 1;
+        }
+        let (kept, from) = align(source, &before[..head]);
+        head = kept;
+        let (kept, to) = align_back(source, &before[before.len() - tail..]);
+        tail = kept;
+        if from <= source.len() - to {
+            let text = format!(
+                "{}{}{}",
+                &source[..from],
+                self.eol(&after[head..after.len() - tail]),
+                &source[source.len() - to..]
+            );
+            let wrapped = format!("\\begin{{document}}{text}\n\\end{{document}}");
+            let same = Self::parse(wrapped).is_ok_and(|parsed| {
+                parsed
+                    .blocks
+                    .into_iter()
+                    .map(|(block, _)| block.canonical())
+                    .eq([new.clone()])
+            });
+            if same {
+                return text;
+            }
+        }
+        self.eol(&after)
+    }
+
+    /// Cuerpo nuevo. Los bloques intactos y las separaciones (con sus comentarios)
+    /// conservan sus bytes.
+    fn rebuild(&self, old: &[Block], new: &[Block], strict: bool) -> String {
+        // gaps[i] precede al bloque i; el último cierra el cuerpo.
+        let mut gaps: Vec<&str> = Vec::with_capacity(old.len() + 1);
+        let mut from = self.body.start;
+        for (_, range) in &self.blocks {
+            gaps.push(&self.source[from..range.start]);
+            from = range.end;
+        }
+        gaps.push(&self.source[from..self.body.end]);
+        if old.is_empty() && gaps[0].trim().is_empty() {
+            gaps[0] = "\n";
+        }
+
+        let mut out = String::new();
+        let mut used = 0; // separaciones ya escritas
+        let mut previous: Option<(&Block, Option<usize>)> = None;
+        for (block, origin) in new.iter().zip(Self::origins(old, new)) {
+            let target = origin.map_or(usize::from(previous.is_none()), |o| o + 1);
+            let mut gap = merge_gaps(gaps.get(used..target.max(used)).unwrap_or(&[]));
+            used = used.max(target);
+            if let Some((before, before_origin)) = previous {
+                let adjacent = origin.is_some() && before_origin.map(|o| o + 1) == origin;
+                if origin.is_none()
+                    && let Some(next) = gaps.get_mut(used)
+                {
+                    // Un comentario a final de línea pertenece al bloque anterior.
+                    let cut = scan::trailing_comment(next);
+                    gap.push_str(&next[..cut]);
+                    *next = &next[cut..];
+                }
+                if !adjacent && !gap.contains('\n') || origin.is_none() {
+                    gap.push_str(&self.eol("\n\n"));
+                } else if (strict || !adjacent)
+                    && flows(before)
+                    && flows(block)
+                    && !scan::has_blank_line(&gap)
+                {
+                    gap.push_str(&self.eol(if gap.ends_with('\n') { "\n" } else { "\n\n" }));
+                }
+            }
+            out.push_str(&gap);
+            match origin {
+                Some(o) if old[o] == *block => out.push_str(&self.source[self.blocks[o].1.clone()]),
+                Some(o) => out.push_str(&self.revise(o, &old[o], block)),
+                None => out.push_str(&self.eol(&emit::block(block))),
+            }
+            previous = Some((block, origin));
+        }
+        let tail = merge_gaps(gaps.get(used..).unwrap_or(&[]));
+        let untouched = previous.is_some_and(|(_, origin)| origin == old.len().checked_sub(1));
+        if (strict || !untouched) && !tail.contains('\n') && !out.ends_with('\n') {
+            out.push_str(&self.eol("\n"));
+        }
+        out.push_str(&tail);
+        out
+    }
+
+    /// Título, autoría, fecha y paquetes necesarios.
+    fn preamble_edits(
+        &self,
+        old: &[Block],
+        new: &[Block],
+        edits: &mut Vec<(Range<usize>, String)>,
+    ) {
+        let preamble = scan::preamble(&self.source, self.body.start);
+        let mut lines = Vec::new();
+        let is_title = |block: &&Block| matches!(block, Block::Title { .. });
+        if let Some(
+            block @ Block::Title {
+                title,
+                author,
+                date,
+            },
+        ) = new.iter().find(is_title)
+            && old.iter().find(is_title) != Some(block)
+        {
+            for (name, value) in [("title", title), ("author", author), ("date", date)] {
+                let text = self.eol(&emit::inlines(value));
+                match scan::command_argument(&self.source, preamble.clone(), name) {
+                    Some(range) if self.source[range.clone()] != text => {
+                        let same = parse::inlines(&self.source[range.clone()])
+                            == model::canonical_inlines(value.clone());
+                        if !same {
+                            edits.push((range, text));
+                        }
+                    }
+                    Some(_) => {}
+                    // Sin \date LaTeX ya escribe la fecha de hoy.
+                    None if name == "date" && text.trim() == r"\today" => {}
+                    None => lines.push(format!("\\{name}{{{text}}}")),
+                }
+            }
+        }
+        let text = &self.source[preamble.clone()];
+        lines.extend(emit::requirements(
+            new,
+            |package| scan::loads_package(text, package),
+            text,
+        ));
+        if lines.is_empty() {
+            return;
+        }
+        let text = self.eol(&lines.join("\n"));
+        if let Some(at) = self.source[preamble.clone()].find(emit::MANAGED_END) {
+            let at = preamble.start + at;
+            edits.push((at..at, self.eol(&format!("{text}\n"))));
+        } else {
+            let at = preamble.end;
+            edits.push((
+                at..at,
+                self.eol(&format!(
+                    "{}\n{text}\n{}\n\n",
+                    emit::MANAGED_START,
+                    emit::MANAGED_END
+                )),
+            ));
+        }
+    }
+}
+
+/// Bytes que comparten dos textos al empezar.
+fn common(a: impl Iterator<Item = char>, b: impl Iterator<Item = char>) -> usize {
+    a.zip(b)
+        .take_while(|(a, b)| a == b)
+        .map(|(a, _)| a.len_utf8())
+        .sum()
+}
+
+/// Recorre `source` y el texto generado a la vez sin distinguir los espacios. Devuelve hasta
+/// dónde coinciden: bytes del generado y bytes de `source`.
+fn align(source: &str, written: &str) -> (usize, usize) {
+    let space = |s: &str| s.len() - s.trim_start().len();
+    let (mut w, mut s) = (0, 0);
+    loop {
+        let (a, b) = (space(&written[w..]), space(&source[s..]));
+        // El espacio en el que acaba lo que no cambia pertenece a lo que no cambia.
+        if w + a == written.len() {
+            return (written.len(), if a > 0 { s + b } else { s });
+        }
+        let next = written[w + a..].chars().next();
+        if next.is_none() || next != source[s + b..].chars().next() {
+            return (w, s);
+        }
+        let len = next.map_or(0, char::len_utf8);
+        (w, s) = (w + a + len, s + b + len);
+    }
+}
+
+/// Lo mismo desde el final.
+fn align_back(source: &str, written: &str) -> (usize, usize) {
+    let space = |s: &str| s.len() - s.trim_end().len();
+    let (mut w, mut s) = (0, 0);
+    loop {
+        let (left, rest) = (&written[..written.len() - w], &source[..source.len() - s]);
+        let (a, b) = (space(left), space(rest));
+        if a == left.len() {
+            return (written.len(), if a > 0 { s + b } else { s });
+        }
+        let next = left[..left.len() - a].chars().next_back();
+        if next.is_none() || next != rest[..rest.len() - b].chars().next_back() {
+            return (w, s);
+        }
+        let len = next.map_or(0, char::len_utf8);
+        (w, s) = (w + a + len, s + b + len);
+    }
+}
+
+/// Bloque que TeX uniría al siguiente si no los separa una línea en blanco.
+fn flows(block: &Block) -> bool {
+    match block {
+        Block::Paragraph { align, .. } => align.is_none(),
+        Block::Raw(latex) => !["\\begin", "\\[", "$"]
+            .iter()
+            .any(|start| latex.starts_with(start)),
+        _ => false,
+    }
+}
+
+/// Une separaciones al borrar bloques: se conservan los comentarios y la última.
+fn merge_gaps(gaps: &[&str]) -> String {
+    let last = gaps.len().saturating_sub(1);
+    gaps.iter()
+        .enumerate()
+        .filter(|(i, gap)| *i == last || !gap.trim().is_empty())
+        .map(|(_, gap)| *gap)
+        .collect()
+}
+
+#[cfg(test)]
+mod tests;

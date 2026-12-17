@@ -2,12 +2,14 @@
 resolver = "2"
 members = [
   "crates/core",
+  "crates/document",
   "crates/latex",
   "crates/pdf",
   "crates/chat",
   "crates/editor",
   "crates/ui",
   "app",
+  "apps/desktop/src-tauri",
   "xtask",
 ]
 
@@ -57,6 +59,7 @@ globset = "0.4"
 
 # --- Crates internos ---
 lsx-core = { path = "crates/core" }
+lsx-document = { path = "crates/document" }
 lsx-latex = { path = "crates/latex" }
 lsx-pdf = { path = "crates/pdf" }
 lsx-chat = { path = "crates/chat" }

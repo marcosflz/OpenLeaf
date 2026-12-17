@@ -1,0 +1,89 @@
+---
+id: kb/architecture/escritorio
+title: Aplicación de escritorio (Tauri)
+status: draft
+updated: 2026-12-18
+source:
+  - apps/desktop/src-tauri/src/main.rs
+  - apps/desktop/src-tauri/src/session.rs
+  - apps/desktop/src-tauri/src/package.rs
+  - apps/desktop/src-tauri/src/flow.rs
+  - apps/desktop/src/editor/flow.ts
+  - apps/desktop/src-tauri/src/spell.rs
+  - apps/desktop/src/editor/paste.ts
+  - crates/document/src/lib.rs
+  - crates/document/src/settings.rs
+tags: [arquitectura, tauri, documentos, leaf]
+related: [kb/architecture/ui-shell, kb/architecture/flujos, kb/changes/plan-0.4]
+verified: true
+---
+
+# Aplicación de escritorio (Tauri)
+
+Sustituirá a la interfaz GPUI de [Shell, paneles y temas](06-ui-shell.md). El plan está en
+[PLAN-0.4](../changes/PLAN-0.4.md).
+
+## Reparto
+
+| Pieza | Responsabilidad |
+|---|---|
+| `crates/document` | `.tex` ↔ bloques. Conserva byte a byte lo que no se edita; lo desconocido es un bloque protegido |
+| `session.rs` | Documento abierto: guardar, recuperar, conflictos con el disco |
+| `package.rs` | Leer, extraer y escribir `.leaf` (zip) |
+| `library.rs` | Recientes, favoritos y carpeta de trabajo de cada documento |
+| `preview.rs` | Compila una copia en la carpeta de trabajo y sirve las páginas |
+| `flow.rs` + `editor/flow.ts` | Colocan la página de edición donde LaTeX puso cada línea |
+
+Cada ventana tiene su sesión y su compilador (`Work::windows`, por etiqueta de ventana). La
+biblioteca es única; por eso solo puede haber un proceso, salvo con `OPENLEAF_DATA` (pruebas).
+
+## Carpeta de trabajo
+
+`<datos>/documents/<id>/`: `recovery.tex` (copia de seguridad del texto), `files/` (recursos de un
+`.leaf` o borrador) y `build/` (compilación). Las plantillas propias están en `<datos>/templates`.
+
+## Edición igual que el PDF
+
+1. `flow::instrument` antepone al texto compilado una sonda que anota las medidas reales.
+2. `flow::read` lee de SyncTeX hoja, línea base, palabras y ancho de la última de cada línea.
+3. `place` (`editor/flow.ts`) lo aplica con decoraciones; `lines.ts` deduce los cortes exactos.
+4. Al escribir, `holdSheets` mantiene quietas las hojas siguientes hasta la próxima compilación.
+
+La sonda nunca llega al archivo del usuario. Si los bloques no casan con el PDF, la página usa la
+estimación de `Layout::read`.
+
+## Formato del documento entero
+
+Idioma, letra, cuerpo e interlineado son atributos del nodo raíz de ProseMirror (`language`,
+`font`, `size`, `spacing`), así que se deshacen y se guardan como cualquier cambio. Rust los
+escribe en el preámbulo (`lsx-document`, `settings.rs`) dentro del bloque marcado
+`% >>> OpenLeaf`; volver al valor anterior deja el archivo como estaba. `null` significa que el
+documento los fija de otra forma y la cinta no deja cambiarlos.
+
+| Atributo | LaTeX |
+|---|---|
+| `language` | `\usepackage[spanish,es-noshorthands]{babel}` y equivalentes |
+| `font` | `modern` (`lmr`), `times` (`ptm`), `helvetica` (`[scaled]{helvet}`) |
+| `size` | opción `10pt`/`11pt`/`12pt` de la clase |
+| `spacing` | `\linespread{…}` |
+
+Tamaño y resaltado de un fragmento son marcas: `{\fontsize{14}{16.8}\selectfont …}` y
+`\resaltado{color}{…}`, una orden propia sobre `ulem`. `ulem.sty` viaja con la aplicación
+(`src-tauri/tex/`) y se copia en `<datos>/tex`, detrás de las carpetas de la instalación en
+`TEXINPUTS`: manda la versión instalada si la hay.
+Dentro de `\uline`, `\sout` o `\resaltado` un `\textsubscript` suelto rompe la compilación
+(«Extra }»): se escribe `\mbox{\textsubscript{…}}` y se lee igual.
+
+## Pegado, ortografía y paquetes
+
+- `editor/paste.ts` limpia el HTML ajeno antes de ProseMirror: listas `mso-list`, notas al pie,
+  tablas a `tabular`, `<pre>` a `verbatim`, el título de Word a portada. Lo copiado de la propia
+  página (`data-pm-slice`) no se toca. Las imágenes y ecuaciones se avisan y no se pegan.
+- `spell.rs` usa el corrector de Windows (`ISpellChecker`); el texto no sale del equipo.
+  `editor/spelling.ts` solo envía los párrafos cuyo texto cambió. El diccionario personal es
+  `<datos>/dictionary.txt`, nunca el de Windows.
+- Las marcas se pintan con la API de resaltados de CSS, no con decoraciones: estas parten el
+  texto en elementos y cambian los cortes de línea. Un cambio quita al momento la marca de lo
+  tocado, y la palabra que se escribe no se marca hasta salir de ella.
+- Un paquete que falta (también un idioma de babel) se ofrece descargar desde la barra de
+  estado; solo entonces se compila con `auto_install`.

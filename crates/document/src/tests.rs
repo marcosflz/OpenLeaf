@@ -1,0 +1,658 @@
+use super::*;
+use std::path::{Path, PathBuf};
+
+const SAMPLE: &str = r"\documentclass[11pt]{article}
+\usepackage[T1]{fontenc}
+\title{Un \emph{título}}
+\author{Ana}
+
+\begin{document}
+\maketitle
+
+% Comentario que nadie debe tocar
+\begin{abstract}
+Resumen breve.
+\end{abstract}
+
+\section{Introducción}\label{sec:intro}
+Primera línea
+de un párrafo en   tres
+líneas, con \textbf{negrita} y $x^2$ --- 50\% ``así''.
+
+Ver la sección~\ref{sec:intro}:
+\begin{equation}
+  E = mc^2
+\end{equation}
+donde $m$ es la masa.   % nota final
+
+\begin{itemize}
+  \item Uno
+  \item Dos
+    \begin{enumerate}
+      \item Dentro
+    \end{enumerate}
+\end{itemize}
+
+\begin{tabular}{ll} a & b \end{tabular}
+
+\newpage
+Último.
+\end{document}
+Texto tras el final
+";
+
+fn open(source: &str) -> Document {
+    Document::parse(source).expect("documento")
+}
+
+/// Reescribe un texto dentro del JSON de la página, como haría una edición.
+fn edited(doc: &Document, from: &str, to: &str) -> serde_json::Value {
+    let json = doc.to_pm().to_string();
+    assert!(json.contains(from), "no está {from:?} en {json}");
+    serde_json::from_str(&json.replacen(from, to, 1)).expect("json")
+}
+
+#[test]
+fn estructura_reconocida() {
+    let doc = open(SAMPLE);
+    let kinds: Vec<&str> = doc
+        .blocks()
+        .map(|block| match block {
+            Block::Paragraph { .. } => "p",
+            Block::Heading { .. } => "h",
+            Block::List { .. } => "l",
+            Block::Quote(_) => "q",
+            Block::Abstract(_) => "a",
+            Block::Title { .. } => "t",
+            Block::Raw(_) => "raw",
+        })
+        .collect();
+    assert_eq!(
+        kinds,
+        ["t", "a", "h", "p", "p", "raw", "p", "l", "raw", "p"],
+        "\\newpage y «Último.» comparten párrafo en LaTeX: {:?}",
+        doc.blocks().last()
+    );
+}
+
+#[test]
+fn abrir_y_guardar_sin_cambios_es_identico() {
+    let mut doc = open(SAMPLE);
+    let json = doc.to_pm();
+    assert_eq!(doc.apply_pm(&json), Ok(false));
+    assert_eq!(doc.source(), SAMPLE);
+}
+
+#[test]
+fn editar_un_parrafo_no_toca_el_resto() {
+    let mut doc = open(SAMPLE);
+    let json = edited(&doc, "es la masa.", "es la masa en reposo.");
+    assert_eq!(doc.apply_pm(&json), Ok(true));
+    assert_eq!(
+        doc.source(),
+        SAMPLE.replace("es la masa.", "es la masa en reposo.")
+    );
+}
+
+#[test]
+fn el_titulo_se_escribe_en_el_preambulo() {
+    let mut doc = open(SAMPLE);
+    let json = edited(&doc, "\"Ana\"", "\"Ana y Luis\"");
+    assert_eq!(doc.apply_pm(&json), Ok(true));
+    assert_eq!(doc.source(), SAMPLE.replace("{Ana}", "{Ana y Luis}"));
+}
+
+#[test]
+fn documento_en_blanco_recibe_parrafos_y_paquetes() {
+    let mut doc = open("\\documentclass{article}\n\\begin{document}\n\n\\end{document}\n");
+    let json = serde_json::json!({ "type": "doc", "content": [
+        { "type": "heading", "attrs": { "level": 1, "numbered": true, "label": null },
+          "content": [{ "type": "text", "text": "Uno" }] },
+        { "type": "paragraph", "attrs": { "align": null } },
+        { "type": "paragraph", "attrs": { "align": "center" }, "content": [
+            { "type": "text", "text": "Coste: 5 % de {x}_1 " },
+            { "type": "text", "text": "rojo", "marks": [
+                { "type": "strong" },
+                { "type": "color", "attrs": { "value": "#c00000" } }] }] },
+    ]});
+    assert_eq!(doc.apply_pm(&json), Ok(true));
+    assert_eq!(
+        doc.source(),
+        "\\documentclass{article}\n% >>> OpenLeaf: añadido por el editor\n\
+         \\usepackage{xcolor}\n% <<< OpenLeaf\n\n\\begin{document}\n\\section{Uno}\n\n\
+         \\begin{center}\nCoste: 5 \\% de \\{x\\}\\_1 \
+         \\textcolor[HTML]{C00000}{\\textbf{rojo}}\n\\end{center}\n\\end{document}\n"
+    );
+    // Volver a aplicar lo mismo no mueve nada ni duplica paquetes.
+    let before = doc.source().to_string();
+    doc.apply_pm(&json).expect("aplicar");
+    assert_eq!(doc.source(), before);
+}
+
+#[test]
+fn caracteres_especiales_sobreviven() {
+    let text = r#"a\b ~ ^ "cita" [x] 100% & $ # _ {} — – “ok” … ¿qué? áñü"#;
+    let mut doc = open("\\begin{document}\n\\end{document}");
+    doc.apply(vec![Block::paragraph(vec![Inline::text(text)])]);
+    let back: Vec<_> = doc.blocks().cloned().collect();
+    assert_eq!(back, [Block::paragraph(vec![Inline::text(text)])]);
+}
+
+#[test]
+fn texto_tras_un_comando_no_se_pega() {
+    let mut doc = open("\\begin{document}\nUsa \\LaTeX, siempre.\n\\end{document}");
+    let json = edited(&doc, ", siempre.", "bien");
+    doc.apply_pm(&json).expect("aplicar");
+    assert!(doc.source().contains("\\LaTeX{}bien"), "{}", doc.source());
+}
+
+#[test]
+fn acentos_antiguos_y_finales_de_linea_windows() {
+    let source = "\\begin{document}\r\nCanci\\'on espa\\~nola.\r\n\r\nOtra.\r\n\\end{document}\r\n";
+    let mut doc = open(source);
+    assert!(doc.to_pm().to_string().contains("Canción española."));
+    let json = edited(&doc, "Otra.", "Otra más.");
+    doc.apply_pm(&json).expect("aplicar");
+    assert_eq!(doc.source(), source.replace("Otra.", "Otra más."));
+}
+
+#[test]
+fn listas_con_comentarios_quedan_protegidas() {
+    let source =
+        "\\begin{document}\n\\begin{itemize}\n % ojo\n \\item A\n\\end{itemize}\n\\end{document}";
+    assert!(matches!(open(source).blocks().next(), Some(Block::Raw(_))));
+}
+
+#[test]
+fn sin_cuerpo_es_error() {
+    assert_eq!(
+        Document::parse("solo texto").err(),
+        Some(DocumentError::NoBody)
+    );
+}
+
+fn tex_files(dir: &Path, out: &mut Vec<PathBuf>) {
+    for entry in std::fs::read_dir(dir).expect("directorio").flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            tex_files(&path, out);
+        } else if path.extension().is_some_and(|ext| ext == "tex") {
+            out.push(path);
+        }
+    }
+}
+
+/// Plantillas y proyectos de prueba, incluidos los rotos.
+fn corpus() -> Vec<(PathBuf, String)> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let mut files = Vec::new();
+    tex_files(&root.join("fixtures/projects"), &mut files);
+    tex_files(&root.join("assets/templates"), &mut files);
+    assert!(files.len() >= 7, "{files:?}");
+    let mut out: Vec<_> = files
+        .into_iter()
+        .map(|path| {
+            let text = std::fs::read_to_string(&path).expect("tex");
+            (path, text)
+        })
+        .collect();
+    out.push(("SAMPLE".into(), SAMPLE.into()));
+    out
+}
+
+#[test]
+fn corpus_ida_y_vuelta_identica() {
+    for (path, text) in corpus() {
+        let mut doc = open(&text);
+        let json = doc.to_pm();
+        assert_eq!(doc.apply_pm(&json), Ok(false), "{}", path.display());
+        assert_eq!(doc.source(), text, "{}", path.display());
+    }
+}
+
+/// Generador determinista (xorshift).
+struct Random(u64);
+
+impl Random {
+    fn below(&mut self, n: usize) -> usize {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        (self.0 % n.max(1) as u64) as usize
+    }
+}
+
+/// Inserta, borra, cambia y mueve bloques al azar. Los demás conservan sus bytes y el
+/// modelo resultante es el pedido.
+#[test]
+fn ediciones_aleatorias_conservan_lo_ajeno() {
+    let mut random = Random(0x9E37_79B9_7F4A_7C15);
+    for (path, text) in corpus() {
+        for round in 0..200 {
+            let mut doc = open(&text);
+            let original: Vec<(Block, String)> = doc
+                .blocks
+                .iter()
+                .map(|(block, range)| (block.clone().canonical(), text[range.clone()].into()))
+                .collect();
+            let mut blocks: Vec<Block> = original.iter().map(|(block, _)| block.clone()).collect();
+            for _ in 0..1 + random.below(3) {
+                let at = random.below(blocks.len()).min(blocks.len());
+                let new = Block::paragraph(vec![Inline::text(format!("Nuevo {round} & más"))]);
+                match random.below(4) {
+                    0 => blocks.insert(at, new),
+                    1 if !blocks.is_empty() => drop(blocks.remove(at)),
+                    2 if !blocks.is_empty() => blocks[at] = new,
+                    3 if !blocks.is_empty() => {
+                        let block = blocks.remove(at);
+                        blocks.insert(random.below(blocks.len() + 1), block);
+                    }
+                    _ => {}
+                }
+            }
+            let expected = canonical_blocks(blocks);
+            doc.apply(expected.clone());
+            let got: Vec<Block> = doc.blocks().cloned().map(Block::canonical).collect();
+            assert_eq!(
+                got,
+                expected,
+                "{} #{round}\n{}",
+                path.display(),
+                doc.source()
+            );
+            let preamble = scan::preamble(&text, doc.body.start.min(text.len()));
+            assert!(
+                doc.source()
+                    .starts_with(&text[preamble.start..preamble.end.min(20)])
+            );
+            // Todo comentario del cuerpo sigue en el archivo salvo si iba dentro de un bloque
+            // borrado o sustituido.
+            for (block, bytes) in &original {
+                let before = original.iter().filter(|(b, _)| b == block).count();
+                let after = expected.iter().filter(|b| *b == block).count();
+                // Los movidos se vuelven a escribir; los que no se movieron, no.
+                if before == 1 && after == 1 && matches!(block, Block::Raw(_)) {
+                    assert!(
+                        doc.source().contains(bytes.trim()),
+                        "{} #{round}: {bytes}",
+                        path.display()
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn las_hojas_entran_en_listas_y_citas() {
+    let document = Document::parse(
+        "\\title{T}\n\\begin{document}\n\\maketitle\n\\section{Uno}\nTexto.\n\n\
+         \\begin{itemize}\n\\item a\n\\item b\n\n c\n\\begin{enumerate}\n\\item d\n\\end{enumerate}\n\
+         \\item\n\\end{itemize}\n\\begin{quote}\nq\n\\end{quote}\n\\newpage\n\\end{document}\n",
+    )
+    .expect("documento");
+    let leaves: Vec<&str> = document
+        .leaves()
+        .into_iter()
+        .map(|leaf| &document.source()[leaf.range])
+        .collect();
+    assert_eq!(
+        leaves,
+        [
+            "\\maketitle",
+            "\\section{Uno}",
+            "Texto.",
+            "a",
+            "b",
+            "c",
+            "d",
+            "q",
+            "\\newpage"
+        ]
+    );
+}
+
+/// Texto y formatos al azar, con los signos que LaTeX interpreta.
+fn random_inlines(random: &mut Random) -> Vec<Inline> {
+    const PIECES: [&str; 34] = [
+        "a", "B ", "ñ", " ", "-", "--", "—", "–", "`", "'", "“", "”", "\"", "<", ">", "|", "{",
+        "}", "\\", "~", "^", "%", "&", "$", "#", "_", "[", "]", "*", "?", "!", ",", "…", "\u{a0}",
+    ];
+    const RAW: [&str; 5] = [
+        r"$x^2$",
+        r"\LaTeX{}",
+        r"\ref{uno}",
+        r"\footnote{Nota.}",
+        r"\(a\)",
+    ];
+    (0..1 + random.below(6))
+        .map(|_| {
+            let kind = match random.below(8) {
+                0 => InlineKind::Break,
+                1 => InlineKind::Raw(RAW[random.below(RAW.len())].into()),
+                _ => InlineKind::Text(
+                    (0..1 + random.below(6))
+                        .map(|_| PIECES[random.below(PIECES.len())])
+                        .collect(),
+                ),
+            };
+            let mut on = || random.below(5) == 0;
+            let marks = Marks {
+                strong: on(),
+                underline: on(),
+                strike: on(),
+                code: on(),
+                sub: on(),
+                em: on().then(|| "emph".into()),
+                color: on().then(|| "#C00000".into()),
+                highlight: on().then(|| "yellow".into()),
+                size: on().then(|| if on() { "large" } else { "14" }.into()),
+                ..Marks::default()
+            };
+            Inline { kind, marks }
+        })
+        .collect()
+}
+
+/// Escribir cualquier cosa y volver a leerla da lo mismo.
+#[test]
+fn todo_texto_sobrevive_a_latex() {
+    let mut random = Random(0xD1B5_4A32_D192_ED77);
+    for round in 0..20_000 {
+        let block = Block::paragraph(random_inlines(&mut random)).canonical();
+        let Block::Paragraph { content, .. } = &block else {
+            unreachable!()
+        };
+        // Solo comandos o solo saltos: al leerlo es un bloque protegido.
+        let text =
+            |inline: &Inline| matches!(&inline.kind, InlineKind::Text(t) if !t.trim().is_empty());
+        // Nada se imprime si un formato solo contiene espacios.
+        let hollow = content.iter().any(|inline| {
+            inline.marks != Marks::default()
+                && (matches!(&inline.kind, InlineKind::Text(t) if t.trim().is_empty())
+                    || inline.kind == InlineKind::Break)
+        });
+        if hollow || !content.iter().any(text) {
+            continue;
+        }
+        let mut doc = open("\\begin{document}\n\\end{document}");
+        doc.apply(vec![block.clone()]);
+        let back: Vec<Block> = doc.blocks().cloned().map(Block::canonical).collect();
+        assert_eq!(back, [block], "#{round}\n{}", doc.source());
+    }
+}
+
+/// Estropea un archivo como lo haría alguien a medio escribir.
+fn broken(text: &str, random: &mut Random) -> String {
+    let body = text.find("\\begin{document}").map_or(0, |at| at + 16);
+    let end = text.rfind("\\end{document}").unwrap_or(text.len());
+    let mut out = text.to_string();
+    for _ in 0..1 + random.below(3) {
+        let mut at = body + random.below(end - body);
+        while !out.is_char_boundary(at) {
+            at -= 1;
+        }
+        if random.below(2) == 0 {
+            let extra = [
+                "{",
+                "}",
+                "$",
+                "\\",
+                "\\begin{x}",
+                "\\end{itemize}",
+                "%",
+                "\\item",
+                "[",
+            ];
+            out.insert_str(at, extra[random.below(extra.len())]);
+        } else {
+            let stop = at
+                + out[at..]
+                    .chars()
+                    .take(1 + random.below(12))
+                    .map(char::len_utf8)
+                    .sum::<usize>();
+            out.replace_range(at..stop, "");
+        }
+    }
+    out
+}
+
+/// Escribir en un párrafo no cambia ni un byte de los demás, tampoco en archivos rotos.
+#[test]
+fn editar_un_bloque_conserva_todos_los_bytes_ajenos() {
+    let mut random = Random(0x2545_F491_4F6C_DD1D);
+    for (path, original) in corpus() {
+        for round in 0..300 {
+            let text = if round % 2 == 0 {
+                original.clone()
+            } else {
+                broken(&original, &mut random)
+            };
+            let Ok(mut doc) = Document::parse(text.as_str()) else {
+                continue;
+            };
+            let json = doc.to_pm();
+            assert_eq!(doc.apply_pm(&json), Ok(false), "{}", path.display());
+            assert_eq!(doc.source(), text);
+            let mut blocks: Vec<Block> = doc.blocks().cloned().collect();
+            let paragraphs: Vec<usize> = (0..blocks.len())
+                .filter(|at| matches!(&blocks[*at], Block::Paragraph { content, .. } if !content.is_empty()))
+                .collect();
+            if paragraphs.is_empty() {
+                continue;
+            }
+            let at = paragraphs[random.below(paragraphs.len())];
+            let Block::Paragraph { content, .. } = &mut blocks[at] else {
+                unreachable!()
+            };
+            let place = random.below(content.len() + 1);
+            content.insert(place, Inline::text(" nuevo "));
+            let range = doc.blocks[at].1.clone();
+            let body = doc.body.start;
+            doc.apply(blocks);
+            let (before, after) = (&text[body..range.start], &text[range.end..]);
+            let source = doc.source();
+            let context = || {
+                let common = source.len() - after.len().min(source.len());
+                format!(
+                    "{} #{round}\n--- antes\n{}\n--- después\n{}",
+                    path.display(),
+                    &text[range.clone()],
+                    &source[source.floor_char_boundary(common.saturating_sub(300))..]
+                )
+            };
+            // En un archivo roto puede hacer falta separar los bloques con líneas en blanco.
+            let view = |text: &str| -> String {
+                if round % 2 == 0 {
+                    text.into()
+                } else {
+                    text.split_whitespace().collect()
+                }
+            };
+            let (source_view, before, after) = (view(source), view(before), view(after));
+            assert!(source_view.ends_with(&after), "{}", context());
+            assert!(source_view.contains(&before), "{}", context());
+            assert!(source_view.contains("nuevo"), "{}", context());
+        }
+    }
+}
+
+#[test]
+fn editar_una_palabra_respeta_las_lineas_y_los_elementos_vecinos() {
+    let mut doc = open(SAMPLE);
+    let json = edited(&doc, "un párrafo en tres", "un buen párrafo en tres");
+    doc.apply_pm(&json).expect("aplicar");
+    let json = edited(&doc, "Dentro", "Muy dentro");
+    doc.apply_pm(&json).expect("aplicar");
+    assert_eq!(
+        doc.source(),
+        SAMPLE
+            .replace("de un párrafo", "de un buen párrafo")
+            .replace("Dentro", "Muy dentro")
+    );
+}
+
+#[test]
+fn tamano_resaltado_y_simbolos() {
+    let mut doc = open(
+        "\\documentclass{article}\n\\begin{document}\n{\\large\\bfseries Hola\\par}\n\n\
+         Un {\\small dos} \\hl{tres}.\n\\end{document}\n",
+    );
+    let sizes: Vec<_> = doc
+        .blocks()
+        .flat_map(|block| match block {
+            Block::Paragraph { content, .. } => content.clone(),
+            _ => Vec::new(),
+        })
+        .map(|inline| {
+            (
+                inline.marks.size,
+                inline.marks.highlight,
+                inline.marks.strong,
+            )
+        })
+        .collect();
+    assert_eq!(sizes[0], (Some("large".into()), None, true));
+    assert_eq!(sizes[2], (Some("small".into()), None, false));
+    assert_eq!(sizes[4], (None, Some("yellow".into()), false));
+
+    let marks = |size: Option<&str>, highlight: Option<&str>| Marks {
+        size: size.map(Into::into),
+        highlight: highlight.map(Into::into),
+        ..Marks::default()
+    };
+    let inline = |text: &str, marks| Inline {
+        kind: InlineKind::Text(text.into()),
+        marks,
+    };
+    doc.apply(vec![
+        Block::paragraph(vec![inline("Todo → 😀", marks(Some("14"), None))]),
+        Block::paragraph(vec![inline("x ≤ y", marks(None, Some("green")))]),
+    ]);
+    let source = doc.source();
+    for part in [
+        "{\\fontsize{14}{16.8}\\selectfont Todo → 😀\\par}",
+        "\\resaltado{green}{x ≤ y}",
+        "\\usepackage{fix-cm}",
+        "\\usepackage{xcolor}",
+        "\\usepackage[normalem]{ulem}",
+        "\\newcommand{\\resaltado}",
+        "\\DeclareUnicodeCharacter{2264}{\\ensuremath{\\leq}}",
+        "\\DeclareUnicodeCharacter{1F600}",
+    ] {
+        assert!(source.contains(part), "falta {part} en\n{source}");
+    }
+    assert!(!source.contains("{2192}"), "T1 ya conoce la flecha");
+}
+
+#[test]
+fn los_ajustes_se_escriben_en_el_preambulo_y_se_deshacen() {
+    let source = "\\documentclass[11pt,a4paper]{article}\r\n\\usepackage{lmodern}\r\n\
+        \\usepackage[spanish,es-noshorthands]{babel}\r\n\r\n\\begin{document}\r\nHola\r\n\\end{document}\r\n";
+    let mut doc = open(source);
+    let first = doc.settings();
+    assert_eq!(
+        first,
+        Settings {
+            language: Some("es".into()),
+            font: Some("modern".into()),
+            size: Some(11),
+            spacing: Some("1".into()),
+        }
+    );
+    for (font, language, size, spacing) in [
+        ("times", "en", 12, "1.5"),
+        ("helvetica", "fr", 10, "2"),
+        ("modern", "es", 11, "1"),
+        ("helvetica", "es", 11, "1.15"),
+        ("times", "pt-BR", 12, "1"),
+    ] {
+        let wanted = Settings {
+            language: Some(language.into()),
+            font: Some(font.into()),
+            size: Some(size),
+            spacing: Some(spacing.into()),
+        };
+        doc.apply_settings(&wanted);
+        assert_eq!(doc.settings(), wanted, "{}", doc.source());
+        assert!(!doc.source().replace("\r\n", "").contains('\n'));
+    }
+    assert!(doc.apply_settings(&first));
+    assert_eq!(doc.source(), source, "volver atrás no deja rastro");
+
+    // Un documento sin idioma ni opciones.
+    let mut doc = open("\\documentclass{article}\n\\begin{document}\n\\end{document}");
+    let before = doc.source().to_string();
+    let first = doc.settings();
+    assert_eq!((first.language.clone(), first.size), (None, Some(10)));
+    doc.apply_settings(&Settings {
+        language: Some("es".into()),
+        spacing: Some("1.5".into()),
+        ..first.clone()
+    });
+    assert!(doc.source().contains("[spanish,es-noshorthands]{babel}"));
+    assert!(doc.source().contains("\\linespread{1.5}"));
+    doc.apply_settings(&first);
+    assert_eq!(doc.source(), before);
+}
+
+#[test]
+fn ajustes_que_fija_el_propio_documento() {
+    let read = |preamble: &str| {
+        open(&format!(
+            "{preamble}\n\\begin{{document}}\n\\end{{document}}"
+        ))
+        .settings()
+    };
+    let fontspec = read("\\documentclass{scrartcl}\n\\usepackage{fontspec}");
+    assert_eq!((fontspec.font, fontspec.size), (None, None));
+    let own = read(
+        "\\documentclass{book}\n\\usepackage{mathpazo}\n%\\linespread{3}\n\\onehalfspacing\n\\usepackage[spanish,english]{babel}",
+    );
+    assert_eq!(own.font.as_deref(), Some("other"));
+    assert_eq!(own.spacing.as_deref(), Some("1.25"));
+    assert_eq!(own.language.as_deref(), Some("en"));
+}
+
+#[test]
+fn indices_dentro_de_subrayado_o_resaltado_van_en_una_caja() {
+    // `ulem` no admite `\textsubscript` suelto: LaTeX da «Extra }».
+    let text = |text: &str, marks: Marks| Inline {
+        kind: InlineKind::Text(text.into()),
+        marks,
+    };
+    let highlight = Marks {
+        highlight: Some("yellow".into()),
+        ..Marks::default()
+    };
+    let sub = Marks {
+        sub: true,
+        ..highlight.clone()
+    };
+    let sup = Marks {
+        sup: true,
+        underline: true,
+        ..Marks::default()
+    };
+    let content = vec![
+        text("H", highlight.clone()),
+        text("2", sub),
+        text("O y m", highlight),
+        text("2", sup),
+        text(" y x", Marks::default()),
+        text(
+            "i",
+            Marks {
+                sub: true,
+                ..Marks::default()
+            },
+        ),
+    ];
+    let latex = crate::emit::inlines(&content);
+    assert_eq!(
+        latex,
+        "\\resaltado{yellow}{H\\mbox{\\textsubscript{2}}O y m}\\uline{\\mbox{\\textsuperscript{2}}} y x\\textsubscript{i}"
+    );
+    assert_eq!(crate::parse::inlines(&latex), content);
+}

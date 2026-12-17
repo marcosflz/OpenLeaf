@@ -1,0 +1,41 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[spanish,es-noshorthands]{babel}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{graphicx}
+\usepackage{textcomp}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0.5em}
+\pagestyle{empty}
+
+\begin{document}
+\section*{Factura}
+\textbf{Número:} 2026-001
+
+\textbf{Fecha:} \today
+
+\subsection*{Emisor}
+Nombre o empresa, NIF 00000000X, Calle Mayor, 1, 28001 Madrid
+
+\subsection*{Cliente}
+Nombre del cliente, NIF B00000000, Avenida Central, 2, 08001 Barcelona
+
+\subsection*{Conceptos}
+\begin{tabular}{@{}p{8.2cm}rrr@{}}
+\hline
+\textbf{Descripción} & \textbf{Cantidad} & \textbf{Precio} & \textbf{Importe} \\
+\hline
+Servicio prestado & 10 & 40,00 & 400,00 \\
+Material & 2 & 50,00 & 100,00 \\
+\hline
+Base imponible & & & 500,00 \\
+IVA (21 \%) & & & 105,00 \\
+\hline
+\textbf{Total} & & & \textbf{605,00 \texteuro} \\
+\hline
+\end{tabular}
+
+\subsection*{Forma de pago}
+Transferencia a la cuenta ES00 0000 0000 0000 0000 0000 en un plazo de 30 días.
+\end{document}
