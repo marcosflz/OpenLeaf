@@ -6,10 +6,12 @@ export interface Prefs {
   /** En modo oscuro, la página también es oscura (la impresión siempre es blanca). */
   darkPage: boolean;
   autosave: boolean;
+  /** Buscar versiones nuevas al abrir. */
+  checkUpdates: boolean;
 }
 
 const KEY = "openleaf.prefs";
-const DEFAULTS: Prefs = { theme: "system", darkPage: true, autosave: true };
+const DEFAULTS: Prefs = { theme: "system", darkPage: true, autosave: true, checkUpdates: true };
 
 function load(): Prefs {
   try {

@@ -2,7 +2,7 @@
 id: kb/operations/desarrollo
 title: Desarrollo local en Windows
 status: stable
-updated: 2026-10-24
+updated: 2026-12-18
 source:
   - README.md
   - AGENTS.md
@@ -49,7 +49,7 @@ La raíz portable se detecta por `OPENLEAF_ROOT` → carpeta del `.exe` → raí
   explícito.
 - `Button` se importa de `gpui_kit::component::button::*`.
 - El chrome de una hoja no debe robar el foco al input (`PaneState::focus_if_outside`).
-- `cargo xtask dist` exige `target/release/openleaf.exe` y `agent/opencode.exe`.
+- `cargo xtask dist` exige `target/release/openleaf-desktop.exe` (se copia como `openleaf.exe`) y el agente montado en `agent/`.
 
 ## Convenciones
 

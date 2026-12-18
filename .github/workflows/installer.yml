@@ -44,8 +44,18 @@ jobs:
         run: pwsh -NoProfile -File scripts/get-agent.ps1
 
       # --- Aplicación -------------------------------------------------------
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
       - name: Compilar la app (release)
-        run: cargo build --release -p openleaf
+        shell: pwsh
+        run: |
+          Push-Location apps/desktop
+          npm ci
+          npm run build
+          Pop-Location
+          cargo build --release -p openleaf-desktop --features custom-protocol
 
       - name: Montar la distribución
         run: cargo run -p xtask -- dist --no-tex --no-zip --clean

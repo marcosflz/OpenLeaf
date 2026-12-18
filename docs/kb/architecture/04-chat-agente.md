@@ -2,13 +2,13 @@
 id: kb/architecture/chat-agente
 title: El chat habla con un agente LaTeX propio (nas-adk) por stdio
 status: stable
-updated: 2026-11-15
+updated: 2026-12-18
 source:
   - crates/chat/src/sidecar.rs
   - crates/chat/src/service.rs
   - crates/chat/src/events.rs
   - crates/ui/src/panels/chat.rs
-  - crates/ui/src/ai_setup.rs
+  - crates/setup/src/ai_setup.rs
   - crates/ui/src/settings_ui.rs
   - crates/ui/src/settings_providers.rs
   - python/lsx_agent/server.py

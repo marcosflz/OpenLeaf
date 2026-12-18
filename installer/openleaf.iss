@@ -88,6 +88,8 @@ UninstallDisplayIcon={app}\openleaf.ico
 ; abierta la actualización se quedaba bloqueada por archivos en uso.
 CloseApplications=yes
 RestartApplications=no
+; 0.4: .leaf es de OpenLeaf y .tex aparece en «Abrir con».
+ChangesAssociations=yes
 
 [Languages]
 Name: "spanish"; MessagesFile: "compiler:Languages\Spanish.isl"
@@ -117,6 +119,21 @@ Source: "openleaf.ico";                  DestDir: "{app}"; Flags: ignoreversion
 #ifdef BundledTex
 Source: "..\dist\openleaf\tex\*";           DestDir: "{app}\tex"; Flags: ignoreversion recursesubdirs createallsubdirs
 #endif
+
+[Registry]
+; Documentos .leaf (zip con el LaTeX y sus recursos): se abren con doble clic.
+Root: HKA; Subkey: "Software\Classes\.leaf"; ValueType: string; ValueName: ""; ValueData: "OpenLeaf.Documento"; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.leaf\OpenWithProgids"; ValueType: string; ValueName: "OpenLeaf.Documento"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\OpenLeaf.Documento"; ValueType: string; ValueName: ""; ValueData: "Documento de OpenLeaf"; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\OpenLeaf.Documento\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\openleaf.ico"
+Root: HKA; Subkey: "Software\Classes\OpenLeaf.Documento\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#MyAppExeName}"" ""%1"""
+; .tex: solo se ofrece en «Abrir con»; el programa predeterminado lo decide la persona.
+Root: HKA; Subkey: "Software\Classes\.tex\OpenWithProgids"; ValueType: string; ValueName: "OpenLeaf.LaTeX"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\OpenLeaf.LaTeX"; ValueType: string; ValueName: ""; ValueData: "Documento LaTeX"; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\OpenLeaf.LaTeX\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\openleaf.ico"
+Root: HKA; Subkey: "Software\Classes\OpenLeaf.LaTeX\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#MyAppExeName}"" ""%1"""
+Root: HKA; Subkey: "Software\Classes\Applications\{#MyAppExeName}\SupportedTypes"; ValueType: string; ValueName: ".tex"; ValueData: ""; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\Applications\{#MyAppExeName}\SupportedTypes"; ValueType: string; ValueName: ".leaf"; ValueData: ""
 
 [Icons]
 Name: "{group}\{#MyAppName}";              Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"; IconFilename: "{app}\openleaf.ico"

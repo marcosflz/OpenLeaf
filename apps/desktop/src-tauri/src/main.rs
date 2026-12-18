@@ -3,9 +3,11 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod ai;
 mod assistant;
 mod flow;
 mod library;
+mod migrate;
 mod package;
 mod preview;
 mod session;
@@ -13,6 +15,7 @@ mod session;
 mod snap;
 mod spell;
 mod templates;
+mod update;
 
 use std::collections::HashMap;
 use std::env;
@@ -43,6 +46,8 @@ struct Window {
 
 struct Work {
     library: Library,
+    /// Tema de 0.3, para la primera ventana.
+    imported: Option<String>,
     windows: HashMap<String, Window>,
 }
 
@@ -380,6 +385,55 @@ fn set_source(
         work.compile(&window);
     }
     changed.map(|_| opened)
+}
+
+/// Versión nueva publicada, si la hay.
+#[tauri::command(async)]
+fn update_check() -> Result<Option<update::Found>> {
+    update::check()
+}
+
+/// Descarga y lanza el instalador; la app se cierra para que pueda sustituirla.
+#[tauri::command(async)]
+fn update_install(app: AppHandle) -> Result<()> {
+    update::install()?;
+    app.exit(0);
+    Ok(())
+}
+
+/// Novedades de la versión nueva en el navegador.
+#[tauri::command]
+fn update_page() -> Result<()> {
+    update::page()
+}
+
+/// Tema que usaba 0.3 (solo la primera vez).
+#[tauri::command]
+fn imported_theme(app: State<'_, App>) -> Option<String> {
+    app.lock().imported.take()
+}
+
+/// Proveedores de IA para Opciones.
+#[tauri::command(async)]
+fn ai_providers() -> ai::Providers {
+    ai::providers()
+}
+
+/// Cambia un proveedor (clave, interruptor, sesión o modelo predeterminado).
+#[tauri::command(async)]
+fn ai_change(
+    app: State<'_, App>,
+    provider: String,
+    action: String,
+    value: Option<String>,
+) -> Result<()> {
+    ai::change(&provider, &action, value.as_deref().unwrap_or_default())?;
+    for open in app.lock().windows.values() {
+        if let Some((_, assistant)) = &open.assistant {
+            assistant.refresh();
+        }
+    }
+    Ok(())
 }
 
 /// Asistente del documento: lo arranca la primera vez.
@@ -878,7 +932,8 @@ fn main() {
                 Some(root) => PathBuf::from(root),
                 None => app.path().app_local_data_dir()?,
             };
-            let library = Library::open(root);
+            let mut library = Library::open(root);
+            let imported = migrate::import(&mut library);
             library.clean();
             let main = Window {
                 start: file_argument(env::args(), &env::current_dir().unwrap_or_default()),
@@ -886,6 +941,7 @@ fn main() {
             };
             app.manage(App(Mutex::new(Work {
                 library,
+                imported,
                 windows: HashMap::from([("main".into(), main)]),
             })));
             create_window(app.handle(), "main")?;
@@ -929,6 +985,12 @@ fn main() {
             save,
             save_as,
             save_template,
+            ai_change,
+            imported_theme,
+            update_check,
+            update_install,
+            update_page,
+            ai_providers,
             assistant_do,
             assistant_open,
             assistant_prompt,

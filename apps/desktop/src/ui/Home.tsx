@@ -6,6 +6,9 @@ import {
   MenuList,
   MenuPopover,
   MenuTrigger,
+  MessageBar,
+  MessageBarActions,
+  MessageBarBody,
   Tooltip,
 } from "@fluentui/react-components";
 import {
@@ -19,11 +22,15 @@ import {
   Star20Regular,
 } from "@fluentui/react-icons";
 import { useEffect, useState } from "react";
-import { api, type Entry, type Template, templateUrl } from "../api";
+import { api, type Entry, type Template, templateUrl, type Update } from "../api";
+import { getPrefs } from "../prefs";
 import { ConfirmDialog } from "./Dialogs";
 import { location, when } from "./format";
 import { Logo } from "./icons";
 import { WindowButtons } from "./WindowButtons";
+
+/** La consulta de versiones se hace una vez por sesión de la app. */
+let checked = false;
 
 const THUMBNAILS = import.meta.glob<string>("../assets/templates/*.png", {
   eager: true,
@@ -49,7 +56,15 @@ export function Home({ onCreate, onOpen, onRecent, onOptions, onError }: HomePro
   const [draft, setDraft] = useState<Entry | null>(null);
   const [more, setMore] = useState(false);
 
+  const [update, setUpdate] = useState<Update | null>(null);
+  const [updating, setUpdating] = useState(false);
   const refresh = () => api.recents().then(setEntries, onError);
+  // Una vez por sesión de la app; sin red, en silencio.
+  useEffect(() => {
+    if (!getPrefs().checkUpdates || checked) return;
+    checked = true;
+    void api.updateCheck().then(setUpdate, () => undefined);
+  }, []);
   const refreshTemplates = () => api.templates().then(setTemplates, onError);
   useEffect(() => {
     void refreshTemplates();
@@ -118,6 +133,34 @@ export function Home({ onCreate, onOpen, onRecent, onOptions, onError }: HomePro
           </button>
         </nav>
         <main className="home-main">
+          {update && (
+            <MessageBar intent="info" className="update-bar">
+              <MessageBarBody>
+                Hay una versión nueva de OpenLeaf: {update.version}. Tus documentos y claves se conservan.
+              </MessageBarBody>
+              <MessageBarActions>
+                {update.installable && (
+                  <Button
+                    appearance="primary"
+                    disabled={updating}
+                    onClick={() => {
+                      setUpdating(true);
+                      void api.updateInstall().catch((e) => {
+                        setUpdating(false);
+                        onError(e);
+                      });
+                    }}
+                  >
+                    {updating ? "Descargando…" : "Actualizar"}
+                  </Button>
+                )}
+                <Button onClick={() => void api.updatePage().catch(onError)}>Novedades</Button>
+                <Button appearance="subtle" onClick={() => setUpdate(null)}>
+                  Ahora no
+                </Button>
+              </MessageBarActions>
+            </MessageBar>
+          )}
           <div className="home-head">
             <h1>Nuevo</h1>
             {templates.length > FIRST && (

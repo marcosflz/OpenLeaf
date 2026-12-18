@@ -17,6 +17,23 @@ verified: true
 > Formato: `CHG-NNNN`. Estado: `planned` · `doing` · `done` · `reverted`.
 > El estado vivo de las tareas está en `PLAN-0.2.md`; aquí queda la historia.
 
+## CHG-0035 — Fase F6: la app nueva sustituye a 0.3 en el instalador
+
+2026-12-18 · apps/desktop, crates/setup (nuevo), crates/ui, xtask (`dist.rs`), installer, CI · `ai_setup.rs` y `updates.rs` pasan de `crates/ui` al crate `lsx-setup`, sin GPUI. `crates/ui` los reexporta y 0.3 sigue igual. La app de escritorio gana:
+
+- Opciones › Asistente de IA, con los mismos `ai.json` y `ai.model` que usa 0.3.
+- Aviso de versión nueva y actualización con el instalador verificado.
+- Importación única de los proyectos y el tema de 0.3.
+- Terminal y carpeta en Vista.
+
+`xtask dist` y el flujo del instalador empaquetan ahora la app de Tauri como `openleaf.exe`. El Setup asocia `.leaf` y ofrece `.tex` en «Abrir con».
+
+Evidencia:
+
+- `e2e/upgrade.mjs` 7/7: proyectos, tema, claves y ajustes de 0.3 intactos, controles con nombre accesible, trabajo solo con teclado, arranque en 712 ms e instalación encima de 0.3.
+- Pruebas `los_proyectos_de_0_3_pasan_a_recientes_una_sola_vez` y `lsx-setup` 19/19.
+- Recorridos code, objects, page, run, documents, fidelity, live y typing.
+
 ## CHG-0034 — Fase F5: código y asistente
 
 2026-12-18 · lsx-document (`lib.rs`), apps/desktop · Vista de código editable (CodeMirror 6, MIT) con errores en su línea, autocompletado de órdenes, entornos, etiquetas y citas, y deshacer compartido con la página. Nueva vista «Página y código». Asistente de IA en panel lateral: usa el agente de 0.3 sobre una copia del documento y ofrece los cambios como diferencias para aceptar o descartar. Abrir carpeta y terminal externo como herramientas avanzadas. Corrige un fallo del modelo: lo escrito en un cuerpo vacío quedaba en la misma línea que `\end{document}`. Evidencia: `e2e/code.mjs` 7/7 (asistente simulado), pruebas `escribir_en_un_documento_vacio_deja_cada_cosa_en_su_linea` y `la_propuesta_son_los_archivos_que_el_agente_cambio_en_la_copia`, `diff.test.ts`, y los recorridos objects, live, page, run y documents.

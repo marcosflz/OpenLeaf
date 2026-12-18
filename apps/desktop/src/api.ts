@@ -158,6 +158,13 @@ export const api = {
   assistantDo: (id: string, action: "abort" | "new" | "settle" | "model" | "allow" | "deny", value?: string) =>
     invoke<void>("assistant_do", { id, action, value }),
   openTerminal: (id: string) => invoke<void>("open_terminal", { id }),
+  aiProviders: () => invoke<AiProviders>("ai_providers"),
+  aiChange: (provider: string, action: "key" | "forget" | "enable" | "disable" | "login" | "logout" | "default", value?: string) =>
+    invoke<void>("ai_change", { provider, action, value }),
+  importedTheme: () => invoke<"light" | "dark" | "system" | null>("imported_theme"),
+  updateCheck: () => invoke<Update | null>("update_check"),
+  updateInstall: () => invoke<void>("update_install"),
+  updatePage: () => invoke<void>("update_page"),
   previewState: () => invoke<PreviewState | null>("preview_state"),
   files: (id: string) => invoke<FileInfo[]>("files", { id }),
   fileText: (id: string, name: string) => invoke<string>("file_text", { id, name }),
@@ -208,4 +215,29 @@ export interface Assistant {
   permissions: { id: string; permission: string; file: string }[];
   /** Cambios del agente pendientes de revisar. */
   proposal: { name: string; before: string; after: string }[];
+}
+
+export interface AiProvider {
+  id: string;
+  name: string;
+  kind: "api" | "subscription";
+  link: "key" | "cli" | "chatgpt";
+  needsKey: boolean;
+  configured: boolean;
+  enabled: boolean;
+  credential: string | null;
+  models: { id: string; name: string }[];
+}
+
+export interface AiProviders {
+  available: boolean;
+  providers: AiProvider[];
+  defaultModel: string | null;
+}
+
+export interface Update {
+  version: string;
+  notes: string;
+  page: string;
+  installable: boolean;
 }

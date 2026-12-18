@@ -108,7 +108,7 @@ fn lock(state: &Mutex<State>) -> std::sync::MutexGuard<'_, State> {
 }
 
 /// Raíz con el agente: la portable (o el repo con `python/.venv`) o la instalación del usuario.
-fn agent_root() -> Option<(PortableRoot, PathBuf, Vec<PathBuf>)> {
+pub fn agent_root() -> Option<(PortableRoot, PathBuf, Vec<PathBuf>)> {
     let installed = env::var_os("LOCALAPPDATA")
         .map(|dir| PortableRoot::from_dir(PathBuf::from(dir).join("OpenLeaf")));
     PortableRoot::detect()
@@ -239,6 +239,13 @@ impl Assistant {
         }
         self.output.emit(&state.snapshot);
         Ok(())
+    }
+
+    /// Claves o modelos cambiados en Opciones.
+    pub fn refresh(&self) {
+        if let Some(service) = &self.service {
+            let _ = service.cmd.try_send(ChatCmd::RefreshProviders);
+        }
     }
 
     pub fn abort(&self) {

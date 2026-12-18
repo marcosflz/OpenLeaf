@@ -2,11 +2,13 @@
 id: kb/architecture/instalador
 title: El instalador ligero prepara TinyTeX-1 o reutiliza el TeX existente
 status: draft
-updated: 2026-12-13
+updated: 2026-12-18
 source:
   - installer/openleaf.iss
   - installer/build.ps1
-  - crates/ui/src/updates.rs
+  - crates/setup/src/updates.rs
+  - apps/desktop/src-tauri/src/update.rs
+  - apps/desktop/src-tauri/src/migrate.rs
   - docs/release.md
   - docs/qa/reports/P2-INST-1-2026-10-24.md
 tags: [arquitectura, instalador, distribucion, latex]
@@ -76,8 +78,7 @@ accesos directos opcionales y desinstalador. No borra `workspace/` ni `settings.
 
 ## Actualización desde la app
 
-`crates/ui/src/updates.rs` consulta `releases/latest` de GitHub (al arrancar y en Ayuda →
-«Buscar actualizaciones…»), descarga `OpenLeaf-Setup.exe` con el `curl.exe` del sistema y
+`crates/setup/src/updates.rs` (`lsx-setup`, compartido por 0.3 y 0.4) consulta `releases/latest` de GitHub (al arrancar; en 0.4 con el aviso de Inicio y la opción «Buscar versiones nuevas al abrir»), descarga `OpenLeaf-Setup.exe` con el `curl.exe` del sistema y
 comprueba tamaño y SHA-256 contra el `digest` de la API. Después lanza el Setup y cierra la app:
 
 `/SILENT /NORESTART /LSXUPDATE=1 /DIR=<raíz> /LOG=<raíz>\logs\update.log`
@@ -87,6 +88,22 @@ comprueba tamaño y SHA-256 contra el `digest` de la API. Después lanza el Setu
   desarrollo enlazan a la página de la release.
 - El SHA-256 detecta descargas dañadas. No protege si alguien controla la cuenta de GitHub:
   para eso haría falta firmar el instalador.
+
+## La app de escritorio en el instalador (0.4)
+
+- `xtask dist` copia `target/release/openleaf-desktop.exe` (Tauri, compilado con
+  `--features custom-protocol` después de `npm run build`) como `openleaf.exe`. El mismo
+  AppId hace que el Setup sustituya a 0.3 en su carpeta y conserve `tex/`, `agent/`,
+  `config/` (ajustes y `secrets/ai.json`) y `workspace/`.
+- Al arrancar por primera vez, `migrate.rs` importa una sola vez los proyectos de 0.3
+  (`project.last`, `project.recent` y las carpetas de `workspace/`) a Recientes, y también su
+  tema. No escribe nada en 0.3. La marca es `importado-0.3` en los datos de la app.
+- El Setup registra `.leaf` como «Documento de OpenLeaf» y añade `.tex` a «Abrir con» sin
+  quitar el programa que la persona tenga como predeterminado.
+- La app necesita el runtime de WebView2. Windows 11 lo trae; en Windows 10 suele venir con
+  Edge. El Setup todavía no lo comprueba.
+- `e2e/upgrade.mjs` simula una instalación de 0.3 en una carpeta temporal y comprueba
+  proyectos, tema, claves, modelo y la instalación encima.
 
 ## Cambio de nombre (0.3.2)
 

@@ -18,7 +18,6 @@
 //! // … open_window con lsx_ui::app::AppRoot
 //! ```
 
-pub mod ai_setup;
 pub mod app;
 pub mod layout;
 pub mod new_project;
@@ -35,7 +34,9 @@ pub mod status_bar;
 pub mod theme;
 pub mod toolbar;
 pub mod update_dialog;
-pub mod updates;
+
+// Movidos a `lsx-setup` para que los use también la app de escritorio.
+pub use lsx_setup::{ai_setup, updates};
 
 use gpui_kit::App;
 

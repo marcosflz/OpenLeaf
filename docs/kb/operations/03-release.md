@@ -2,7 +2,7 @@
 id: kb/operations/release
 title: Release: instalador, assets y verificación
 status: stable
-updated: 2026-12-13
+updated: 2026-12-18
 source:
   - docs/release.md
   - installer/build.ps1
@@ -28,7 +28,8 @@ make publish   # release $(TAG) en GitHub
 Equivalente manual:
 
 ```powershell
-cargo build --release -p openleaf
+Push-Location apps\desktop; npm ci; npm run build; Pop-Location
+cargo build --release -p openleaf-desktop --features custom-protocol
 cargo xtask dist --no-tex --no-zip --clean
 pwsh installer\build.ps1 -SkipBuild
 (Get-FileHash dist\OpenLeaf-Setup.exe -Algorithm SHA256).Hash.ToLower() |

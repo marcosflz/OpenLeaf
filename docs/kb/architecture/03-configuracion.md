@@ -2,11 +2,11 @@
 id: kb/architecture/configuracion
 title: Configuración, estado de usuario y qué campos están cableados
 status: stable
-updated: 2026-12-13
+updated: 2026-12-18
 source:
   - crates/core/src/config.rs
   - crates/ui/src/settings_ui.rs
-  - crates/ui/src/ai_setup.rs
+  - crates/setup/src/ai_setup.rs
   - crates/ui/src/theme.rs
   - crates/ui/src/app.rs
   - docs/plan/INTERFACES.md §7

@@ -29,8 +29,10 @@ use std::time::Instant;
 const DIST_DIR: &str = "openleaf";
 /// Ficheros de la raíz que viajan a la distribución.
 const ROOT_FILES: &[&str] = &["README.md", "LICENSE", "THIRD-PARTY-LICENSES.md"];
-/// Binarios que deben existir en `target/release` antes de montar.
-const APP_BINARIES: &[&str] = &["openleaf.exe"];
+/// Binarios que deben existir en `target/release` antes de montar, con el nombre que llevan
+/// en la distribución. Desde 0.4 la app es la de Tauri (`apps/desktop`); conserva el nombre
+/// `openleaf.exe` para que el instalador la sustituya en el mismo sitio.
+const APP_BINARIES: &[(&str, &str)] = &[("openleaf-desktop.exe", "openleaf.exe")];
 
 /// Punto de entrada de `xtask dist`.
 pub fn run(args: &[String]) {
@@ -65,11 +67,11 @@ pub fn run(args: &[String]) {
     );
 
     // --- 1. Comprobaciones previas -----------------------------------------
-    for binary in APP_BINARIES {
+    for (binary, _) in APP_BINARIES {
         let path = release.join(binary);
         if !path.is_file() {
             fail(&format!(
-                "falta {} — compílalo antes: cargo build --release -p openleaf",
+                "falta {} — compílalo antes: cd apps/desktop && npm ci && npm run build && cargo build --release -p openleaf-desktop --features custom-protocol",
                 path.display()
             ));
         }
@@ -107,8 +109,8 @@ pub fn run(args: &[String]) {
 
     // --- 2. Aplicación y agente --------------------------------------------
     let started = Instant::now();
-    for binary in APP_BINARIES {
-        copy_file(&release.join(binary), &app_dir.join(binary));
+    for (binary, name) in APP_BINARIES {
+        copy_file(&release.join(binary), &app_dir.join(name));
     }
     // `xtask` es una herramienta de desarrollo: no viaja.
     // Agente LaTeX: Python embebido + nas-adk + paquete `lsx_agent`. El paquete

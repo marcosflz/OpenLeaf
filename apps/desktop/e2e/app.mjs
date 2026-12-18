@@ -56,12 +56,15 @@ export async function launch({ home, documents }, { theme = "light", port = 9333
   page.on("console", (message) => message.type() === "error" && errors.push(message.text()));
   const ready = () => page.locator(".home-main, .page-text").first().waitFor();
   await ready();
-  await page.evaluate((theme) => {
-    const prefs = JSON.parse(localStorage.getItem("openleaf.prefs") ?? "{}");
-    localStorage.setItem("openleaf.prefs", JSON.stringify({ ...prefs, theme }));
-  }, theme);
-  await page.reload();
-  await ready();
+  // `theme: null` deja el tema que elija la app (p. ej. el importado de 0.3).
+  if (theme) {
+    await page.evaluate((theme) => {
+      const prefs = JSON.parse(localStorage.getItem("openleaf.prefs") ?? "{}");
+      localStorage.setItem("openleaf.prefs", JSON.stringify({ ...prefs, theme }));
+    }, theme);
+    await page.reload();
+    await ready();
+  }
   const invoke = (target, command, args) =>
     target.evaluate(([command, args]) => window.__TAURI_INTERNALS__.invoke(command, args), [command, args]);
   return {

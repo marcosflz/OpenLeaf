@@ -11,8 +11,11 @@ import {
   Radio,
   RadioGroup,
   Switch,
+  Tab,
+  TabList,
   Textarea,
 } from "@fluentui/react-components";
+import { AiOptions } from "./AiOptions";
 import { type FormEvent, useEffect, useState } from "react";
 import { api, errorOf } from "../api";
 import { type Prefs, setPrefs, usePrefs } from "../prefs";
@@ -185,12 +188,23 @@ export function LatexDialog({ latex, onSave, onClose }: LatexProps) {
 
 export function OptionsDialog({ onClose }: { onClose(): void }) {
   const prefs = usePrefs();
+  const [section, setSection] = useState<"general" | "ai">("general");
+  const [problem, setProblem] = useState<string | null>(null);
   return (
     <Dialog open onOpenChange={(_, data) => !data.open && onClose()}>
-      <DialogSurface style={{ maxWidth: 480 }}>
+      <DialogSurface style={{ maxWidth: 560 }}>
         <DialogBody>
           <DialogTitle>Opciones</DialogTitle>
-          <DialogContent className="dialog-fields">
+          <DialogContent className="dialog-fields options">
+            <TabList selectedValue={section} onTabSelect={(_, data) => setSection(data.value as "general" | "ai")}>
+              <Tab value="general">General</Tab>
+              <Tab value="ai">Asistente de IA</Tab>
+            </TabList>
+            {problem && <p className="assistant-error" role="alert">{problem}</p>}
+            {section === "ai" ? (
+              <AiOptions onError={(error) => setProblem(errorOf(error).message)} />
+            ) : (
+            <>
             <Field label="Tema">
               <RadioGroup
                 value={prefs.theme}
@@ -211,6 +225,13 @@ export function OptionsDialog({ onClose }: { onClose(): void }) {
               label="Guardar automáticamente"
               onChange={(_, data) => setPrefs({ autosave: data.checked })}
             />
+            <Switch
+              checked={prefs.checkUpdates}
+              label="Buscar versiones nuevas al abrir"
+              onChange={(_, data) => setPrefs({ checkUpdates: data.checked })}
+            />
+            </>
+            )}
           </DialogContent>
           <DialogActions>
             <Button appearance="primary" onClick={onClose}>

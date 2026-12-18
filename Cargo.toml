@@ -6,6 +6,7 @@ members = [
   "crates/latex",
   "crates/pdf",
   "crates/chat",
+  "crates/setup",
   "crates/editor",
   "crates/ui",
   "app",
@@ -63,6 +64,7 @@ lsx-document = { path = "crates/document" }
 lsx-latex = { path = "crates/latex" }
 lsx-pdf = { path = "crates/pdf" }
 lsx-chat = { path = "crates/chat" }
+lsx-setup = { path = "crates/setup" }
 lsx-editor = { path = "crates/editor" }
 lsx-ui = { path = "crates/ui" }
 

@@ -23,7 +23,7 @@ verified: false
 disposición y los gestos de Word. Debajo hay LaTeX real, accesible con un botón, pero nadie
 necesita saberlo para escribir, guardar y obtener un PDF.
 
-**Estado.** F0 aprobada por el usuario, F1 construida el 2026-12-17, F2, F3, F4 y F5 (pendiente de acordar retiradas) el 2026-12-18. Siguiente: F6.
+**Estado.** F0 aprobada por el usuario, F1 construida el 2026-12-17, F2 a F6 el 2026-12-18; falta acordar con el usuario las retiradas de F5 y F6.
 [ADR-002](../../decisions/ADR-002-interfaz-tauri-fluent.md) cambia GPUI por Tauri.
 
 ## 1. Qué falla hoy
@@ -352,6 +352,19 @@ Límites:
   `.tex`; accesibilidad con teclado y Narrador; rendimiento.
 - Retirada de `crates/ui`, `app` y la dependencia de GPUI.
 - **Para cerrar:** actualización desde 0.3.2 sin perder documentos ni claves; gates y E2E verdes.
+
+**Resultado (2026-12-18).** Construida salvo la retirada. Gates y todos los recorridos en verde.
+`e2e/upgrade.mjs` (7/7) actualiza una instalación de 0.3 simulada y conserva proyectos, tema,
+claves y ajustes. El instalador empaqueta la app nueva como `openleaf.exe`
+([instalador](../architecture/05-instalador.md)). Pendiente:
+
+- **Retirar `crates/ui`, `app` y GPUI:** espera el acuerdo del usuario. Hasta entonces 0.3
+  sigue compilando y `lsx-setup` es el código común.
+- **Sin probar de verdad:** actualizar con el Setup real desde 0.3.2. Hace falta compilar el
+  instalador con el agente montado, y en este equipo el agente no está en el repo.
+- Narrador se ha comprobado solo de forma automática (nombre accesible en todos los controles
+  visibles), no escuchándolo.
+- La pausa de escritura del documento de 70 páginas sigue en el p95 de F3 (unos 130 ms).
 
 ## 7. Calidad
 
