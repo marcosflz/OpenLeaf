@@ -100,6 +100,21 @@ estimación de `Layout::read`.
 - El modelo añade `graphicx`, `amsmath` y `hyperref` al bloque del editor cuando un objeto
   los necesita.
 
+## Columnas
+
+- `minipage` seguidas, con `\noindent`, `\hfill`, `\quad` o `\hspace{…}` entre ellas, forman
+  una fila de columnas (`Block::Box`, `model::rows`): en la página son el nodo `columns` con
+  una `box` editable por caja, del ancho escrito (`{0.3\textwidth}` → 30 %). Los separadores
+  no se ven. Una caja con comentarios sigue siendo LaTeX protegido.
+- La fila se coloca entera (`LeafKind::Box`): SyncTeX da su área y la fila ocupa al menos ese
+  alto; dentro, el texto fluye con las reglas del navegador, sin el corte de líneas del PDF.
+- En el texto, `\hfill`, `\quad`, `\hspace{…}`, `\\[4pt]` y los cambios de tamaño o letra
+  sueltos (`\small\bfseries`) se ven por su efecto, no como código (`raw.ts`, `spacing`); su
+  LaTeX queda en la descripción emergente.
+- Las instrucciones del agente (`prompts.EDITABLE`) le piden plantillas que se puedan editar
+  así: diseño en el preámbulo (`titlesec`, `xcolor`, `enumitem`), un cuerpo solo con lo que la
+  página reconoce, columnas con `minipage` y nada de macros propias en el cuerpo.
+
 ## Código y asistente
 
 - La vista «Código» (CodeMirror 6, `ui/CodeEditor.tsx`) edita el LaTeX. 400 ms después de la
@@ -125,6 +140,9 @@ estimación de `Layout::read`.
   cambio tiene sus botones aceptar y descartar en el margen, y una barra da «N de M» con
   anterior, siguiente, aceptar todo y descartar todo. Mientras dura la revisión la página no se
   edita. El preámbulo y los demás archivos se revisan en el panel.
+- Aceptar en la página escribe el texto de la propuesta tal cual (`Document::apply_pm_from` con
+  la propuesta como referencia): lo que va junto en ella sigue junto, como
+  `\end{minipage}\hfill`, en vez de separarse con líneas en blanco.
 - Adjuntos: botón «+» (selector de archivos), arrastrar al panel o Ctrl+V en el mensaje. Cada
   uno viaja en bruto (`assistant_attach`, cabeceras `x-id` y `x-name`) y se guarda en
   `adjuntos/` de la copia, con nombre sin tildes ni espacios; las capturas pegadas se llaman
@@ -170,8 +188,8 @@ documento los fija de otra forma y la cinta no deja cambiarlos.
 Las cintas «Diseño» y «Disposición» (`ui/PageRibbons.tsx`) cambian estos atributos con
 `setDocuments`, en un solo paso de deshacer. Cambiar papel u orientación con los márgenes de la
 clase fija los «Normal» (2,5 y 3 cm): `geometry` los calcularía a su manera. Quitar el color de
-los títulos no se lleva `xcolor` si el texto lo usa. Las columnas quedan fuera: la página aún no
-sabe colocar texto a dos columnas.
+los títulos no se lleva `xcolor` si el texto lo usa. Las columnas de página (`twocolumn`,
+`multicols`) quedan fuera; las de `minipage` sí se editan (ver «Columnas»).
 
 Tamaño y resaltado de un fragmento son marcas: `{\fontsize{14}{16.8}\selectfont …}` y
 `\resaltado{color}{…}`, una orden propia sobre `ulem`. `ulem.sty` viaja con la aplicación

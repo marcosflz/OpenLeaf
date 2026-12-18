@@ -107,6 +107,14 @@ pub enum Block {
         author: Vec<Inline>,
         date: Vec<Inline>,
     },
+    /// Caja con contenido propio (`minipage`): `\begin{env}args … \end{env}`. Varias seguidas
+    /// forman columnas.
+    Box {
+        env: String,
+        /// Lo que sigue a `\begin{env}`: posición y ancho (`[t]{0.3\textwidth}`).
+        args: String,
+        blocks: Vec<Block>,
+    },
     /// Bloque protegido con su LaTeX literal.
     Raw(String),
 }
@@ -157,9 +165,72 @@ impl Block {
                 author: canonical_inlines(author),
                 date: canonical_inlines(date),
             },
+            Self::Box { env, args, blocks } => Self::Box {
+                env,
+                args: args.trim().to_string(),
+                blocks: canonical_blocks(blocks),
+            },
             Self::Raw(latex) => Self::Raw(latex.trim().to_string()),
         }
     }
+}
+
+/// Bloque protegido que solo separa o alinea cajas (`\noindent`, `\hfill`, `\hspace{…}`).
+pub(crate) fn is_spacer(block: &Block) -> bool {
+    let Block::Raw(latex) = block else {
+        return false;
+    };
+    let mut rest = latex.trim();
+    if rest.is_empty() {
+        return false;
+    }
+    while !rest.is_empty() {
+        let word = ["\\noindent", "\\hfill", "\\qquad", "\\quad", "\\par"]
+            .into_iter()
+            .find(|word| {
+                rest.starts_with(word)
+                    && !rest[word.len()..].starts_with(|c: char| c.is_ascii_alphabetic())
+            });
+        if let Some(word) = word {
+            rest = rest[word.len()..].trim_start();
+        } else if let Some(after) = rest
+            .strip_prefix("\\hspace*{")
+            .or_else(|| rest.strip_prefix("\\hspace{"))
+            && let Some(end) = after.find('}')
+            && !after[..end].contains('{')
+        {
+            rest = after[end + 1..].trim_start();
+        } else {
+            return false;
+        }
+    }
+    true
+}
+
+/// Filas de columnas: tramos de cajas y separadores con al menos una caja. Los separadores
+/// del final no son de la fila.
+pub(crate) fn rows(blocks: &[Block]) -> Vec<std::ops::Range<usize>> {
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < blocks.len() {
+        let start = i;
+        let mut last_box = None;
+        while i < blocks.len() && (matches!(blocks[i], Block::Box { .. }) || is_spacer(&blocks[i]))
+        {
+            if matches!(blocks[i], Block::Box { .. }) {
+                last_box = Some(i);
+            }
+            i += 1;
+        }
+        match last_box {
+            Some(last) => {
+                out.push(start..last + 1);
+                i = last + 1;
+            }
+            None => i = start + 1,
+        }
+    }
+    out
 }
 
 /// Un elemento de lista siempre empieza por un párrafo, aunque esté vacío.

@@ -357,9 +357,24 @@ fn apply(
     autosave: bool,
 ) -> Result<DocumentInfo> {
     let mut work = app.lock();
+    let main = work.current(&window, id)?.0.main_file().to_string();
+    // Mientras se revisa una propuesta del asistente, lo aceptado se escribe como en ella.
+    let reference = work
+        .window(&window)
+        .assistant
+        .as_ref()
+        .filter(|(known, _)| known == id)
+        .and_then(|(_, assistant)| {
+            assistant
+                .snapshot()
+                .proposal
+                .into_iter()
+                .find(|change| change.name == main)
+                .map(|change| change.after)
+        });
     let (session, library) = work.current(&window, id)?;
     let before = session.source().to_string();
-    let applied = session.apply(&page, autosave, library);
+    let applied = session.apply(&page, reference.as_deref(), autosave, library);
     let info = session.info();
     // Aunque el guardado choque con el disco, la página debe verse compilada.
     if session.source() != before {

@@ -129,7 +129,19 @@ impl Parser<'_> {
     }
 
     fn leaves(&self, blocks: &[(Block, Range<usize>)], out: &mut Vec<Leaf>) {
-        for (block, range) in blocks {
+        // Una fila de columnas se coloca entera: sus líneas no siguen el orden de la página.
+        let plain: Vec<Block> = blocks.iter().map(|(block, _)| block.clone()).collect();
+        let rows = crate::model::rows(&plain);
+        for (i, (block, range)) in blocks.iter().enumerate() {
+            if let Some(row) = rows.iter().find(|row| row.contains(&i)) {
+                if row.start == i {
+                    out.push(Leaf {
+                        kind: LeafKind::Box,
+                        range: range.start..blocks[row.end - 1].1.end,
+                    });
+                }
+                continue;
+            }
             let kind = match block {
                 Block::Paragraph { content, .. } if content.is_empty() => continue,
                 Block::Paragraph { .. } => LeafKind::Paragraph,
@@ -137,7 +149,7 @@ impl Parser<'_> {
                 Block::Title { .. } => LeafKind::Title,
                 // Línea en blanco: LaTeX la imprime como un párrafo más.
                 Block::Raw(_) if crate::pm::is_blank_line(block) => LeafKind::Paragraph,
-                Block::Raw(_) => LeafKind::Raw,
+                Block::Raw(_) | Block::Box { .. } => LeafKind::Raw,
                 Block::List { .. } | Block::Quote(_) | Block::Abstract(_) => {
                     let Some((name, start)) = scan::environment(self.s, range.start, "begin")
                     else {
@@ -262,6 +274,23 @@ impl Parser<'_> {
             "abstract" => self
                 .contents(inner)
                 .map(|blocks| Block::Abstract(without_ranges(blocks))),
+            "minipage" => {
+                let s = self.s;
+                let mut at = inner.start;
+                while s[at..inner.end].starts_with('[') {
+                    at += s[at..inner.end].find(']')? + 1;
+                }
+                let (_, after) = scan::argument(s, at)?;
+                if after > inner.end {
+                    return None;
+                }
+                let blocks = without_ranges(self.contents(after..inner.end)?);
+                Some(Block::Box {
+                    env: name.to_string(),
+                    args: s[inner.start..after].to_string(),
+                    blocks,
+                })
+            }
             "itemize" | "enumerate" => {
                 let items = self.items(inner)?;
                 Some(Block::List {
@@ -479,6 +508,16 @@ fn inline(s: &str, marks: &Marks, out: &mut Vec<Inline>) {
                     pos = end;
                     continue;
                 }
+                // `{[Teléfono]}`: llaves sin orden, solo texto.
+                if let Some(inner) = s[pos..end]
+                    .strip_prefix('{')
+                    .and_then(|group| group.strip_suffix('}'))
+                    .filter(|inner| !inner.starts_with('\\') && plain(inner))
+                {
+                    inline(inner, marks, out);
+                    pos = end;
+                    continue;
+                }
                 push(out, InlineKind::Raw(s[pos..end].into()), marks);
                 pos = end;
             }
@@ -597,6 +636,20 @@ fn inline_command(s: &str, pos: usize, marks: &Marks, out: &mut Vec<Inline>) -> 
     after
 }
 
+/// Órdenes sin argumentos que suelen ir delante de un grupo de texto.
+const NO_ARGUMENTS: [&str; 10] = [
+    "hfill",
+    "hfil",
+    "dotfill",
+    "quad",
+    "qquad",
+    "enspace",
+    "newline",
+    "linebreak",
+    "noindent",
+    "par",
+];
+
 fn raw_command_end(s: &str, pos: usize, end: usize) -> usize {
     if s[pos..].starts_with(r"\(") {
         return scan::math_end(s, pos).unwrap_or(s.len());
@@ -604,6 +657,10 @@ fn raw_command_end(s: &str, pos: usize, end: usize) -> usize {
     let verbatim = scan::step(s, pos);
     if verbatim > end {
         return verbatim;
+    }
+    // Sin argumentos: lo que sigue es texto (`\hfill{\small fecha}`).
+    if NO_ARGUMENTS.contains(&&s[pos + 1..end]) {
+        return end;
     }
     let mut after = end;
     if s[after..].starts_with('*') {
@@ -624,27 +681,28 @@ fn raw_command_end(s: &str, pos: usize, end: usize) -> usize {
     after
 }
 
+/// Cambian la letra o el párrafo de una forma que la página no muestra.
+const OTHERS: [&str; 16] = [
+    "rm",
+    "sf",
+    "tt",
+    "sc",
+    "sffamily",
+    "rmfamily",
+    "ttfamily",
+    "scshape",
+    "slshape",
+    "upshape",
+    "mdseries",
+    "normalfont",
+    "centering",
+    "raggedright",
+    "raggedleft",
+    "color",
+];
+
 /// `{\large\bfseries texto\par}`: formato que abre el grupo y el texto al que se aplica.
 fn switches<'s>(group: &'s str, marks: &Marks) -> Option<(Marks, &'s str)> {
-    /// Cambian la letra o el párrafo de una forma que la página no muestra.
-    const OTHERS: [&str; 16] = [
-        "rm",
-        "sf",
-        "tt",
-        "sc",
-        "sffamily",
-        "rmfamily",
-        "ttfamily",
-        "scshape",
-        "slshape",
-        "upshape",
-        "mdseries",
-        "normalfont",
-        "centering",
-        "raggedright",
-        "raggedleft",
-        "color",
-    ];
     let mut rest = group.strip_prefix('{')?.strip_suffix('}')?.trim_start();
     let mut marks = marks.clone();
     let mut found = false;
@@ -667,6 +725,11 @@ fn switches<'s>(group: &'s str, marks: &Marks) -> Option<(Marks, &'s str)> {
                 end = at;
             }
             size if SIZES.contains(&size) => marks.size = Some(size.into()),
+            "color" => {
+                let (color, at) = color(rest, end)?;
+                marks.color = Some(color);
+                end = at;
+            }
             _ => break,
         }
         found = true;
@@ -683,18 +746,22 @@ fn switches<'s>(group: &'s str, marks: &Marks) -> Option<(Marks, &'s str)> {
         .strip_suffix(r"\par")
         .filter(|text| !text.ends_with('\\'))
         .unwrap_or(rest);
+    (found && plain(text)).then_some((marks, text))
+}
+
+/// Texto de párrafo: sin órdenes de bloque, comentarios ni líneas en blanco.
+fn plain(text: &str) -> bool {
     let mut pos = 0;
     while pos < text.len() {
         let other = scan::command(text, pos).is_some_and(|(name, _)| {
             OTHERS.contains(&name) || name == "par" || name == "item" || name == "begin"
         });
         if other {
-            return None;
+            return false;
         }
         pos = scan::step(text, pos);
     }
-    (found && !text.trim().is_empty() && !has_comment(text) && !scan::has_blank_line(text))
-        .then_some((marks, text))
+    !text.trim().is_empty() && !has_comment(text) && !scan::has_blank_line(text)
 }
 
 /// `\'a`, `\'{a}` y `\'\i` → carácter acentuado.

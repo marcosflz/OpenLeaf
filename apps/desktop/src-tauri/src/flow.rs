@@ -296,6 +296,7 @@ fn compose(metrics: Metrics, synctex: &str, parts: &[Part]) -> Flow {
                 LeafKind::Heading => "heading",
                 LeafKind::Title => "title",
                 LeafKind::Raw => "raw",
+                LeafKind::Box => "box",
             },
             lines: Vec::new(),
             words: Vec::new(),
@@ -470,7 +471,8 @@ fn settle_formulas(lines: &mut [Line]) {
 
 /// Reparte las líneas impresas entre las partes del documento.
 fn assign(flow: &mut Flow, lines: &[Line], parts: &[Part]) {
-    let text = |part: &Part| part.kind != LeafKind::Raw;
+    // Lo protegido y las filas de columnas ocupan un área; no se siguen línea a línea.
+    let text = |part: &Part| !matches!(part.kind, LeafKind::Raw | LeafKind::Box);
     let contains = |part: &Part, line: u32| (part.first..=part.last).contains(&line);
     let mut current: Option<usize> = None;
     let mut notes: Option<u32> = None; // hoja en la que ya empezaron las notas al pie

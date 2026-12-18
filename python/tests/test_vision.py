@@ -203,3 +203,30 @@ async def test_python_asks_permission_with_the_script(harness: Harness) -> None:
         if e["part"]["type"] == "tool"
     ][-1]
     assert tool["state"]["status"] == "error"
+
+
+def test_argumentos_escritos_como_texto_toman_su_tipo():
+    from lsx_agent.vision import coerce_calls
+
+    registry = {
+        "view_page": {
+            "type": "object",
+            "properties": {
+                "page": {"type": "integer"},
+                "scale": {"type": "number"},
+                "all": {"type": "boolean"},
+                "file": {"type": "string"},
+            },
+        }
+    }
+    calls = [
+        {
+            "name": "view_page",
+            "arguments": {"page": "1", "scale": "1.5", "all": "true", "file": "12"},
+        },
+        {"name": "otra", "arguments": {"page": "1"}},
+    ]
+    coerce_calls(calls, registry)
+    assert calls[0]["arguments"] == {"page": 1, "scale": 1.5, "all": True, "file": "12"}
+    assert calls[1]["arguments"] == {"page": "1"}
+    coerce_calls(None, registry)  # sin llamadas, nada que hacer

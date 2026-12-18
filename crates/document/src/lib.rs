@@ -39,6 +39,8 @@ pub enum LeafKind {
     Heading,
     Title,
     Raw,
+    /// Fila de columnas (`minipage` seguidas): se coloca entera.
+    Box,
 }
 
 /// Parte de la página que LaTeX coloca por separado, con su rango en el texto.
@@ -86,7 +88,10 @@ impl Document {
 
     /// Modelo en el JSON de ProseMirror que consume la página.
     pub fn to_pm(&self) -> serde_json::Value {
-        pm::to_json(self.blocks(), &self.settings())
+        let mut json = pm::to_json(self.blocks(), &self.settings());
+        let preamble = &self.source[scan::preamble(&self.source, self.body.start)];
+        pm::paint(&mut json, &pm::defined_colors(preamble));
+        json
     }
 
     /// Idioma, letra, cuerpo e interlineado del documento.
@@ -124,14 +129,30 @@ impl Document {
 
     /// Aplica el JSON de ProseMirror editado. Devuelve `true` si cambió el texto.
     pub fn apply_pm(&mut self, json: &serde_json::Value) -> Result<bool, PmError> {
+        self.apply_pm_from(json, None)
+    }
+
+    /// Como [`Self::apply_pm`], con el texto del que vienen los bloques nuevos (una propuesta
+    /// del asistente que se acepta en la página): esos bloques se escriben como están allí,
+    /// con su misma separación. Así no se parte lo que iba junto (`\end{minipage}\hfill`).
+    pub fn apply_pm_from(
+        &mut self,
+        json: &serde_json::Value,
+        reference: Option<&str>,
+    ) -> Result<bool, PmError> {
         let blocks = pm::from_json(json)?;
         let settings = pm::settings(json, &self.settings());
         let settings = self.apply_settings(&settings);
-        Ok(self.apply(blocks) || settings)
+        let reference = reference.and_then(|text| Self::parse(text).ok());
+        Ok(self.apply_from(blocks, reference.as_ref()) || settings)
     }
 
     /// Reescribe solo los bloques que difieren. Devuelve `true` si cambió el texto.
     pub fn apply(&mut self, new: Vec<Block>) -> bool {
+        self.apply_from(new, None)
+    }
+
+    fn apply_from(&mut self, new: Vec<Block>, reference: Option<&Document>) -> bool {
         let new = canonical_blocks(new);
         let old: Vec<Block> = self
             .blocks
@@ -143,9 +164,12 @@ impl Document {
         }
         // Primero se intenta sin tocar las separaciones. Si así los bloques se leyeran de otra
         // forma (archivos a medio escribir), se separan con líneas en blanco.
-        let mut body = self.rebuild(&old, &new, false);
+        let mut body = self.rebuild(&old, &new, false, reference);
+        if !self.reads_as(&body, &new) && reference.is_some() {
+            body = self.rebuild(&old, &new, false, None);
+        }
         if !self.reads_as(&body, &new) {
-            body = self.rebuild(&old, &new, true);
+            body = self.rebuild(&old, &new, true, None);
         }
         let mut edits = vec![(self.body.clone(), body)];
         self.preamble_edits(&old, &new, &mut edits);
@@ -186,6 +210,11 @@ impl Document {
         })
     }
 
+    /// Separación original entre el bloque `j - 1` y el `j`.
+    fn gap_before(&self, j: usize) -> String {
+        self.source[self.blocks[j - 1].1.end..self.blocks[j].1.start].to_string()
+    }
+
     /// Final de línea del archivo aplicado a texto generado.
     fn eol(&self, text: &str) -> String {
         if self.source.contains("\r\n") {
@@ -222,6 +251,9 @@ impl Document {
     /// del cambio: cortes de línea, espacios y formas de escribir los acentos.
     fn revise(&self, at: usize, old: &Block, new: &Block) -> String {
         let source = &self.source[self.blocks[at].1.clone()];
+        if let Some(text) = Self::revise_box(source, old, new) {
+            return text;
+        }
         let (before, after) = (emit::block(old), emit::block(new));
         let mut head = common(before.chars(), after.chars());
         let room = before.len().min(after.len()) - head;
@@ -257,9 +289,56 @@ impl Document {
         self.eol(&after)
     }
 
+    /// Una caja con el mismo entorno y ancho: el cambio se aplica dentro, como en un
+    /// documento aparte, y lo demás de la caja conserva sus bytes.
+    fn revise_box(source: &str, old: &Block, new: &Block) -> Option<String> {
+        let (
+            Block::Box { env, args, .. },
+            Block::Box {
+                env: new_env,
+                args: new_args,
+                blocks,
+            },
+        ) = (old, new)
+        else {
+            return None;
+        };
+        if env != new_env || args.trim() != new_args.trim() {
+            return None;
+        }
+        let open = format!("\\begin{{{env}}}");
+        let rest = source.strip_prefix(&open)?;
+        let inner = open.len() + rest.find(args.trim())? + args.trim().len();
+        let close = source.rfind(&format!("\\end{{{env}}}"))?;
+        let mut inside = Self::parse(format!(
+            "\\begin{{document}}{}\\end{{document}}",
+            &source[inner..close]
+        ))
+        .ok()?;
+        inside.apply(blocks.clone());
+        Some(format!(
+            "{}{}{}",
+            &source[..inner],
+            &inside.source[inside.body.clone()],
+            &source[close..]
+        ))
+    }
+
     /// Cuerpo nuevo. Los bloques intactos y las separaciones (con sus comentarios)
     /// conservan sus bytes.
-    fn rebuild(&self, old: &[Block], new: &[Block], strict: bool) -> String {
+    fn rebuild(
+        &self,
+        old: &[Block],
+        new: &[Block],
+        strict: bool,
+        reference: Option<&Document>,
+    ) -> String {
+        // Bloques de la referencia ya usados y el que se usó en el bloque anterior.
+        let reference_blocks: Vec<Block> = reference
+            .map(|r| r.blocks().map(|b| b.clone().canonical()).collect())
+            .unwrap_or_default();
+        let mut reference_next = 0;
+        let mut reference_previous: Option<usize> = None;
         // gaps[i] precede al bloque i; el último cierra el cuerpo.
         let mut gaps: Vec<&str> = Vec::with_capacity(old.len() + 1);
         let mut from = self.body.start;
@@ -279,6 +358,27 @@ impl Document {
             let target = origin.map_or(usize::from(previous.is_none()), |o| o + 1);
             let mut gap = merge_gaps(gaps.get(used..target.max(used)).unwrap_or(&[]));
             used = used.max(target);
+            let found = reference_blocks[reference_next.min(reference_blocks.len())..]
+                .iter()
+                .position(|candidate| candidate == block)
+                .map(|offset| reference_next + offset);
+            if let Some(j) = found {
+                reference_next = j + 1;
+            }
+            let unchanged = origin.is_some_and(|o| old[o] == *block);
+            // Escrito como en la referencia y justo detrás de su vecino de allí.
+            let copied = found.filter(|_| !unchanged);
+            let joined = copied.is_some_and(|j| j > 0 && reference_previous == Some(j - 1));
+            reference_previous = found;
+            if let (Some(j), Some(reference)) = (copied.filter(|_| joined), reference)
+                && previous.is_some()
+                && gap.trim().is_empty()
+            {
+                out.push_str(&self.eol(&reference.gap_before(j)));
+                out.push_str(&self.eol(&reference.source[reference.blocks[j].1.clone()]));
+                previous = Some((block, origin));
+                continue;
+            }
             if let Some((before, before_origin)) = previous {
                 let adjacent = origin.is_some() && before_origin.map(|o| o + 1) == origin;
                 if origin.is_none()
@@ -302,6 +402,11 @@ impl Document {
             out.push_str(&gap);
             match origin {
                 Some(o) if old[o] == *block => out.push_str(&self.source[self.blocks[o].1.clone()]),
+                _ if copied.is_some() => {
+                    let reference = reference.expect("hay referencia");
+                    let range = reference.blocks[copied.expect("hay bloque")].1.clone();
+                    out.push_str(&self.eol(&reference.source[range]));
+                }
                 Some(o) => out.push_str(&self.revise(o, &old[o], block)),
                 None => out.push_str(&self.eol(&emit::block(block))),
             }

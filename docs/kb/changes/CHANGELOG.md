@@ -17,6 +17,22 @@ verified: true
 > Formato: `CHG-NNNN`. Estado: `planned` · `doing` · `done` · `reverted`.
 > El estado vivo de las tareas está en `PLAN-0.2.md`; aquí queda la historia.
 
+## CHG-0043 — Plantillas del asistente editables sobre la página
+
+2026-12-18 · lsx-document (`model.rs`, `parse.rs`, `emit.rs`, `pm.rs`, `lib.rs`), apps/desktop (`flow.rs`, `session.rs`, `main.rs`, `editor/schema.ts`, `editor/flow.ts`, `editor/raw.ts`), python (`prompts.py`, `vision.py`), xtask (`dist.rs`) · Petición del usuario: tras pedir al asistente una plantilla de CV a partir de un PDF, no se podía editar sobre la página; todo abría el LaTeX. Prueba real con la suscripción de Claude (Haiku) y el PDF de la persona. Arreglos:
+
+- Aceptar la propuesta en la página separaba `\end{minipage}\hfill` con líneas en blanco y rompía las dos columnas; ahora escribe el texto de la propuesta tal cual.
+- Las `minipage` seguidas son columnas editables, y una edición dentro de una caja solo toca su texto.
+- El lector acepta `{\color{nombre} …}`, llaves sin orden (`{[Teléfono]}`) y `\hfill{…}`.
+- `\hfill`, `\\[4pt]` y los cambios de tamaño sueltos se ven por su efecto.
+- Los colores de `\definecolor` se pintan en la página.
+- Al reescribir, un `[` tras `\\` va como `{[}`; antes LaTeX lo leía como espacio del salto.
+- El agente tiene instrucciones para escribir LaTeX editable y comprobarlo con `view_page`.
+- Con Claude por suscripción, un argumento numérico escrito como texto (`"1"`) cortaba el turno; ahora toma el tipo del esquema.
+- `xtask dist --clean` borraba a medias una carpeta en uso; ahora la mueve aparte primero y, si no puede, no borra nada.
+
+Evidencia: pruebas nuevas de `lsx-document` (31/31), entre ellas un CV del asistente que se lee con solo los dos separadores protegidos y se edita sin tocar lo demás; workspace fmt, clippy y tests; src-tauri 17; Vitest 48/48; `uv run pytest` 61/61; prueba real (adjuntar el PDF, pedir la plantilla, aceptar, editar en la columna): compila, `view_page` funciona y el doble clic no abre el LaTeX.
+
 ## CHG-0042 — El asistente lee PDF, mira sus páginas y ejecuta Python con uv
 
 2026-12-18 · python (`lsx_agent/vision.py`, `pyrun.py`, `tools.py`, `server.py`, `providers.py`, `prompts.py`), apps/desktop (`assistant.rs`, `AssistantPane.tsx`), lsx-chat (pruebas), `scripts/get-agent.ps1`, `xtask dist` · Petición del usuario: más herramientas y Python con uv portable. Un PDF adjunto no llegaba al modelo y `read` no lo leía. Ahora sus primeras páginas van como imágenes y `read` devuelve su texto. `view_page` compila y enseña las páginas del documento al modelo, y `view_pdf` las de otro PDF. `python` ejecuta scripts con uv tras aprobarlo la persona viendo el script. Claude por suscripción no recibía imágenes (la CLI iba solo con texto): `ClaudeCodeVision` las manda por `stream-json`. Evidencia: `uv run pytest` 60/60, con una ejecución real con uv; `agent_tools.rs` y `agent_images.rs` pasan con `.venv` y con el agente empaquetado (permiso con el script, `tabla.tex` creada, PDF de 6 páginas → 4 imágenes); una llamada real a Haiku por la suscripción con un cuadrado rojo contestó «Rojo»; `view_page` con TeX real devuelve 2 páginas; workspace fmt, clippy y tests; src-tauri 17 tests; Vitest 46/46.

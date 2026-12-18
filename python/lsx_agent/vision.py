@@ -16,6 +16,7 @@ import base64
 import io
 import json
 import logging
+import re
 import secrets
 from collections.abc import AsyncGenerator
 from pathlib import Path
@@ -252,6 +253,40 @@ class TurnImages(BaseLlm):
             yield chunk
 
 
+def _coerce(value: Any, spec: dict[str, Any]) -> Any:
+    """Un número o un booleano escrito como texto, con el tipo que pide el esquema."""
+    if not isinstance(value, str):
+        return value
+    kinds = spec.get("type")
+    kinds = [kinds] if isinstance(kinds, str) else kinds or []
+    text = value.strip()
+    if "integer" in kinds and re.fullmatch(r"[+-]?\d+", text):
+        return int(text)
+    if "number" in kinds and re.fullmatch(r"[+-]?(\d+\.?\d*|\.\d+)", text):
+        return float(text)
+    if "boolean" in kinds and text.lower() in ("true", "false"):
+        return text.lower() == "true"
+    return value
+
+
+def coerce_calls(calls: Any, registry: dict[str, dict[str, Any]]) -> None:
+    """Corrige en el sitio los argumentos de `calls` según el esquema de cada herramienta.
+
+    Por la CLI de Claude los modelos pequeños a veces escriben `"page": "1"`; nas-adk lo
+    rechaza y el turno acaba en error aunque la intención esté clara.
+    """
+    if not isinstance(calls, list):
+        return
+    for call in calls:
+        if not isinstance(call, dict) or not isinstance(call.get("arguments"), dict):
+            continue
+        properties = (registry.get(call.get("name")) or {}).get("properties") or {}
+        arguments = call["arguments"]
+        for key, spec in properties.items():
+            if key in arguments and isinstance(spec, dict):
+                arguments[key] = _coerce(arguments[key], spec)
+
+
 def claude_code_class() -> type[BaseLlm]:
     """Claude por suscripción con visión.
 
@@ -259,6 +294,7 @@ def claude_code_class() -> type[BaseLlm]:
     imágenes, la misma entrada va como un mensaje ``stream-json`` con bloques de imagen
     detrás del texto, en el orden en que aparecen en la conversación.
     """
+    from nas.adk.models.claude_code import protocol
     from nas.adk.models.claude_code.llm import ClaudeCodeLlm
 
     class ClaudeCodeVision(ClaudeCodeLlm):
@@ -268,15 +304,29 @@ def claude_code_class() -> type[BaseLlm]:
             else None
         )
         _pending: list[dict[str, str]] = PrivateAttr(default_factory=list)
+        _registry: dict[str, dict[str, Any]] = PrivateAttr(default_factory=dict)
 
         async def generate_content_async(self, request: LlmRequest) -> LlmResponse:
             self._pending = [
                 image for message in request.messages for image in message.get("images") or []
             ]
             try:
+                self._registry = protocol.tool_registry(request.tools)
+            except Exception:  # noqa: BLE001 — nas-adk lo rechazará con su propio error
+                self._registry = {}
+            try:
                 return await super().generate_content_async(request)
             finally:
                 self._pending = []
+                self._registry = {}
+
+        async def _run_cli(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
+            result = await super()._run_cli(*args, **kwargs)
+            coerce_calls(result.get("_intercepted"), self._registry)
+            output = result.get("structured_output")
+            if isinstance(output, dict):
+                coerce_calls(output.get("calls"), self._registry)
+            return result
 
         async def _execute(
             self,

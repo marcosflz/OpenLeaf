@@ -52,6 +52,13 @@ pub(crate) fn block(block: &Block) -> String {
         Block::Quote(inner) => environment("quote", &blocks(inner)),
         Block::Abstract(inner) => environment("abstract", &blocks(inner)),
         Block::Title { .. } => r"\maketitle".to_string(),
+        Block::Box {
+            env,
+            args,
+            blocks: inner,
+        } => {
+            format!("\\begin{{{env}}}{args}\n{}\n\\end{{{env}}}", blocks(inner))
+        }
         Block::Raw(latex) => latex.clone(),
     }
 }
@@ -211,6 +218,13 @@ fn separate(out: &mut String, next: char) {
     }
 }
 
+/// `out` acaba en `\\` (con espacios detrás): un salto de línea.
+fn after_break(out: &str) -> bool {
+    let trimmed = out.trim_end();
+    let slashes = trimmed.len() - trimmed.trim_end_matches('\\').len();
+    slashes >= 2 && slashes.is_multiple_of(2)
+}
+
 fn has_open_comment(line: &str) -> bool {
     let bytes = line.as_bytes();
     (0..bytes.len()).any(|i| {
@@ -225,6 +239,14 @@ fn atom(inline: &Inline, more: bool, out: &mut String) {
                 return;
             };
             separate(out, first);
+            // Tras `\\`, un corchete o un asterisco serían parte del salto.
+            let mut text = text.as_str();
+            if matches!(first, '[' | '*') && after_break(out) {
+                out.push('{');
+                out.push(first);
+                out.push('}');
+                text = &text[1..];
+            }
             for c in text.chars() {
                 // Dos signos seguidos formarían otro: «--» sería una raya.
                 let joins = match c {
@@ -408,7 +430,9 @@ fn visit(blocks: &[Block], f: &mut impl FnMut(&Inline)) {
                 content.iter().for_each(&mut *f);
             }
             Block::List { items, .. } => items.iter().for_each(|item| visit(item, f)),
-            Block::Quote(inner) | Block::Abstract(inner) => visit(inner, f),
+            Block::Quote(inner) | Block::Abstract(inner) | Block::Box { blocks: inner, .. } => {
+                visit(inner, f);
+            }
             Block::Title {
                 title,
                 author,

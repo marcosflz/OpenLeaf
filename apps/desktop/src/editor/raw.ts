@@ -46,6 +46,20 @@ function replacement(latex: string): string | null {
   return `[${keys.join(", ")}]`;
 }
 
+/** Cambios de tamaño, letra o alineación y espacios verticales sueltos. */
+const SWITCH =
+  /^(\s*(\\(tiny|scriptsize|footnotesize|small|normalsize|large|Large|LARGE|huge|Huge|bfseries|mdseries|itshape|upshape|slshape|scshape|normalfont|rmfamily|sffamily|ttfamily|centering|raggedright|raggedleft)(?![a-zA-Z])|\\vspace\*?\{[^{}]*\}))+\s*$/;
+
+/** Órdenes de espaciado y de formato sueltas: se ve su efecto, no su código. */
+export function spacing(latex: string): "fill" | "space" | "break" | "switch" | null {
+  const text = latex.trim();
+  if (/^\\(hfill|hspace\*?\{\\fill\}|dotfill)$/.test(text)) return "fill";
+  if (/^\\(quad|qquad|enspace|hspace\*?\{[^{}]*\})$/.test(text)) return "space";
+  if (/^(\\\\\*?(\[[^\]]*\])?|\\(newline|linebreak))$/.test(text)) return "break";
+  if (SWITCH.test(text)) return "switch";
+  return null;
+}
+
 const BLOCK_NAMES: [RegExp, string][] = [
   [/^\\begin\{(table\*?|tabularx?|longtable)\}/, "Tabla"],
   [/^\\begin\{(figure\*?)\}|^\\includegraphics/, "Imagen"],
@@ -80,6 +94,13 @@ function draw(dom: HTMLElement, latex: string, block: boolean): void {
       dom.className = "link";
       dom.textContent = link.text || link.url;
       dom.title = `${link.url}\nDoble clic para editar el vínculo`;
+      delete dom.dataset.number;
+      return;
+    }
+    const layout = spacing(text);
+    if (layout) {
+      dom.className = `latex-${layout}`;
+      dom.title = text;
       delete dom.dataset.number;
       return;
     }
@@ -136,6 +157,9 @@ function drawPicture(dom: HTMLElement, picture: Picture): void {
   });
 }
 
+/** Solo separa o alinea cajas: en una fila de columnas no se dibuja. */
+const SPACER = /^(\s*(\\(noindent|hfill|quad|qquad|par)(?![a-zA-Z])|\\hspace\*?\{[^{}]*\}))+\s*$/;
+
 /** Vista de nodo. El doble clic pide editar el LaTeX con el evento `edit-latex`. */
 export const rawView: NodeViewConstructor = (initial, view, getPos, decorations) => {
   let node: Node = initial;
@@ -147,6 +171,8 @@ export const rawView: NodeViewConstructor = (initial, view, getPos, decorations)
   const inner = dom.appendChild(document.createElement(block ? "div" : "span"));
   let shown = "";
   const render = (decorations: readonly Decoration[]) => {
+    if (block && SPACER.test(node.attrs.latex)) dom.dataset.spacer = "";
+    else delete dom.dataset.spacer;
     const picture = block ? pictureOf(node, decorations) : null;
     const next = picture ? JSON.stringify(picture) : node.attrs.latex;
     if (next === shown) return;

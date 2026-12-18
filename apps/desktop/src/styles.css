@@ -488,3 +488,21 @@ kbd { font: 12px "Segoe UI Variable Text", "Segoe UI"; color: var(--muted); }
 .margins-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 16px; }
 .big-label { white-space: nowrap; line-height: 1.15; }
 .big:has(.big-label) { width: auto; padding: 5px 8px 0; }
+
+/* Columnas (minipage seguidas): cajas en fila, como en el PDF. Los separadores no se ven. */
+.page-text .columns { display: flex; justify-content: space-between; align-items: flex-start; gap: 0; }
+.page-text .columns > [data-spacer] { display: none; }
+.page-text .columns > .box { flex: 0 0 auto; min-width: 0; box-sizing: border-box; }
+.page-text .columns > .box:not([data-width]) { flex: 1 1 0; }
+.page-text .box > :first-child { margin-top: 0; }
+.page-text .columns:hover > .box { outline: 1px dashed color-mix(in srgb, var(--muted, #888) 45%, transparent); outline-offset: 2px; }
+
+/* Espaciado y formato sueltos en el texto: su efecto, con el código en la descripción. */
+.page-text .latex-fill { display: inline-block; min-width: 2em; }
+.page-text .latex-space { display: inline-block; width: 1em; }
+.page-text .latex-break { display: block; height: 0; }
+.page-text .latex-switch { display: inline-block; width: 0; height: 1em; vertical-align: middle; }
+.page-text .ProseMirror-selectednode.latex-switch { width: 2px; background: var(--accent, #0f6cbd); }
+/* En las columnas no manda el PDF línea a línea: la letra grande separa sus líneas, como
+   hace TeX con \lineskip cuando se montarían. */
+.page-text .box [data-size] { line-height: 1.1 !important; }

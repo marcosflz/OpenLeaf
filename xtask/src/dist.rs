@@ -444,10 +444,29 @@ fn create_dir(path: &Path) {
     }
 }
 
+/// Borra `path` entero o nada. Antes se mueve aparte: en Windows eso falla si algo de dentro
+/// está en uso (una copia abierta de la app), y así no queda a medio borrar.
 fn remove_dir(path: &Path) {
-    if path.exists()
-        && let Err(error) = fs::remove_dir_all(path)
-    {
+    if !path.exists() {
+        return;
+    }
+    let mut aside = path.as_os_str().to_owned();
+    aside.push(".borrando");
+    let aside = PathBuf::from(aside);
+    if aside.exists() {
+        remove_all(&aside);
+    }
+    if let Err(error) = fs::rename(path, &aside) {
+        fail(&format!(
+            "no se pudo borrar {}: {error}. ¿Hay una copia abierta? Ciérrala y vuelve a intentarlo",
+            path.display()
+        ));
+    }
+    remove_all(&aside);
+}
+
+fn remove_all(path: &Path) {
+    if let Err(error) = fs::remove_dir_all(path) {
         fail(&format!("no se pudo borrar {}: {error}", path.display()));
     }
 }

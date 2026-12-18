@@ -424,6 +424,11 @@ impl Session {
         self.path.as_deref().is_none_or(package::is_package)
     }
 
+    /// Ruta del archivo principal dentro del documento.
+    pub fn main_file(&self) -> &str {
+        &self.main
+    }
+
     pub fn info(&self) -> DocumentInfo {
         let source = self.source();
         DocumentInfo {
@@ -440,10 +445,18 @@ impl Session {
 
     /// Aplica la página editada y la deja a salvo: en el archivo si `autosave`, y si no en
     /// la copia de recuperación. Devuelve `true` si cambió el LaTeX.
-    pub fn apply(&mut self, page: &Value, autosave: bool, library: &mut Library) -> Result<bool> {
+    /// `reference`: propuesta del asistente que se está aceptando en la página; lo que venga
+    /// de ella se escribe como está allí.
+    pub fn apply(
+        &mut self,
+        page: &Value,
+        reference: Option<&str>,
+        autosave: bool,
+        library: &mut Library,
+    ) -> Result<bool> {
         let changed = self
             .document
-            .apply_pm(page)
+            .apply_pm_from(page, reference)
             .map_err(|error| AppError::new(error.to_string()))?;
         if changed {
             // Primero la copia: aunque falle el guardado, nada se pierde.
@@ -791,7 +804,7 @@ mod tests {
         let mut session = blank(&library);
         assert!(library.entries().is_empty(), "sin editar no deja rastro");
         assert_eq!(
-            session.apply(&page("Canción"), true, &mut library),
+            session.apply(&page("Canción"), None, true, &mut library),
             Ok(true)
         );
 
@@ -828,7 +841,7 @@ mod tests {
         fs::write(&main, &outside).expect("cambio externo");
 
         let error = session
-            .apply(&page("mío"), true, &mut library)
+            .apply(&page("mío"), None, true, &mut library)
             .expect_err("conflicto");
         assert_eq!(error.kind, "conflict");
         assert_eq!(fs::read_to_string(&main).expect("leer"), outside);
@@ -873,7 +886,7 @@ mod tests {
 
         // Editar solo cambia el texto; el resto se copia tal cual.
         session
-            .apply(&page("Adiós"), true, &mut library)
+            .apply(&page("Adiós"), None, true, &mut library)
             .expect("editar");
         let copy = temporary.0.join("Copia.leaf");
         let mut again = Session::open(&copy, &mut library).expect("reabrir");
@@ -895,7 +908,7 @@ mod tests {
         )
         .expect("cambio externo");
         let error = again
-            .apply(&page("mío"), true, &mut library)
+            .apply(&page("mío"), None, true, &mut library)
             .expect_err("conflicto");
         assert_eq!(error.kind, "conflict");
         again.save(true, &mut library).expect("forzar");
@@ -935,7 +948,7 @@ mod tests {
         let mut library = Library::open(temporary.0.join("app"));
         let mut session = blank(&library);
         session
-            .apply(&page("algo"), true, &mut library)
+            .apply(&page("algo"), None, true, &mut library)
             .expect("editar");
         assert!(session.info().unsaved);
         session.discard(&mut library).expect("descartar");
@@ -946,7 +959,7 @@ mod tests {
             .save_as(&temporary.0, "b", &mut library)
             .expect("guardar");
         session
-            .apply(&page("otro"), false, &mut library)
+            .apply(&page("otro"), None, false, &mut library)
             .expect("editar");
         assert!(library.entries()[0].pending);
         session.discard(&mut library).expect("descartar");

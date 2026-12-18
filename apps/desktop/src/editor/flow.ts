@@ -32,6 +32,8 @@ interface Mark {
   /** Alto de línea propio: párrafos con otro tamaño de letra. */
   line?: number;
   height?: number;
+  /** Alto mínimo: filas de columnas, que crecen si se escribe en ellas. */
+  minHeight?: number;
   /** Altura absoluta: figuras que LaTeX lleva a otro sitio. */
   top?: number;
   silent?: boolean;
@@ -138,6 +140,8 @@ export function leaves(doc: Node): Leaf[] {
     const push = (kind: Leaf["kind"]) => out.push({ kind, pos, node, unit });
     if (node.type.name === "title_block") push("title");
     else if (node.type.name === "raw_block") push("raw");
+    // Las columnas se colocan enteras, como en `Document::leaves`.
+    else if (node.type.name === "columns") push("box");
     else if (node.isTextblock) {
       push(isBlank(node) && !printed.has(pos) ? "empty" : (node.type.name as Leaf["kind"]));
     } else {
@@ -178,6 +182,7 @@ function decorations(doc: Node, { marks, lines, gaps }: Parts): Decoration[] {
       mark.spacing && `word-spacing:${mark.spacing}em`,
       mark.line !== undefined && `line-height:${px(mark.line)}`,
       mark.height !== undefined && `height:${px(mark.height)}`,
+      mark.minHeight !== undefined && `min-height:${px(mark.minHeight)}`,
       mark.top !== undefined && `position:absolute;left:0;right:0;margin:0;top:${px(mark.top)}`,
       mark.far !== undefined && `contain-intrinsic-block-size:auto ${px(mark.far)}`,
     ];
@@ -550,7 +555,7 @@ export function place(view: EditorView, sheets: Sheets): boolean {
       width: dom.getBoundingClientRect().width / zoom,
       own: false,
       abstract,
-      height: leaf.kind === "raw" ? 0 : height(dom) - own,
+      height: leaf.kind === "raw" || leaf.kind === "box" ? 0 : height(dom) - own,
     };
   });
 
@@ -622,6 +627,19 @@ export function place(view: EditorView, sheets: Sheets): boolean {
       continue;
     }
     const { lines, areas } = place;
+    if (leaf.kind === "box") {
+      if (!areas.length) {
+        put(leaf.unit, null, height(dom), page);
+        continue;
+      }
+      const top = at([areas[0].page, areas[0].top]);
+      const last = areas[areas.length - 1];
+      const size = at([last.page, last.bottom]) - top;
+      mark(leaf.pos, { minHeight: size });
+      put(leaf.unit, top, Math.max(size, height(dom)), areas[0].page);
+      page = last.page;
+      continue;
+    }
     if (leaf.kind === "raw") {
       const { latex } = leaf.node.attrs;
       if (!areas.length) {

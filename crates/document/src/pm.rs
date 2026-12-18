@@ -2,7 +2,7 @@
 
 use serde_json::{Map, Value, json};
 
-use crate::model::{Align, Block, Inline, InlineKind, Marks, canonical_inlines};
+use crate::model::{Align, Block, Inline, InlineKind, Marks, canonical_inlines, rows};
 use crate::parse::{HIGHLIGHTS, SIZES};
 use crate::settings::{PAPERS, Settings, valid_color, valid_length};
 
@@ -27,12 +27,11 @@ fn is_empty_paragraph(block: &Block) -> bool {
 
 /// Documento completo.
 pub(crate) fn to_json<'a>(blocks: impl Iterator<Item = &'a Block>, settings: &Settings) -> Value {
-    let mut content: Vec<Value> = blocks
-        .map(|source| match source {
-            blank if is_blank_line(blank) => block(&Block::paragraph(Vec::new())),
-            other => block(other),
-        })
-        .collect();
+    let all: Vec<Block> = blocks.cloned().collect();
+    let mut content = grouped(&all, |source| match source {
+        blank if is_blank_line(blank) => block(&Block::paragraph(Vec::new())),
+        other => block(other),
+    });
     if content.is_empty() {
         content.push(block(&Block::paragraph(Vec::new())));
     }
@@ -60,7 +59,43 @@ pub(crate) fn to_json<'a>(blocks: impl Iterator<Item = &'a Block>, settings: &Se
 }
 
 fn blocks(inner: &[Block]) -> Vec<Value> {
-    inner.iter().map(block).collect()
+    grouped(inner, block)
+}
+
+/// Bloques en JSON, con las cajas seguidas (y sus separadores) dentro de un nodo `columns`.
+fn grouped(inner: &[Block], each: impl Fn(&Block) -> Value) -> Vec<Value> {
+    let rows = rows(inner);
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < inner.len() {
+        if let Some(row) = rows.iter().find(|row| row.start == i) {
+            let content: Vec<Value> = inner[row.clone()].iter().map(&each).collect();
+            out.push(json!({ "type": "columns", "content": content }));
+            i = row.end;
+        } else {
+            out.push(each(&inner[i]));
+            i += 1;
+        }
+    }
+    out
+}
+
+/// Ancho de una caja en tanto por ciento del texto, si se escribe así (`{0.3\textwidth}`).
+fn box_width(args: &str) -> Option<f64> {
+    let open = args.rfind('{')?;
+    let inner = args[open + 1..].strip_suffix('}')?.trim();
+    let number = ["\\textwidth", "\\linewidth", "\\columnwidth", "\\hsize"]
+        .iter()
+        .find_map(|unit| inner.strip_suffix(unit))?
+        .trim();
+    let value = if number.is_empty() {
+        1.0
+    } else {
+        number.parse::<f64>().ok()?
+    };
+    (0.0..=1.0)
+        .contains(&value)
+        .then(|| (value * 1000.0).round() / 10.0)
 }
 
 fn block(source: &Block) -> Value {
@@ -101,6 +136,21 @@ fn block(source: &Block) -> Value {
                 { "type": "doc_date", "content": inlines(date) },
             ],
         }),
+        Block::Box {
+            env,
+            args,
+            blocks: inner,
+        } => {
+            let mut content = blocks(inner);
+            if content.is_empty() {
+                content.push(block(&Block::paragraph(Vec::new())));
+            }
+            json!({
+                "type": "box",
+                "attrs": { "env": env, "args": args, "width": box_width(args) },
+                "content": content,
+            })
+        }
         Block::Raw(latex) => json!({ "type": "raw_block", "attrs": { "latex": latex } }),
     }
 }
@@ -213,10 +263,7 @@ pub(crate) fn from_json(value: &Value) -> Result<Vec<Block>, PmError> {
     if kind(value)? != "doc" {
         return Err(PmError("se esperaba doc".into()));
     }
-    let mut blocks = children(value)
-        .iter()
-        .map(read_block)
-        .collect::<Result<Vec<_>, _>>()?;
+    let mut blocks = read_blocks(value)?;
     // Los párrafos vacíos del final no imprimen nada: solo cuentan los que tienen texto detrás.
     let last = blocks.iter().rposition(|block| !is_empty_paragraph(block));
     for block in blocks.iter_mut().take(last.unwrap_or(0)) {
@@ -237,8 +284,17 @@ fn children(value: &Value) -> &[Value] {
     value["content"].as_array().map_or(&[], Vec::as_slice)
 }
 
+/// Bloques de un nodo; los de una fila de columnas van seguidos, como en el LaTeX.
 fn read_blocks(value: &Value) -> Result<Vec<Block>, PmError> {
-    children(value).iter().map(read_block).collect()
+    let mut out = Vec::new();
+    for child in children(value) {
+        if kind(child)? == "columns" {
+            out.extend(read_blocks(child)?);
+        } else {
+            out.push(read_block(child)?);
+        }
+    }
+    Ok(out)
 }
 
 fn attribute(attrs: &Value, name: &str) -> Option<String> {
@@ -282,6 +338,11 @@ fn read_block(value: &Value) -> Result<Block, PmError> {
                 date: field("doc_date")?,
             }
         }
+        "box" => Block::Box {
+            env: attribute(attrs, "env").unwrap_or_else(|| "minipage".into()),
+            args: attribute(attrs, "args").unwrap_or_default(),
+            blocks: read_blocks(value)?,
+        },
         "raw_block" => Block::Raw(attribute(attrs, "latex").unwrap_or_default()),
         other => return Err(PmError(other.to_string())),
     })
@@ -348,4 +409,73 @@ fn read_marks(node: &Value) -> Result<Marks, PmError> {
         }
     }
     Ok(marks)
+}
+
+/// Colores de `\definecolor` en `preamble`, en CSS (`HTML`, `rgb` y `RGB`).
+pub(crate) fn defined_colors(preamble: &str) -> Map<String, Value> {
+    let mut out = Map::new();
+    let mut rest = preamble;
+    while let Some(at) = rest.find(r"\definecolor") {
+        rest = &rest[at + r"\definecolor".len()..];
+        let mut parts = Vec::new();
+        let mut tail = rest;
+        for _ in 0..3 {
+            let Some(inner) = tail.trim_start().strip_prefix('{') else {
+                break;
+            };
+            let Some(end) = inner.find('}') else {
+                break;
+            };
+            parts.push(inner[..end].trim());
+            tail = &inner[end + 1..];
+        }
+        let [name, model, value] = parts[..] else {
+            continue;
+        };
+        let numbers: Vec<f64> = value
+            .split(',')
+            .filter_map(|n| n.trim().parse().ok())
+            .collect();
+        let css = match (model, numbers.as_slice()) {
+            ("HTML", _) if value.len() == 6 && value.bytes().all(|b| b.is_ascii_hexdigit()) => {
+                Some(format!("#{}", value.to_uppercase()))
+            }
+            ("rgb", &[r, g, b]) => Some(format!(
+                "rgb({}, {}, {})",
+                (r * 255.0).round(),
+                (g * 255.0).round(),
+                (b * 255.0).round()
+            )),
+            ("RGB", &[r, g, b]) => Some(format!("rgb({r}, {g}, {b})")),
+            _ => None,
+        };
+        if let Some(css) = css
+            && name.bytes().all(|b| b.is_ascii_alphanumeric())
+        {
+            out.insert(name.to_string(), Value::String(css));
+        }
+    }
+    out
+}
+
+/// Pone en cada marca de color con nombre propio su valor CSS (`attrs.css`): la página no
+/// conoce los colores que define el documento.
+pub(crate) fn paint(node: &mut Value, colors: &Map<String, Value>) {
+    if colors.is_empty() {
+        return;
+    }
+    if let Some(marks) = node.get_mut("marks").and_then(Value::as_array_mut) {
+        for mark in marks {
+            if mark["type"] == "color"
+                && let Some(css) = mark["attrs"]["value"].as_str().and_then(|v| colors.get(v))
+            {
+                mark["attrs"]["css"] = css.clone();
+            }
+        }
+    }
+    if let Some(children) = node.get_mut("content").and_then(Value::as_array_mut) {
+        for child in children {
+            paint(child, colors);
+        }
+    }
 }

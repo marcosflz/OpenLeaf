@@ -64,6 +64,7 @@ fn estructura_reconocida() {
             Block::Quote(_) => "q",
             Block::Abstract(_) => "a",
             Block::Title { .. } => "t",
+            Block::Box { .. } => "box",
             Block::Raw(_) => "raw",
         })
         .collect();
@@ -902,4 +903,122 @@ fn las_lineas_en_blanco_de_la_pagina_llegan_al_pdf_y_vuelven() {
     let mut empty = open("\\documentclass{article}\n\\begin{document}\n\n\\end{document}\n");
     let json = serde_json::json!({ "type": "doc", "content": [paragraph(""), paragraph("")] });
     assert_eq!(empty.apply_pm(&json), Ok(false));
+}
+
+#[test]
+fn aceptar_una_propuesta_la_escribe_tal_cual() {
+    let proposal = "\\documentclass{article}\n\\begin{document}\n{\\color{red}\\rule{\\linewidth}{2mm}}\\par\n\\noindent\n\\begin{minipage}[t]{0.3\\textwidth}\nLateral.\n\\end{minipage}\\hfill\n\\begin{minipage}[t]{0.6\\textwidth}\nPrincipal.\n\\end{minipage}\n\\end{document}\n";
+    let mut doc = open("\\documentclass{article}\n\\begin{document}\n\n\\end{document}\n");
+    let page = open(proposal).to_pm();
+    // Sin la propuesta, los bloques nuevos se separan con líneas en blanco…
+    let mut plain = doc.clone();
+    plain.apply_pm(&page).unwrap();
+    assert!(plain.source().contains("\\end{minipage}\n\n\\hfill"));
+    // …y con ella, se escriben como estaban: las columnas siguen juntas.
+    assert!(doc.apply_pm_from(&page, Some(proposal)).unwrap());
+    assert_eq!(doc.source(), proposal);
+    // Un cambio después del aceptado solo toca su bloque.
+    let edited = edited(&doc, "Principal.", "Principal y más.");
+    doc.apply_pm(&edited).unwrap();
+    assert_eq!(
+        doc.source(),
+        proposal.replace("Principal.", "Principal y más.")
+    );
+}
+
+#[test]
+fn las_minipage_seguidas_son_columnas_editables() {
+    let source = "\\documentclass{article}\n\\begin{document}\n\\noindent\n\\begin{minipage}[t]{0.3\\textwidth}\n\\section*{Contacto}\nCorreo y teléfono.\n\\begin{itemize}\n\\item Inglés\n\\end{itemize}\n\\end{minipage}\\hfill\n\\begin{minipage}[t]{0.65\\textwidth}\n\\section*{Perfil}\nTexto del perfil.\n\\end{minipage}\n\nDespués.\n\\end{document}\n";
+    let doc = open(source);
+    let page = doc.to_pm();
+    let columns = &page["content"][0];
+    assert_eq!(columns["type"], "columns");
+    let kinds: Vec<&str> = columns["content"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|node| node["type"].as_str().unwrap())
+        .collect();
+    assert_eq!(kinds, ["raw_block", "box", "raw_block", "box"]);
+    assert_eq!(columns["content"][1]["attrs"]["width"], 30.0);
+    assert_eq!(columns["content"][1]["content"][0]["type"], "heading");
+    // La fila se coloca entera; lo de después, aparte.
+    let leaves = doc.leaves();
+    assert_eq!(leaves.len(), 2);
+    assert_eq!(leaves[0].kind, LeafKind::Box);
+    // Sin cambios, idéntico; un cambio dentro de una columna solo toca su texto.
+    let mut same = doc.clone();
+    assert!(!same.apply_pm(&page).unwrap());
+    let mut edited_doc = doc.clone();
+    let page = edited(&doc, "Texto del perfil.", "Otro perfil.");
+    assert!(edited_doc.apply_pm(&page).unwrap());
+    assert_eq!(
+        edited_doc.source(),
+        source.replace("Texto del perfil.", "Otro perfil.")
+    );
+}
+
+#[test]
+fn una_minipage_con_comentarios_sigue_protegida() {
+    let doc = open(
+        "\\documentclass{article}\n\\begin{document}\n\\begin{minipage}{5cm}\n% nota\nTexto.\n\\end{minipage}\n\\end{document}\n",
+    );
+    assert!(matches!(doc.blocks().next(), Some(Block::Raw(_))));
+}
+
+/// Lo que escribe el asistente para un CV: grupos con color propio, llaves solo para proteger
+/// un corchete y `\hfill` delante de un grupo.
+const CV: &str = "\\documentclass{article}\n\\usepackage{xcolor}\n\\definecolor{cvgray}{HTML}{6B6B6B}\n\\begin{document}\n\\noindent\\begin{minipage}[t]{0.29\\textwidth}\n\\section*{CONTACTO}\n{\\small\\bfseries\\color{cvgray} TELÉFONO}\\\\\n{[Teléfono]}\\\\[4pt]\n{\\small\\bfseries\\color{cvgray} CORREO}\\\\\n{[correo@ejemplo.com]}\n\n\\section*{IDIOMAS}\n{[Idioma 1]}\\hfill{\\color{cvgray} [Nivel]}\n\\end{minipage}\\hfill\\begin{minipage}[t]{0.66\\textwidth}\n\\section*{PERFIL}\n{[Breve descripción.]}\n\n\\subsection*{[Puesto]\\hfill{\\small\\color{cvgray} [Fechas]}}\n{\\small\\itshape\\color{cvgray} [Empresa, ciudad]}\n\\begin{itemize}\n\\item {[Logro]}\n\\end{itemize}\n\\end{minipage}\n\\end{document}\n";
+
+#[test]
+fn un_cv_del_asistente_se_edita_entero() {
+    let doc = open(CV);
+    let raw: Vec<String> = doc
+        .to_pm()
+        .to_string()
+        .match_indices("\"raw_block\"")
+        .map(|(at, _)| at.to_string())
+        .collect();
+    assert_eq!(raw.len(), 2, "solo \\noindent y \\hfill entre las columnas");
+    let mut same = doc.clone();
+    assert!(!same.apply_pm(&doc.to_pm()).unwrap());
+    let mut edited_doc = doc.clone();
+    let page = edited(&doc, "[Breve descripción.]", "Ingeniera de datos.");
+    assert!(edited_doc.apply_pm(&page).unwrap());
+    assert_eq!(
+        edited_doc.source(),
+        CV.replace("{[Breve descripción.]}", "Ingeniera de datos.")
+    );
+}
+
+#[test]
+fn un_corchete_tras_un_salto_no_es_parte_del_salto() {
+    let source = "\\documentclass{article}\n\\begin{document}\nUno\\\\\n{[dos]}\n\\end{document}\n";
+    let doc = open(source);
+    let mut edited_doc = doc.clone();
+    let page = edited(&doc, "Uno", "Una");
+    assert!(edited_doc.apply_pm(&page).unwrap());
+    assert!(
+        edited_doc.source().contains("Una\\\\\n{[}dos]"),
+        "{}",
+        edited_doc.source()
+    );
+    let again = open(edited_doc.source());
+    assert_eq!(again.to_pm(), edited_doc.to_pm());
+}
+
+#[test]
+fn los_colores_del_documento_llegan_a_la_pagina() {
+    let doc = open(CV);
+    // El orden de las claves depende de las características de serde_json en el workspace.
+    let json = doc.to_pm().to_string();
+    let mark = json.find(r#""value":"cvgray""#).expect("color");
+    let around = &json[mark.saturating_sub(40)..(mark + 40).min(json.len())];
+    assert!(around.contains(r##""css":"#6B6B6B""##), "{around}");
+    let colors = crate::pm::defined_colors(
+        "\\definecolor{a}{rgb}{1,0,0.5}\\definecolor{b}{RGB}{1,2,3}\\definecolor{c}{cmyk}{0,0,0,1}",
+    );
+    assert_eq!(colors["a"], "rgb(255, 0, 128)");
+    assert_eq!(colors["b"], "rgb(1, 2, 3)");
+    assert!(!colors.contains_key("c"));
 }

@@ -34,6 +34,27 @@ Reglas:
 - Cita archivos como `ruta:línea`. Al terminar, resume qué cambiaste y el estado final.
 """
 
+# Lo que el editor de la página sabe editar (crates/document): así escribe las plantillas.
+EDITABLE = r"""La persona edita el documento sobre la página, como en un procesador de textos. Solo puede
+editar ahí lo que el editor reconoce; lo demás lo ve como un bloque de código. Al crear o
+rediseñar un documento (una plantilla, un CV, un informe), escríbelo así:
+- El diseño va en el preámbulo: colores (xcolor), letra, márgenes (geometry), títulos
+  (titlesec: \titleformat y \titlespacing para color, mayúsculas, filetes y espacios),
+  listas (enumitem) y \pagestyle.
+- El cuerpo solo lleva lo editable: \section, \subsection (con * si no van numerados),
+  párrafos, itemize y enumerate, \\ para cortar línea, \textbf, \textit, \underline,
+  \textcolor{color}{…}, grupos de tamaño o color ({\large …}, {\small\color{gris} …}) y
+  los entornos center y flushright.
+- Columnas (p. ej. un CV con barra lateral): \noindent\begin{minipage}[t]{0.3\textwidth}
+  … \end{minipage}\hfill\begin{minipage}[t]{0.65\textwidth} … \end{minipage}, sin línea
+  en blanco entre ellas y con lo mismo de arriba dentro.
+- Nada de macros propias (\newcommand) en el cuerpo, ni comentarios, ni \vspace o \rule
+  sueltos: un \seccion{…} propio no se puede editar; un \section* con su estilo en el
+  preámbulo, sí. Lo que no tenga otra forma (una foto, una tabla) puede ir como está.
+- Después, view_page y compáralo con el modelo que te hayan dado; corrige hasta que se
+  parezca.
+"""
+
 FIX = """MODO REPARAR. Tu única misión es dejar el documento compilando sin errores:
 1. compile (o usa los diagnósticos del mensaje si ya vienen).
 2. Identifica la causa raíz del PRIMER error (los siguientes suelen ser consecuencia).
@@ -60,7 +81,7 @@ AGENTS = [
 
 
 def instruction(mode: str, project_agents_md: Path | None) -> str:
-    parts = [BASE]
+    parts = [BASE, EDITABLE]
     if mode == "latex-fix":
         parts.append(FIX)
     elif mode == "ask":

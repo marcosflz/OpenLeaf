@@ -95,6 +95,42 @@ export const schema = new Schema({
       parseDOM: [{ tag: "blockquote" }],
       toDOM: () => ["blockquote", 0],
     },
+    // Fila de cajas (`minipage` seguidas) con lo que las separa (`\hfill`): columnas.
+    columns: {
+      content: "(box | raw_block)+",
+      group: "block",
+      isolating: true,
+      parseDOM: [{ tag: "div.columns" }],
+      toDOM: () => ["div", { class: "columns" }, 0],
+    },
+    box: {
+      attrs: { env: { default: "minipage" }, args: { default: "" }, width: { default: null } },
+      content: "block+",
+      isolating: true,
+      defining: true,
+      parseDOM: [
+        {
+          tag: "div.box",
+          getAttrs: (dom) => ({
+            env: dom.dataset.env ?? "minipage",
+            args: dom.dataset.args ?? "",
+            width: dom.dataset.width ? Number(dom.dataset.width) : null,
+          }),
+        },
+      ],
+      toDOM: (node): DOMOutputSpec => [
+        "div",
+        {
+          class: "box",
+          "data-env": node.attrs.env,
+          "data-args": node.attrs.args,
+          ...(node.attrs.width === null
+            ? {}
+            : { "data-width": node.attrs.width, style: `width:${node.attrs.width}%` }),
+        },
+        0,
+      ],
+    },
     raw_block: {
       attrs: { latex: { default: "" } },
       group: "block",
@@ -157,7 +193,8 @@ export const schema = new Schema({
       },
     },
     color: {
-      attrs: { value: {} },
+      // `css`: valor de un color que define el propio documento (`\definecolor`).
+      attrs: { value: {}, css: { default: null } },
       parseDOM: [
         {
           style: "color",
@@ -168,7 +205,7 @@ export const schema = new Schema({
           },
         },
       ],
-      toDOM: (mark) => ["span", { style: `color: ${cssColor(mark.attrs.value)}` }, 0],
+      toDOM: (mark) => ["span", { style: `color: ${mark.attrs.css ?? cssColor(mark.attrs.value)}` }, 0],
     },
     em: {
       attrs: { command: { default: "textit" } },
