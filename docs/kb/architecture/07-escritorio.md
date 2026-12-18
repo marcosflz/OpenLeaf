@@ -82,6 +82,8 @@ estimación de `Layout::read`.
 - Con un error de LaTeX la página conserva la última composición buena y la barra de estado lo
   dice; escribir no espera a nada.
 - `data-placed` en el contenedor de la página dice qué compilación la colocó (`e2e/live.mjs`).
+- Cada compilación se aplica una vez por vista y zoom: volver a aplicarla tras enviar lo escrito
+  desharía los saltos provisionales, porque es anterior a las últimas teclas.
 
 ## Objetos
 

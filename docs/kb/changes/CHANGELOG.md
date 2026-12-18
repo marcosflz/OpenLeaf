@@ -17,6 +17,10 @@ verified: true
 > Formato: `CHG-NNNN`. Estado: `planned` · `doing` · `done` · `reverted`.
 > El estado vivo de las tareas está en `PLAN-0.2.md`; aquí queda la historia.
 
+## CHG-0038 — Sin parpadeo al pasar de hoja
+
+2026-12-18 · apps/desktop (`ui/DocumentScreen.tsx`) · Al enviar lo escrito, la página volvía a aplicar la composición de la compilación anterior. Esa composición es de antes de las últimas teclas: deshacía el salto provisional, quitaba la hoja nueva y el desplazamiento saltaba hasta que llegaba la compilación siguiente. Ahora cada compilación se aplica una sola vez por vista y zoom. Evidencia: registro fotograma a fotograma, donde el cursor ya no se mueve al enviar ni al llegar el PDF nuevo; breaks, page, code, fidelity, live, objects y documents correctos.
+
 ## CHG-0037 — Intro en un documento en blanco
 
 2026-12-18 · apps/desktop (`editor/flow.ts`, `ui/views.tsx`) · En un documento en blanco LaTeX no imprime nada y SyncTeX no da la zona de texto: la hoja quedaba con alto cero, cada Intro añadía una hoja y el cursor salía de ella. El texto, además, empezaba en el borde de la hoja. Ahora esas hojas usan los márgenes estimados del documento y, sin zona de texto válida, no se pagina. Evidencia: `e2e/breaks.mjs` 4/4, con el paso «desde una hoja en blanco, sin escribir antes»; fidelity y documents correctos.

@@ -208,10 +208,17 @@ export function DocumentScreen({ opened, onClosed, onOptions }: Props) {
     };
   }, []);
 
+  /** Compilación, vista y zoom con los que se colocó la página por última vez. */
+  const placedFor = useRef<{ editor: PageEditor; key: string } | null>(null);
+
   // Cada compilación recoloca la página, salvo que ya se haya escrito algo más.
   useLayoutEffect(() => {
     if (!editor || !ready?.flow || !paged || preview !== ready || sync.busy) return;
     const { flow, generation } = ready;
+    // La misma compilación no se vuelve a aplicar tras enviar lo escrito: es anterior a ello y
+    // desharía los saltos de página provisionales hasta que llegue la siguiente.
+    const key = `${generation}|${mode}|${zoom}`;
+    if (placedFor.current?.editor === editor && placedFor.current.key === key) return;
     const heights = sheetHeights(ready);
     const scale = (96 / 72) * Math.max(1, zoom / 100) * devicePixelRatio;
     let current = true;
@@ -219,6 +226,7 @@ export function DocumentScreen({ opened, onClosed, onOptions }: Props) {
       if (!current || sync.busy) return;
       // Qué compilación dibuja la página: lo usan las pruebas.
       const placed = editor.place({ flow, generation, heights, scale, layout: info.layout });
+      if (placed) placedFor.current = { editor, key };
       if (placed && host.current) host.current.dataset.placed = String(generation);
     });
     return () => {
