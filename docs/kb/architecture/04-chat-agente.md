@@ -145,7 +145,8 @@ tiene visión, o el proveedor las rechaza, repite sin ellas y el modelo lo dice 
 inventar. `lsx-chat` solo manda el parámetro si hay imágenes; un agente anterior que no lo
 conoce responde con error y se reenvía solo el texto. Prueba de extremo a extremo:
 `crates/chat/tests/agent_images.rs` (proceso real contra un servidor local compatible con
-OpenAI que guarda lo que recibe).
+OpenAI que guarda lo que recibe). Con `LSX_AGENT_DIR=<carpeta agent>` usa el agente
+empaquetado por `get-agent.ps1` en vez de `python/.venv`.
 
 ## Distribución
 

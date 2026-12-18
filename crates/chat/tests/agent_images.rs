@@ -1,6 +1,7 @@
 //! Las imágenes adjuntas llegan al modelo: el proceso Python real contra un servidor local
 //! compatible con OpenAI que guarda lo que recibe. Sin red ni claves. Necesita
-//! `cd python && uv sync`; si no existe `python/.venv`, el test se salta.
+//! `cd python && uv sync`; si no existe `python/.venv`, el test se salta. Con
+//! `LSX_AGENT_DIR=<carpeta agent>` prueba el agente empaquetado (`make agent`).
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpListener;
@@ -93,9 +94,18 @@ fn fake_provider() -> (u16, Arc<Mutex<Vec<String>>>) {
 
 #[tokio::test]
 async fn las_imagenes_adjuntas_llegan_al_modelo() {
-    let Some(python) = dev_python() else {
-        eprintln!("python/.venv no existe: `cd python && uv sync` para activar este test");
-        return;
+    let (python, python_path) = match std::env::var_os("LSX_AGENT_DIR").map(PathBuf::from) {
+        Some(agent) => (
+            agent.join("python").join("python.exe"),
+            vec![agent.join("lib"), agent],
+        ),
+        None => {
+            let Some(python) = dev_python() else {
+                eprintln!("python/.venv no existe: `cd python && uv sync` para activar este test");
+                return;
+            };
+            (python, vec![repo_root().join("python")])
+        }
     };
     let (port, bodies) = fake_provider();
     let scratch = std::env::temp_dir().join(format!("lsx-agent-images-{}", std::process::id()));
@@ -115,7 +125,7 @@ async fn las_imagenes_adjuntas_llegan_al_modelo() {
 
     let service = spawn(ChatConfig {
         python,
-        python_path: vec![repo_root().join("python")],
+        python_path,
         agent_cwd: scratch.clone(),
         data_dir: scratch.join("data"),
         secrets: Some(secrets),
