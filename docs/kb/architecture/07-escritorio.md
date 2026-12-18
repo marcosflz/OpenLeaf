@@ -125,8 +125,17 @@ estimación de `Layout::read`.
   cambio tiene sus botones aceptar y descartar en el margen, y una barra da «N de M» con
   anterior, siguiente, aceptar todo y descartar todo. Mientras dura la revisión la página no se
   edita. El preámbulo y los demás archivos se revisan en el panel.
-- `OPENLEAF_ASSISTANT_FAKE` sustituye el agente por uno que añade un párrafo: así las pruebas
-  no usan red ni claves.
+- Adjuntos: botón «+» (selector de archivos), arrastrar al panel o Ctrl+V en el mensaje. Cada
+  uno viaja en bruto (`assistant_attach`, cabeceras `x-id` y `x-name`) y se guarda en
+  `adjuntos/` de la copia, con nombre sin tildes ni espacios; las capturas pegadas se llaman
+  `captura-AAAAMMDD-HHMMSS.png`. El mensaje lleva al final una nota con sus rutas, que el panel
+  no enseña. El agente solo recibe texto: lee los adjuntos de texto con sus herramientas y usa
+  las imágenes con `\includegraphics`, pero no las ve. Al aceptar, los adjuntos que nombra la
+  propuesta pasan al documento con la misma ruta (`assistant_adopt`). Como mucho 25 MB por
+  archivo y 20 por conversación; una conversación nueva los olvida. La ventana admite `blob:`
+  en `img-src` para las miniaturas.
+- `OPENLEAF_ASSISTANT_FAKE` sustituye el agente por uno que añade un párrafo (o la imagen
+  adjunta): así las pruebas no usan red ni claves.
 - Herramientas avanzadas (Vista): lista de archivos en «Código», abrir la carpeta y un terminal
   externo (Windows Terminal o `cmd`) en la carpeta del documento, con TeX en el `PATH`. Con
   un `.leaf`, ese terminal abre la carpeta de trabajo desempaquetada.

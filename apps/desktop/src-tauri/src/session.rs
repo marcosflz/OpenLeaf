@@ -384,6 +384,19 @@ impl Session {
         Ok(format!("{folder}/{file}"))
     }
 
+    /// Escribe un archivo del documento con ese nombre exacto (un adjunto del asistente).
+    pub fn put_file(&mut self, name: &str, bytes: &[u8]) -> Result<()> {
+        let target = self
+            .resource(name)
+            .ok_or_else(|| AppError::new("Ese nombre de archivo no es válido."))?;
+        if let Some(parent) = target.parent() {
+            fs::create_dir_all(parent).map_err(|error| AppError::io("crear", parent, &error))?;
+        }
+        fs::write(&target, bytes).map_err(|error| AppError::io("guardar", &target, &error))?;
+        self.added |= self.packaged();
+        Ok(())
+    }
+
     /// Escribe un archivo de texto del documento, como la bibliografía.
     pub fn write_file(&mut self, name: &str, text: &str) -> Result<()> {
         let target = self
@@ -677,7 +690,7 @@ fn parse(text: String) -> Result<Document> {
 
 /// Comprueba que `name` sirva como archivo en Windows.
 /// Nombre de archivo que LaTeX lee sin problemas: ASCII, sin espacios.
-fn safe_name(name: &str) -> String {
+pub(crate) fn safe_name(name: &str) -> String {
     let mut out = String::new();
     for c in name.chars() {
         let c = match c {

@@ -34,6 +34,7 @@ node e2e/objects.mjs     # informe con tabla, figura, ecuación, índice y bibli
 node e2e/code.mjs        # código, vista dividida y asistente simulado; shots/f5
 node e2e/breaks.mjs    # Intro muchas veces: hoja nueva, cursor dentro y líneas en blanco en el PDF
 node e2e/layout.mjs    # Diseño y Disposición: márgenes, papel, orientación, párrafos y color de títulos
+node e2e/attach.mjs    # Adjuntos del asistente: +, Ctrl+V y arrastrar; la imagen usada pasa al documento
 node e2e/upgrade.mjs     # actualizar desde una 0.3 simulada, accesibilidad y arranque; shots/f6
 node e2e/fidelity.mjs    # la página de edición coincide con el PDF
 node e2e/typing.mjs      # fluidez en un documento de 70 páginas

@@ -466,11 +466,61 @@ fn assistant_prompt(
     window: WebviewWindow,
     id: &str,
     text: &str,
+    attachments: Option<Vec<String>>,
 ) -> Result<()> {
     let mut work = app.lock();
     let (session, library) = work.current(&window, id)?;
     let files = session.all_files(library);
-    assistant(&mut work, &window, id)?.prompt(text, files)
+    assistant(&mut work, &window, id)?.prompt(text, &attachments.unwrap_or_default(), files)
+}
+
+/// Adjunto para el asistente: el cuerpo son los bytes; `x-id` y `x-name` van en cabeceras.
+/// Devuelve el nombre con el que queda en `adjuntos/`.
+#[tauri::command]
+fn assistant_attach(
+    app: State<'_, App>,
+    window: WebviewWindow,
+    request: tauri::ipc::Request<'_>,
+) -> Result<String> {
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+        return Err(AppError::new("No ha llegado el archivo."));
+    };
+    let header = |name: &str| {
+        request
+            .headers()
+            .get(name)
+            .and_then(|value| value.to_str().ok())
+            .map(percent_decode)
+            .unwrap_or_default()
+    };
+    let (id, name) = (header("x-id"), header("x-name"));
+    let mut work = app.lock();
+    assistant(&mut work, &window, &id)?.attach(&name, bytes)
+}
+
+/// Quita un adjunto que aún no se ha enviado.
+#[tauri::command]
+fn assistant_detach(
+    app: State<'_, App>,
+    window: WebviewWindow,
+    id: &str,
+    name: &str,
+) -> Result<()> {
+    let mut work = app.lock();
+    assistant(&mut work, &window, id)?.detach(name);
+    Ok(())
+}
+
+/// Copia al documento los adjuntos que usa la propuesta aceptada.
+#[tauri::command]
+fn assistant_adopt(app: State<'_, App>, window: WebviewWindow, id: &str) -> Result<Vec<String>> {
+    let mut work = app.lock();
+    let adopted = assistant(&mut work, &window, id)?.adopt();
+    let (session, _) = work.current(&window, id)?;
+    for (name, bytes) in &adopted {
+        session.put_file(name, bytes)?;
+    }
+    Ok(adopted.into_iter().map(|(name, _)| name).collect())
 }
 
 /// `action`: `abort`, `new`, `settle`, `model` (con `value`), `allow` o `deny` (con la petición).
@@ -1001,6 +1051,9 @@ fn main() {
             assistant_do,
             assistant_open,
             assistant_prompt,
+            assistant_attach,
+            assistant_detach,
+            assistant_adopt,
             set_favorite,
             set_source,
             source,

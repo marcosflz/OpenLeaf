@@ -430,7 +430,19 @@ kbd { font: 12px "Segoe UI Variable Text", "Segoe UI"; color: var(--muted); }
 .assistant-diff .remove { background: #c50f1f1c; color: #c50f1f; text-decoration: line-through; }
 .assistant-diff .gap { color: var(--muted); text-align: center; }
 .assistant-input { display: flex; flex-direction: column; gap: 6px; }
-.assistant-input .fui-Button { align-self: flex-end; }
+.assistant-send { display: flex; align-items: center; gap: 6px; }
+.assistant-send .spacer { flex: 1; }
+.assistant { position: relative; }
+.assistant.dropping .assistant-input { outline: 2px dashed var(--acc); outline-offset: 4px; border-radius: 6px; }
+.assistant-drop { position: absolute; inset: 0; z-index: 5; display: grid; place-items: center; background: color-mix(in srgb, var(--status) 82%, transparent); border: 2px dashed var(--acc); border-radius: 8px; font-weight: 600; pointer-events: none; }
+.assistant-pending { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; max-height: 160px; overflow: auto; }
+.assistant-pending li { display: grid; grid-template-columns: 28px 1fr auto auto; align-items: center; gap: 6px; padding: 3px 4px 3px 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--card); font-size: 12px; }
+.assistant-pending li.loading { opacity: .65; }
+.assistant-pending img { width: 28px; height: 28px; object-fit: cover; border-radius: 3px; }
+.assistant-pending .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.assistant-pending small { color: var(--colorNeutralForeground3); }
+.assistant-attached { list-style: none; margin: 0 0 4px; padding: 0; display: flex; flex-wrap: wrap; gap: 4px; }
+.assistant-attached li { display: inline-flex; align-items: center; gap: 3px; padding: 1px 6px; border-radius: 4px; background: var(--card); font-size: 12px; }
 .ribbon .big.on { background: var(--sel); }
 
 /* Opciones */

@@ -17,6 +17,10 @@ verified: true
 > Formato: `CHG-NNNN`. Estado: `planned` · `doing` · `done` · `reverted`.
 > El estado vivo de las tareas está en `PLAN-0.2.md`; aquí queda la historia.
 
+## CHG-0040 — Adjuntos para el asistente
+
+2026-12-18 · apps/desktop (`assistant.rs`, `main.rs`, `ui/AssistantPane.tsx`) · Petición del usuario: pasar archivos al asistente con un botón «+», arrastrándolos o pegándolos con Ctrl+V. Se copian en `adjuntos/` de la copia del agente y el mensaje los nombra; si la propuesta aceptada los usa, pasan al documento. Límite conocido: el agente no ve las imágenes (su parte en Python solo recibe texto); las coloca en el documento. Evidencia: `e2e/attach.mjs` 6/6 (selector, pegado, arrastre, nota oculta, imagen adoptada que compila, conversación nueva); pruebas de `assistant.rs`; code, documents y objects correctos.
+
 ## CHG-0039 — Pestañas Diseño y Disposición
 
 2026-12-18 · lsx-document (`settings/page.rs`, `settings/design.rs`), apps/desktop (`ui/PageRibbons.tsx`, `session.rs`) · Estaban desactivadas desde F0 y ninguna fase del plan las incluía. Disposición: márgenes (Normal, Estrecho, Moderado, Ancho y personalizados), orientación, tamaño del papel, sangría de primera línea y espacio entre párrafos. Diseño: color de los títulos, letra y conjuntos de espaciado entre párrafos. Todo va al bloque del editor del preámbulo y volver atrás deja el archivo como estaba; la estimación de la página antes de compilar usa ya el papel y los márgenes. Fuera por ahora: columnas, tipo de documento, color de página y marca de agua. Evidencia: `e2e/layout.mjs` 6/6; pruebas de `lsx-document` de ida y vuelta; page, documents, breaks, objects, code, fidelity y live correctos.

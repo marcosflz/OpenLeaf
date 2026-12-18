@@ -3,6 +3,10 @@
 //! El agente LaTeX de OpenLeaf (`lsx_chat::service`) trabaja sobre una **copia** del documento:
 //! nunca escribe en él. Al acabar cada turno, lo que haya cambiado en la copia se ofrece en la
 //! página como propuesta; la persona la acepta (entra en el historial de deshacer) o la descarta.
+//!
+//! Los adjuntos de la persona se copian en `adjuntos/` dentro de esa copia y el mensaje los
+//! nombra: el agente lee los de texto y puede usar las imágenes en el documento. Si la propuesta
+//! aceptada los usa, pasan a ser archivos del documento (`adopt`).
 
 use std::collections::BTreeMap;
 use std::env;
@@ -21,7 +25,7 @@ use lsx_core::root::PortableRoot;
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, EventTarget};
 
-use crate::session::{AppError, Result};
+use crate::session::{AppError, Result, safe_name};
 
 /// Lo que la página pinta del asistente.
 #[derive(Debug, Clone, Default, Serialize)]
@@ -49,6 +53,8 @@ pub struct Choice {
 pub struct Line {
     pub user: bool,
     pub text: String,
+    /// Adjuntos del mensaje de la persona.
+    pub attachments: Vec<String>,
     /// Herramientas que usó, en palabras.
     pub tools: Vec<String>,
     pub error: Option<String>,
@@ -68,6 +74,15 @@ pub struct Change {
     pub after: String,
 }
 
+/// Carpeta de la copia con los adjuntos.
+const ATTACHMENTS: &str = "adjuntos";
+/// Nota que se añade al mensaje: la persona no la ve, el agente sí.
+const NOTE: &str = "[Adjuntos en la carpeta del documento (las imágenes no se pueden leer, \
+    solo incluir con \\includegraphics): ";
+/// Límites por adjunto y por conversación.
+const MAX_SIZE: usize = 25 * 1024 * 1024;
+const MAX_COUNT: usize = 20;
+
 /// Archivos de texto que el agente puede proponer cambiar.
 const TEXT: [&str; 6] = ["tex", "bib", "sty", "cls", "bst", "txt"];
 
@@ -77,6 +92,8 @@ struct State {
     /// Texto de cada archivo cuando se le pasó la copia al agente.
     base: BTreeMap<String, String>,
     work: PathBuf,
+    /// Adjuntos de la conversación, por nombre dentro de `adjuntos/`.
+    attachments: BTreeMap<String, Vec<u8>>,
 }
 
 /// Asistente de una ventana.
@@ -142,6 +159,7 @@ impl Assistant {
             conversation: Conversation::default(),
             base: BTreeMap::new(),
             work: work.clone(),
+            attachments: BTreeMap::new(),
         }));
         if fake() {
             lock(&state).snapshot.state = "ready".into();
@@ -206,8 +224,66 @@ impl Assistant {
         lock(&self.state).snapshot.clone()
     }
 
-    /// Envía una petición. `files`: texto actual de cada archivo del documento.
-    pub fn prompt(&self, text: &str, files: Vec<(String, Vec<u8>)>) -> Result<()> {
+    /// Guarda un adjunto para el próximo mensaje. Devuelve su nombre dentro de `adjuntos/`.
+    pub fn attach(&self, name: &str, bytes: &[u8]) -> Result<String> {
+        if bytes.len() > MAX_SIZE {
+            return Err(AppError::new(format!(
+                "«{name}» ocupa más de {} MB: no se puede adjuntar.",
+                MAX_SIZE / 1024 / 1024
+            )));
+        }
+        let mut state = lock(&self.state);
+        let name = unique_name(&state.attachments, name, bytes);
+        if !state.attachments.contains_key(&name) && state.attachments.len() >= MAX_COUNT {
+            return Err(AppError::new(format!(
+                "Como mucho {MAX_COUNT} adjuntos por conversación."
+            )));
+        }
+        let target = state.work.join(ATTACHMENTS).join(&name);
+        let failed = |error: std::io::Error| {
+            AppError::new(format!("No se pudo guardar el adjunto: {error}"))
+        };
+        fs::create_dir_all(state.work.join(ATTACHMENTS)).map_err(failed)?;
+        fs::write(&target, bytes).map_err(failed)?;
+        state.attachments.insert(name.clone(), bytes.to_vec());
+        Ok(name)
+    }
+
+    /// Quita un adjunto que aún no se ha enviado.
+    pub fn detach(&self, name: &str) {
+        let mut state = lock(&self.state);
+        if state.attachments.remove(name).is_some() {
+            let _ = fs::remove_file(state.work.join(ATTACHMENTS).join(name));
+        }
+    }
+
+    /// Adjuntos que usa la propuesta: ruta dentro del documento y contenido.
+    pub fn adopt(&self) -> Vec<(String, Vec<u8>)> {
+        let state = lock(&self.state);
+        state
+            .attachments
+            .iter()
+            .filter(|(name, _)| {
+                let stem = Path::new(name.as_str())
+                    .file_stem()
+                    .map_or(String::new(), |stem| stem.to_string_lossy().into_owned());
+                state.snapshot.proposal.iter().any(|change| {
+                    change.after.contains(&format!("{ATTACHMENTS}/{name}"))
+                        || change.after.contains(&format!("{ATTACHMENTS}/{stem}}}"))
+                })
+            })
+            .map(|(name, bytes)| (format!("{ATTACHMENTS}/{name}"), bytes.clone()))
+            .collect()
+    }
+
+    /// Envía una petición. `files`: texto actual de cada archivo del documento; `attached`:
+    /// adjuntos de este mensaje (de `attach`).
+    pub fn prompt(
+        &self,
+        text: &str,
+        attached: &[String],
+        files: Vec<(String, Vec<u8>)>,
+    ) -> Result<()> {
         let mut state = lock(&self.state);
         if state.snapshot.state == "missing" {
             return Err(AppError::new(
@@ -219,6 +295,20 @@ impl Assistant {
             refresh(&mut state, files)?;
         }
         state.snapshot.proposal.clear();
+        let attached: Vec<&String> = attached
+            .iter()
+            .filter(|name| state.attachments.contains_key(*name))
+            .collect();
+        let text = if attached.is_empty() {
+            text.to_string()
+        } else {
+            let names: Vec<String> = attached
+                .iter()
+                .map(|name| format!("{ATTACHMENTS}/{name}"))
+                .collect();
+            format!("{text}\n\n{NOTE}{}]", names.join(", "))
+        };
+        let text = text.as_str();
         if let Some(service) = &self.service {
             service
                 .cmd
@@ -294,6 +384,8 @@ impl Assistant {
         state.snapshot.messages.clear();
         state.snapshot.proposal.clear();
         state.conversation.clear_transcript();
+        state.attachments.clear();
+        let _ = fs::remove_dir_all(state.work.join(ATTACHMENTS));
         self.output.emit(&state.snapshot);
     }
 
@@ -336,7 +428,61 @@ fn refresh(state: &mut State, files: Vec<(String, Vec<u8>)>) -> Result<()> {
             state.base.insert(name, text);
         }
     }
+    // Los adjuntos de la conversación siguen a mano del agente.
+    if !state.attachments.is_empty() {
+        fs::create_dir_all(state.work.join(ATTACHMENTS)).map_err(failed)?;
+    }
+    for (name, bytes) in &state.attachments {
+        fs::write(state.work.join(ATTACHMENTS).join(name), bytes).map_err(failed)?;
+    }
     Ok(())
+}
+
+/// Nombre seguro y libre para un adjunto; el mismo si ya está con el mismo contenido.
+fn unique_name(known: &BTreeMap<String, Vec<u8>>, name: &str, bytes: &[u8]) -> String {
+    let path = Path::new(name);
+    // Sin tildes ni espacios: pdfLaTeX no siempre acepta otros nombres de imagen.
+    let stem = safe_name(&path.file_stem().unwrap_or_default().to_string_lossy());
+    let extension = safe_name(&path.extension().unwrap_or_default().to_string_lossy());
+    let stem = if stem.is_empty() {
+        "adjunto".into()
+    } else {
+        stem
+    };
+    (1..)
+        .map(|n| {
+            let stem = if n == 1 {
+                stem.clone()
+            } else {
+                format!("{stem}-{n}")
+            };
+            if extension.is_empty() {
+                stem
+            } else {
+                format!("{stem}.{extension}")
+            }
+        })
+        .find(|candidate| known.get(candidate).is_none_or(|old| old == bytes))
+        .unwrap_or_default()
+}
+
+/// Separa del texto de un mensaje la nota de adjuntos: texto y nombres.
+fn split_note(text: &str) -> (String, Vec<String>) {
+    match text.rsplit_once(&format!("\n\n{NOTE}")) {
+        Some((text, names)) => (
+            text.to_string(),
+            names
+                .trim_end_matches(']')
+                .split(", ")
+                .map(|name| {
+                    name.trim_start_matches(&format!("{ATTACHMENTS}/"))
+                        .to_string()
+                })
+                .filter(|name| !name.is_empty())
+                .collect(),
+        ),
+        None => (text.to_string(), Vec::new()),
+    }
 }
 
 fn is_text(name: &str) -> bool {
@@ -509,9 +655,16 @@ fn lines(conversation: &Conversation) -> Vec<Line> {
                     _ => {}
                 }
             }
+            let user = message.role == Role::User;
+            let (text, attachments) = if user {
+                split_note(&text)
+            } else {
+                (text, Vec::new())
+            };
             Line {
-                user: message.role == Role::User,
+                user,
                 text,
+                attachments,
                 tools,
                 error: message.error.clone(),
             }
@@ -521,9 +674,11 @@ fn lines(conversation: &Conversation) -> Vec<Line> {
 
 fn fake_turn(state: &mut State, text: &str) {
     state.snapshot.state = "busy".into();
+    let (text, attachments) = split_note(text);
     state.snapshot.messages.push(Line {
         user: true,
-        text: text.to_string(),
+        text,
+        attachments,
         tools: Vec::new(),
         error: None,
     });
@@ -535,19 +690,52 @@ fn fake_finish(state: &mut State) {
         .keys()
         .find(|name| name.ends_with(".tex"))
         .cloned();
+    // Con una imagen adjunta, la coloca al final (y carga `graphicx` si hace falta).
+    let image = state
+        .attachments
+        .keys()
+        .find(|name| name.ends_with(".png") || name.ends_with(".jpg"))
+        .cloned();
+    let received: Vec<String> = state.attachments.keys().cloned().collect();
     if let Some(main) = main
         && let Ok(text) = fs::read_to_string(state.work.join(&main))
     {
-        let next = text.replacen(
-            "\\end{document}",
-            "Párrafo propuesto por el asistente.\n\\end{document}",
-            1,
-        );
+        let next = match &image {
+            Some(image) => {
+                let text = if text.contains("{graphicx}") {
+                    text
+                } else {
+                    text.replacen(
+                        "\\begin{document}",
+                        "\\usepackage{graphicx}\n\\begin{document}",
+                        1,
+                    )
+                };
+                text.replacen(
+                    "\\end{document}",
+                    &format!(
+                        "\\includegraphics[width=0.5\\linewidth]{{{ATTACHMENTS}/{image}}}\n\n\\end{{document}}"
+                    ),
+                    1,
+                )
+            }
+            None => text.replacen(
+                "\\end{document}",
+                "Párrafo propuesto por el asistente.\n\\end{document}",
+                1,
+            ),
+        };
         let _ = fs::write(state.work.join(&main), next);
     }
+    let reply = if received.is_empty() {
+        "He añadido un párrafo al final.".to_string()
+    } else {
+        format!("He recibido: {}.", received.join(", "))
+    };
     state.snapshot.messages.push(Line {
         user: false,
-        text: "He añadido un párrafo al final.".into(),
+        text: reply,
+        attachments: Vec::new(),
         tools: vec!["Editar main.tex".into()],
         error: None,
     });
@@ -567,6 +755,7 @@ mod tests {
             conversation: Conversation::default(),
             base: BTreeMap::new(),
             work: work.clone(),
+            attachments: BTreeMap::new(),
         };
         refresh(
             &mut state,
@@ -586,5 +775,31 @@ mod tests {
         assert_eq!(changes[1].name, "referencias.bib");
         assert!(changes[1].before.is_empty());
         let _ = fs::remove_dir_all(work);
+    }
+
+    #[test]
+    fn los_adjuntos_tienen_nombres_seguros_y_no_se_pisan() {
+        let mut known = BTreeMap::new();
+        assert_eq!(
+            unique_name(&known, "Foto del gráfico.PNG", b"a"),
+            "foto-del-grafico.png"
+        );
+        assert_eq!(unique_name(&known, "../../secreto", b"a"), "secreto");
+        known.insert("datos.csv".to_string(), b"1".to_vec());
+        assert_eq!(
+            unique_name(&known, "datos.csv", b"1"),
+            "datos.csv",
+            "mismo contenido"
+        );
+        assert_eq!(unique_name(&known, "datos.csv", b"2"), "datos-2.csv");
+    }
+
+    #[test]
+    fn la_nota_de_adjuntos_no_se_ve_en_la_conversacion() {
+        let text = format!("Pon la foto.\n\n{NOTE}adjuntos/a.png, adjuntos/b.csv]");
+        let (shown, names) = split_note(&text);
+        assert_eq!(shown, "Pon la foto.");
+        assert_eq!(names, ["a.png", "b.csv"]);
+        assert_eq!(split_note("Hola").1, Vec::<String>::new());
     }
 }

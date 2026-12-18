@@ -2,14 +2,16 @@
 import { Button, Dropdown, Option, Spinner, Textarea } from "@fluentui/react-components";
 import {
   Add16Regular,
+  Add20Regular,
   ArrowDown16Regular,
+  Attach16Regular,
   ArrowUp16Regular,
   Dismiss16Regular,
   Send16Regular,
   Stop16Regular,
 } from "@fluentui/react-icons";
 import { listen } from "@tauri-apps/api/event";
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { type ClipboardEvent, type DragEvent, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { api, type Assistant, type DocumentInfo, type Opened, type PreviewState } from "../api";
 import { diffLines, hunks } from "../editor/diff";
 import type { PageEditor } from "../editor/editor";
@@ -25,6 +27,36 @@ interface Props {
   onError(error: unknown): void;
 }
 
+/** Adjunto del mensaje que se está escribiendo. `name` llega cuando ya está guardado. */
+interface Pending {
+  key: number;
+  label: string;
+  name: string | null;
+  size: number;
+  /** Miniatura de las imágenes. */
+  url: string | null;
+}
+
+/** «12 KB», «3,4 MB». */
+function sizeName(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
+  return `${(bytes / 1024 / 1024).toFixed(1).replace(".", ",")} MB`;
+}
+
+/** Nombre para un archivo pegado: las capturas llegan como «image.png». */
+function attachmentName(file: File): string {
+  if (file.name && !/^image\.(png|jpe?g|gif|bmp|webp)$/i.test(file.name)) return file.name;
+  const extension = file.type.split("/")[1]?.replace("jpeg", "jpg") ?? "png";
+  const now = new Date();
+  const two = (n: number) => String(n).padStart(2, "0");
+  return `captura-${now.getFullYear()}${two(now.getMonth() + 1)}${two(now.getDate())}-${two(now.getHours())}${two(now.getMinutes())}${two(now.getSeconds())}.${extension}`;
+}
+
+const hasFiles = (event: DragEvent) => event.dataTransfer.types.includes("Files");
+
+let pendingKeys = 0;
+
 const SUGGESTIONS = [
   "Revisa la ortografía y el estilo del documento.",
   "Resume el documento en un párrafo al principio.",
@@ -35,6 +67,9 @@ export function AssistantPane({ info, editor, preview, autosave, onApplied, onNo
   const [state, setState] = useState<Assistant | null>(null);
   const [text, setText] = useState("");
   const [applying, setApplying] = useState(false);
+  const [pending, setPending] = useState<Pending[]>([]);
+  const [dragging, setDragging] = useState(false);
+  const picker = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const id = info.id;
 
@@ -52,15 +87,51 @@ export function AssistantPane({ info, editor, preview, autosave, onApplied, onNo
     list.current?.scrollTo({ top: list.current.scrollHeight });
   }, [state?.messages.length, state?.messages[state.messages.length - 1]?.text.length, state?.proposal.length]);
 
+  /** Guarda los archivos como adjuntos del próximo mensaje. */
+  const attach = (files: File[]) => {
+    for (const file of files) {
+      const key = ++pendingKeys;
+      const label = attachmentName(file);
+      const url = file.type.startsWith("image/") ? URL.createObjectURL(file) : null;
+      setPending((old) => [...old, { key, label, name: null, size: file.size, url }]);
+      api.assistantAttach(id, file, label).then(
+        (name) => setPending((old) => old.map((item) => (item.key === key ? { ...item, name } : item))),
+        (e) => {
+          setPending((old) => old.filter((item) => item.key !== key));
+          if (url) URL.revokeObjectURL(url);
+          onError(e);
+        },
+      );
+    }
+  };
+
+  const detach = (item: Pending) => {
+    setPending((old) => old.filter((other) => other.key !== item.key));
+    if (item.url) URL.revokeObjectURL(item.url);
+    if (item.name) void api.assistantDetach(id, item.name).catch(onError);
+  };
+
+  const uploading = pending.some((item) => item.name === null);
+
   const send = async (prompt: string) => {
-    const clean = prompt.trim();
-    if (!clean) return;
+    const names = pending.flatMap((item) => (item.name ? [item.name] : []));
+    const clean = prompt.trim() || (names.length ? "Te paso estos archivos." : "");
+    if (!clean || uploading) return;
     setText("");
+    setPending([]);
+    for (const item of pending) if (item.url) URL.revokeObjectURL(item.url);
     try {
-      await api.assistantPrompt(id, clean);
+      await api.assistantPrompt(id, clean, names);
     } catch (e) {
       onError(e);
     }
+  };
+
+  const onPaste = (event: ClipboardEvent) => {
+    const files = [...event.clipboardData.files];
+    if (!files.length) return;
+    event.preventDefault();
+    attach(files);
   };
 
   // Revisión en la página de los cambios al archivo principal.
@@ -108,7 +179,10 @@ export function AssistantPane({ info, editor, preview, autosave, onApplied, onNo
     else if (wasReviewing.current) {
       wasReviewing.current = false;
       if (marked && !closing.current && !preambleChanged && !others.length) {
-        void api.assistantDo(id, "settle").then(() => onNotice("Revisión terminada."), onError);
+        void api
+          .assistantAdopt(id)
+          .then(() => api.assistantDo(id, "settle"))
+          .then(() => onNotice("Revisión terminada."), onError);
       }
     }
   }, [review]);
@@ -138,6 +212,8 @@ export function AssistantPane({ info, editor, preview, autosave, onApplied, onNo
     setApplying(true);
     closing.current = true;
     try {
+      // Las imágenes adjuntas que use la propuesta pasan al documento antes que su texto.
+      await api.assistantAdopt(id);
       if (editor.reviewing()?.rejected) {
         // Hay cambios descartados: se acepta lo que queda tal como está marcado.
         editor.acceptAllChanges();
@@ -176,7 +252,28 @@ export function AssistantPane({ info, editor, preview, autosave, onApplied, onNo
   };
 
   return (
-    <aside className="assistant" aria-label="Asistente">
+    <aside
+      className={`assistant ${dragging ? "dropping" : ""}`}
+      aria-label="Asistente"
+      onDragOver={(event) => {
+        if (!hasFiles(event) || !ready) return;
+        event.preventDefault();
+        event.stopPropagation();
+        event.dataTransfer.dropEffect = "copy";
+        setDragging(true);
+      }}
+      onDragLeave={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragging(false);
+      }}
+      onDrop={(event) => {
+        if (!hasFiles(event)) return;
+        event.preventDefault();
+        event.stopPropagation();
+        setDragging(false);
+        if (ready) attach([...event.dataTransfer.files]);
+      }}
+    >
+      {dragging && <div className="assistant-drop">Suelta los archivos para adjuntarlos</div>}
       <header>
         <strong>Asistente</strong>
         <span className="spacer" />
@@ -243,6 +340,16 @@ export function AssistantPane({ info, editor, preview, autosave, onApplied, onNo
         )}
         {state?.messages.map((message, i) => (
           <div key={i} className={`assistant-message ${message.user ? "user" : ""}`}>
+            {message.attachments.length > 0 && (
+              <ul className="assistant-attached" aria-label="Adjuntos">
+                {message.attachments.map((name) => (
+                  <li key={name}>
+                    <Attach16Regular />
+                    {name}
+                  </li>
+                ))}
+              </ul>
+            )}
             {message.text && <div className="assistant-text">{message.text}</div>}
             {message.tools.length > 0 && (
               <ul className="assistant-tools">
@@ -354,13 +461,32 @@ export function AssistantPane({ info, editor, preview, autosave, onApplied, onNo
           void send(text);
         }}
       >
+        {pending.length > 0 && (
+          <ul className="assistant-pending" aria-label="Adjuntos del mensaje">
+            {pending.map((item) => (
+              <li key={item.key} className={item.name ? "" : "loading"} title={item.name ?? item.label}>
+                {item.url ? <img src={item.url} alt="" /> : <Attach16Regular />}
+                <span className="name">{item.name ?? item.label}</span>
+                <small>{item.name ? sizeName(item.size) : "Adjuntando…"}</small>
+                <Button
+                  size="small"
+                  appearance="subtle"
+                  icon={<Dismiss16Regular />}
+                  aria-label={`Quitar ${item.name ?? item.label}`}
+                  onClick={() => detach(item)}
+                />
+              </li>
+            ))}
+          </ul>
+        )}
         <Textarea
           aria-label="Mensaje para el asistente"
-          placeholder="¿Qué quieres cambiar?"
+          placeholder="¿Qué quieres cambiar? Puedes adjuntar archivos con +, arrastrarlos o pegarlos."
           resize="vertical"
           value={text}
           disabled={!ready}
           onChange={(_, data) => setText(data.value)}
+          onPaste={onPaste}
           onKeyDown={(event) => {
             if (event.key === "Enter" && !event.shiftKey) {
               event.preventDefault();
@@ -368,15 +494,42 @@ export function AssistantPane({ info, editor, preview, autosave, onApplied, onNo
             }
           }}
         />
-        {busy ? (
-          <Button icon={<Stop16Regular />} onClick={() => void api.assistantDo(id, "abort").catch(onError)}>
-            Detener
-          </Button>
-        ) : (
-          <Button type="submit" appearance="primary" icon={<Send16Regular />} disabled={!ready || !text.trim()}>
-            Enviar
-          </Button>
-        )}
+        <div className="assistant-send">
+          <Button
+            appearance="subtle"
+            icon={<Add20Regular />}
+            aria-label="Adjuntar archivos"
+            title="Adjuntar archivos. También puedes arrastrarlos aquí o pegarlos con Ctrl+V"
+            disabled={!ready}
+            onClick={() => picker.current?.click()}
+          />
+          <input
+            ref={picker}
+            type="file"
+            multiple
+            hidden
+            aria-hidden="true"
+            onChange={(event) => {
+              attach([...(event.target.files ?? [])]);
+              event.target.value = "";
+            }}
+          />
+          <span className="spacer" />
+          {busy ? (
+            <Button icon={<Stop16Regular />} onClick={() => void api.assistantDo(id, "abort").catch(onError)}>
+              Detener
+            </Button>
+          ) : (
+            <Button
+              type="submit"
+              appearance="primary"
+              icon={<Send16Regular />}
+              disabled={!ready || uploading || (!text.trim() && !pending.length)}
+            >
+              Enviar
+            </Button>
+          )}
+        </div>
       </form>
     </aside>
   );

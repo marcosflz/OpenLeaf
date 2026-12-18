@@ -156,7 +156,16 @@ export const api = {
   /** Página de un texto, sin aplicarlo. */
   pageOf: (text: string) => invoke<object>("page_of", { text }),
   assistantOpen: (id: string) => invoke<Assistant>("assistant_open", { id }),
-  assistantPrompt: (id: string, text: string) => invoke<void>("assistant_prompt", { id, text }),
+  assistantPrompt: (id: string, text: string, attachments: string[] = []) =>
+    invoke<void>("assistant_prompt", { id, text, attachments }),
+  /** Guarda un adjunto para el próximo mensaje; devuelve su nombre en `adjuntos/`. */
+  assistantAttach: async (id: string, file: File, name: string) =>
+    invoke<string>("assistant_attach", new Uint8Array(await file.arrayBuffer()), {
+      headers: { "x-id": encodeURIComponent(id), "x-name": encodeURIComponent(name) },
+    }),
+  assistantDetach: (id: string, name: string) => invoke<void>("assistant_detach", { id, name }),
+  /** Copia al documento los adjuntos que usa la propuesta. */
+  assistantAdopt: (id: string) => invoke<string[]>("assistant_adopt", { id }),
   assistantDo: (id: string, action: "abort" | "new" | "settle" | "model" | "allow" | "deny", value?: string) =>
     invoke<void>("assistant_do", { id, action, value }),
   openTerminal: (id: string) => invoke<void>("open_terminal", { id }),
@@ -213,7 +222,7 @@ export interface Assistant {
   error: string | null;
   model: string | null;
   models: { id: string; name: string }[];
-  messages: { user: boolean; text: string; tools: string[]; error: string | null }[];
+  messages: { user: boolean; text: string; attachments: string[]; tools: string[]; error: string | null }[];
   permissions: { id: string; permission: string; file: string }[];
   /** Cambios del agente pendientes de revisar. */
   proposal: { name: string; before: string; after: string }[];
