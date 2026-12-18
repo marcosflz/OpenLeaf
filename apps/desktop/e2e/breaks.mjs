@@ -77,6 +77,29 @@ await step("las líneas en blanco se guardan y vuelven al abrir", async () => {
   assert.equal(sheet, 1);
 });
 
+await step("desde una hoja en blanco, sin escribir antes, también", async () => {
+  await page.getByRole("menuitem", { name: /^Cerrar documento/ }).click().catch(() => undefined);
+  if (!(await page.getByRole("heading", { name: "Nuevo" }).isVisible())) {
+    await page.locator(".tab", { hasText: "Archivo" }).click();
+    await page.getByRole("menuitem", { name: /^Cerrar documento/ }).click();
+  }
+  await page.locator(".template", { hasText: "Documento en blanco" }).click();
+  await page.locator(".page-text").waitFor();
+  await pdf();
+  const outside = [];
+  for (let i = 0; i < 55; i++) {
+    await page.keyboard.press("Enter");
+    await page.waitForTimeout(40);
+    if ((await caretSheet()) < 0) outside.push(i + 1);
+  }
+  await page.keyboard.type("dswd");
+  assert.deepEqual(outside, [], "el cursor salió de la hoja");
+  await pdf();
+  await page.waitForTimeout(800);
+  assert.match(await page.locator(".status-bar").innerText(), /2 páginas/);
+  assert.equal(await caretSheet(), 1);
+});
+
 console.log(`errores de la página: ${app.errors.length ? app.errors : "ninguno"}`);
 console.log(`${results.filter(Boolean).length}/${results.length} pasos correctos`);
 await app.close();

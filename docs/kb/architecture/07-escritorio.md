@@ -53,6 +53,8 @@ biblioteca es única; por eso solo puede haber un proceso, salvo con `OPENLEAF_D
 5. Si la línea del cursor cae fuera de la zona de texto de su hoja, `paginate` la pasa a la
    siguiente (con un salto dentro del párrafo o moviendo el bloque) y dibuja hojas en blanco
    provisionales si hacen falta. La compilación siguiente pone cada cosa donde la deja LaTeX.
+   Una hoja sin nada impreso no trae su zona de texto en SyncTeX: `textAreas` usa los márgenes
+   estimados (`Layout`) y el alto de texto de la clase.
 
 Un párrafo vacío de primer nivel con texto detrás se escribe como `\mbox{}`, una línea en
 blanco que LaTeX imprime y que puede pasar de hoja, como pulsar Intro en Word. Al leer el archivo,

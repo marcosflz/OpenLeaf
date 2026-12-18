@@ -218,7 +218,7 @@ export function DocumentScreen({ opened, onClosed, onOptions }: Props) {
     void document.fonts.ready.then(() => {
       if (!current || sync.busy) return;
       // Qué compilación dibuja la página: lo usan las pruebas.
-      const placed = editor.place({ flow, generation, heights, scale });
+      const placed = editor.place({ flow, generation, heights, scale, layout: info.layout });
       if (placed && host.current) host.current.dataset.placed = String(generation);
     });
     return () => {

@@ -17,6 +17,10 @@ verified: true
 > Formato: `CHG-NNNN`. Estado: `planned` · `doing` · `done` · `reverted`.
 > El estado vivo de las tareas está en `PLAN-0.2.md`; aquí queda la historia.
 
+## CHG-0037 — Intro en un documento en blanco
+
+2026-12-18 · apps/desktop (`editor/flow.ts`, `ui/views.tsx`) · En un documento en blanco LaTeX no imprime nada y SyncTeX no da la zona de texto: la hoja quedaba con alto cero, cada Intro añadía una hoja y el cursor salía de ella. El texto, además, empezaba en el borde de la hoja. Ahora esas hojas usan los márgenes estimados del documento y, sin zona de texto válida, no se pagina. Evidencia: `e2e/breaks.mjs` 4/4, con el paso «desde una hoja en blanco, sin escribir antes»; fidelity y documents correctos.
+
 ## CHG-0036 — Revisión en la página, saltos de página y pintar solo lo visible
 
 2026-12-18 · apps/desktop, lsx-document (`pm.rs`, `parse.rs`) · Tres peticiones del usuario tras F6:

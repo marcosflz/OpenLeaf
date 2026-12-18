@@ -2,7 +2,7 @@
 import { Spinner } from "@fluentui/react-components";
 import type { CSSProperties } from "react";
 import { type Layout, pageUrl, type PreviewState } from "../api";
-import { layoutUnit, PX, SHEET_GAP, sheetTops } from "../editor/flow";
+import { layoutUnit, PX, SHEET_GAP, sheetTops, textAreas } from "../editor/flow";
 import { sizeVariables } from "../editor/sizes";
 
 export type Ready = Extract<PreviewState, { state: "ready" }>;
@@ -45,7 +45,7 @@ const FAMILIES: Record<string, [body: string, heading: string, display: string, 
 /** Medidas de LaTeX como variables CSS: las reales en cuanto hay una compilación. */
 export function pageStyle(layout: Layout, ready: Ready | null, zoom: number): CSSProperties {
   const metrics = ready?.flow?.metrics ?? layout.metrics;
-  const { left, top } = ready?.flow?.sheets[0] ?? layout;
+  const { left, top } = ready?.flow ? textAreas(ready.flow, layout)[0] ?? layout : layout;
   const size = metrics.font < 10.5 ? 10 : metrics.font < 11.5 ? 11 : 12;
   const [small, large, x, xx, huge] = SIZES[size];
   const heights = ready ? sheetHeights(ready) : [A4[1] * PDF_PX];

@@ -71,11 +71,23 @@ const EMPTY: FlowState = { marks: [], lines: [], gaps: [], height: 0, set: Decor
 
 export interface Sheets {
   flow: Flow;
+  /** Márgenes estimados del documento, para las hojas sin texto que medir. */
+  layout: { left: number; top: number };
   generation: number;
   /** Alto de cada hoja en píxeles CSS. */
   heights: number[];
   /** Escala a la que se dibujan los recortes. */
   scale: number;
+}
+
+/**
+ * Zona de texto de cada hoja. Una hoja sin nada impreso (un documento en blanco) no la trae en
+ * SyncTeX: se usan los márgenes estimados y el alto de texto de la clase.
+ */
+export function textAreas(flow: Flow, layout: { left: number; top: number }): Flow["sheets"] {
+  return flow.sheets.map((sheet) =>
+    sheet.bottom > sheet.top ? sheet : { left: layout.left, top: layout.top, bottom: layout.top + flow.metrics.height },
+  );
 }
 
 /** Posición vertical de cada hoja respecto a la primera. */
@@ -495,12 +507,13 @@ export function place(view: EditorView, sheets: Sheets): boolean {
   const old = key.getState(view.state)!;
   const oldSpacing = new Map(old.marks.map((mark) => [mark.pos, mark.spacing ?? 0]));
   const tops = sheetTops(heights);
-  const origin = flow.sheets[0].top * PX;
+  const areas = textAreas(flow, sheets.layout);
+  const origin = areas[0].top * PX;
   /** Altura en la página de una línea base de LaTeX. */
   const at = ([page, y]: [number, number]) => tops[page] + y * PX - origin;
   const line = layoutUnit(flow.metrics.line * PX);
   geometries.set(view, {
-    areas: flow.sheets.map((sheet, i) => [at([i, sheet.top]), at([i, sheet.bottom])]),
+    areas: areas.map((sheet, i) => [at([i, sheet.top]), at([i, sheet.bottom])]),
     step: heights[heights.length - 1] + SHEET_GAP,
   });
   view.dom.closest(".page")?.querySelectorAll(".sheet-back.provisional").forEach((sheet) => sheet.remove());
@@ -937,7 +950,9 @@ export function paginate(view: EditorView): void {
   const top = Math.max(blockTop, bottom - line);
   let sheet = 0;
   while (area(geometry, sheet + 1)[0] <= top + 0.5) sheet++;
-  if (bottom <= area(geometry, sheet)[1] + 0.5) return;
+  const [start, end] = area(geometry, sheet);
+  // Sin zona de texto medida no se sabe dónde acaba la hoja: mejor no partir nada.
+  if (end - start < 2 * line || bottom <= end + 0.5) return;
   const next = area(geometry, sheet + 1)[0];
   provisionalSheets(view, geometry, sheet + 2);
   const firstLine = top - blockTop < line / 2;
