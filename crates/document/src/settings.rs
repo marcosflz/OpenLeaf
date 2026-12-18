@@ -10,7 +10,8 @@ use crate::scan;
 mod design;
 mod page;
 
-pub(crate) use design::{valid_color, valid_length};
+pub use design::{HeadingStyle, ListStyle};
+pub(crate) use design::{heading_styles, list_style, valid_color, valid_length};
 pub(crate) use page::PAPERS;
 
 /// Ajustes leídos. `None`: el documento los fija de una forma que no se sabe cambiar.
@@ -18,7 +19,7 @@ pub(crate) use page::PAPERS;
 pub struct Settings {
     /// Etiqueta de idioma (`es`, `en-GB`…), o `None` si el documento no elige ninguno.
     pub language: Option<String>,
-    /// `modern`, `times`, `helvetica` u `other` (la elige el propio documento).
+    /// `modern`, `sans`, `times`, `helvetica` u `other` (la elige el propio documento).
     pub font: Option<String>,
     /// Cuerpo de la clase: 10, 11 o 12.
     pub size: Option<u8>,
@@ -58,6 +59,7 @@ const TIMES: &str = r"\renewcommand{\rmdefault}{ptm}";
 const TIMES_AGAIN: &str =
     r"\renewcommand{\rmdefault}{ptm}\renewcommand{\familydefault}{\rmdefault}";
 const HELVETICA: &str = r"\usepackage[scaled]{helvet}\renewcommand{\familydefault}{\sfdefault}";
+const SANS: &str = r"\renewcommand{\sfdefault}{lmss}\renewcommand{\familydefault}{\sfdefault}";
 const SPACING: &str = r"\linespread{";
 const BABEL: &str = r"\usepackage[";
 
@@ -117,7 +119,7 @@ fn main_language(options: &str) -> Option<&'static str> {
 }
 
 fn read_font(preamble: &str) -> Option<&'static str> {
-    let (mut serif, mut sans, mut helvet) = ("modern", false, false);
+    let (mut serif, mut sans, mut helvet) = ("modern", false, "sans");
     for (name, at) in commands(preamble) {
         if matches!(name, "usepackage" | "RequirePackage") {
             let (_, at) = options(preamble, at);
@@ -129,12 +131,12 @@ fn read_font(preamble: &str) -> Option<&'static str> {
                     "fontspec" | "unicode-math" | "mathspec" | "polyglossia" => return None,
                     "lmodern" => serif = "modern",
                     "times" | "mathptmx" | "newtxtext" | "tgtermes" => serif = "times",
-                    "helvet" | "tgheros" => helvet = true,
+                    "helvet" | "tgheros" => helvet = "helvetica",
                     "mathpazo" | "palatino" | "newpxtext" | "tgpagella" | "libertine"
                     | "libertinus" | "kpfonts" | "charter" | "XCharter" | "bookman" | "newcent"
                     | "garamondx" | "ebgaramond" | "cochineal" | "fourier" | "utopia" | "stix2"
                     | "cmbright" | "roboto" | "opensans" | "lato" | "sourcesanspro" | "noto"
-                    | "arev" | "concrete" | "eulervm" => serif = "other",
+                    | "arev" | "concrete" | "eulervm" => (serif, helvet) = ("other", "other"),
                     _ => {}
                 }
             }
@@ -151,6 +153,12 @@ fn read_font(preamble: &str) -> Option<&'static str> {
                 Some(_) => serif = "other",
                 None => {}
             }
+            match value(r"\sfdefault") {
+                Some("phv" | "qhv") => helvet = "helvetica",
+                Some("lmss" | "cmss") => helvet = "sans",
+                Some(_) => helvet = "other",
+                None => {}
+            }
             match value(r"\familydefault") {
                 Some(r"\sfdefault") => sans = true,
                 Some(_) => sans = false,
@@ -158,11 +166,7 @@ fn read_font(preamble: &str) -> Option<&'static str> {
             }
         }
     }
-    Some(match (sans, helvet) {
-        (true, true) => "helvetica",
-        (true, false) => "other",
-        _ => serif,
-    })
+    Some(if sans { helvet } else { serif })
 }
 
 fn read_spacing(preamble: &str) -> Option<String> {
@@ -263,13 +267,14 @@ pub(crate) fn write(preamble: &str, new: &Settings, keep_xcolor: bool, eol: &str
         write_language(&mut text, new.language.as_deref(), eol);
     }
     if new.font != read(&text).font {
-        for line in [MODERN, TIMES, TIMES_AGAIN, HELVETICA] {
+        for line in [MODERN, TIMES, TIMES_AGAIN, HELVETICA, SANS] {
             remove_managed(&mut text, |found| found == line);
         }
         let lines: &[&str] = match new.font.as_deref() {
             Some("modern") => &[MODERN],
             Some("times") => &[TIMES, TIMES_AGAIN],
             Some("helvetica") => &[HELVETICA],
+            Some("sans") => &[SANS],
             _ => &[],
         };
         for line in lines {

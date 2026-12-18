@@ -21,7 +21,7 @@ use std::ops::Range;
 
 pub use model::{Align, Block, Inline, InlineKind, Marks};
 pub use pm::PmError;
-pub use settings::Settings;
+pub use settings::{HeadingStyle, ListStyle, Settings};
 
 use model::canonical_blocks;
 
@@ -97,6 +97,17 @@ impl Document {
     /// Idioma, letra, cuerpo e interlineado del documento.
     pub fn settings(&self) -> Settings {
         settings::read(&self.source[scan::preamble(&self.source, self.body.start)])
+    }
+
+    /// Aspecto de los títulos que define el propio documento con `titlesec`.
+    pub fn heading_styles(&self) -> Vec<HeadingStyle> {
+        let preamble = &self.source[scan::preamble(&self.source, self.body.start)];
+        settings::heading_styles(preamble, &pm::defined_colors(preamble))
+    }
+
+    /// Sangría y espacios de las listas que fija el documento con `enumitem`.
+    pub fn list_style(&self) -> Option<ListStyle> {
+        settings::list_style(&self.source[scan::preamble(&self.source, self.body.start)])
     }
 
     /// Cambia los ajustes que difieran. Devuelve `true` si cambió el texto.
@@ -306,10 +317,14 @@ impl Document {
         if env != new_env || args.trim() != new_args.trim() {
             return None;
         }
-        let open = format!("\\begin{{{env}}}");
+        let (open, shut) = if env.is_empty() {
+            ("{".to_string(), "}".to_string())
+        } else {
+            (format!("\\begin{{{env}}}"), format!("\\end{{{env}}}"))
+        };
         let rest = source.strip_prefix(&open)?;
         let inner = open.len() + rest.find(args.trim())? + args.trim().len();
-        let close = source.rfind(&format!("\\end{{{env}}}"))?;
+        let close = source.rfind(&shut)?;
         let mut inside = Self::parse(format!(
             "\\begin{{document}}{}\\end{{document}}",
             &source[inner..close]
@@ -390,7 +405,9 @@ impl Document {
                     *next = &next[cut..];
                 }
                 if !adjacent && !gap.contains('\n') || origin.is_none() {
-                    gap.push_str(&self.eol("\n\n"));
+                    // Una línea en blanco pondría las columnas una debajo de otra.
+                    let row = model::in_row(before) && model::in_row(block);
+                    gap.push_str(&self.eol(if row { "\n" } else { "\n\n" }));
                 } else if (strict || !adjacent)
                     && flows(before)
                     && flows(block)

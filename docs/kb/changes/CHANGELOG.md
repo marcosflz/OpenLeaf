@@ -17,6 +17,26 @@ verified: true
 > Formato: `CHG-NNNN`. Estado: `planned` · `doing` · `done` · `reverted`.
 > El estado vivo de las tareas está en `PLAN-0.2.md`; aquí queda la historia.
 
+## CHG-0044 — La prueba del CV, arreglada y repetida
+
+2026-12-18 · lsx-document (`parse.rs`, `model.rs`, `emit.rs`, `pm.rs`, `lib.rs`, `settings/design.rs`), lsx-latex (`logparse.rs`), lsx-chat (`sidecar.rs`, `service.rs`, `conversation.rs`), apps/desktop (`assistant.rs`, `preview.rs`, `session.rs`, `editor/*`, `ui/*`), python (`latex.py`, `tools.py`, `vision.py`, `server.py`, `prompts.py`) · Petición del usuario: arreglar todo lo que falló al pasar un CV real al diseño de otro PDF, y repetir la prueba.
+
+- El asistente compila con el mismo LaTeX y las mismas carpetas de estilos que la aplicación.
+- El texto que se sale de la hoja se avisa en la barra de estado («Hay texto cortado en el PDF») y al agente.
+- `compile` y `view_page` dicen primero lo que falta por arreglar; el agente sabe cuándo se le acaba el turno y los límites se explican una sola vez y en español.
+- La página enseña fotos en su sitio, letra de palo seco, estilo de los títulos (`titlesec`) y de las listas (`enumitem`), fondo de la hoja tomado del PDF, columnas vacías o con ancho en mm, y `\hfill` hasta el margen.
+- Un grupo con formato que abarca varios bloques (`{\small …}`) se edita; antes salía como código. `{\Huge … \par}` acaba párrafo.
+- Una propuesta que rehace el documento se revisa con el aspecto que tendrá y el texto anterior plegado.
+- **Pérdida de diseño al aceptar:** si un cambio iba de una columna a otra, la página las fundía y lo escribía así en el archivo. `editor/replace.ts` aplica ahora un cambio exacto y lo comprueba.
+- Las columnas escritas desde la página no llevan líneas en blanco entre ellas.
+- El doble clic en el texto de una columna ya no abre «Imagen».
+
+Resultado de repetir la prueba: un turno de entre uno y dos minutos (antes tres turnos, unos 33 minutos y dos límites agotados), todo el texto de origen presente, ningún dato de la persona del modelo, y un retoque por chat que cambia solo las líneas pedidas. Reabrir el documento da el mismo `.tex` byte a byte.
+
+Límites: en modo oscuro los colores del fondo se invierten (el rojo se ve rosa). El espacio alrededor de los títulos con `\titlespacing` no se lee: la página puede quedar algo más larga que el PDF.
+
+Evidencia: workspace fmt, clippy y tests; `lsx-document` 39/39; Vitest 57/57; `uv run pytest` 63/63; las 15 suites de `apps/desktop/e2e` con el ejecutable de publicación; prueba real con la suscripción de Claude (Haiku): adjuntar, pedir el diseño, aceptar, editar a mano, retocar por chat, guardar, exportar y reabrir.
+
 ## CHG-0043 — Plantillas del asistente editables sobre la página
 
 2026-12-18 · lsx-document (`model.rs`, `parse.rs`, `emit.rs`, `pm.rs`, `lib.rs`), apps/desktop (`flow.rs`, `session.rs`, `main.rs`, `editor/schema.ts`, `editor/flow.ts`, `editor/raw.ts`), python (`prompts.py`, `vision.py`), xtask (`dist.rs`) · Petición del usuario: tras pedir al asistente una plantilla de CV a partir de un PDF, no se podía editar sobre la página; todo abría el LaTeX. Prueba real con la suscripción de Claude (Haiku) y el PDF de la persona. Arreglos:

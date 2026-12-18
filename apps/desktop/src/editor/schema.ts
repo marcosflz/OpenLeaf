@@ -9,6 +9,21 @@ const line = (tag: string, className: string, name: string): NodeSpec => ({
   toDOM: () => [tag, { class: className, "data-placeholder": name }, 0],
 });
 
+/** Ancho de una columna: tanto por ciento del texto o una medida de LaTeX. */
+const boxWidth = (width: number | string) =>
+  typeof width === "number" ? `${width}%` : `calc(${width} * var(--scale, 1))`;
+
+/** Letra y color de un grupo con formato. */
+const groupStyle = (size: string | null, color: string | null): Record<string, string> => ({
+  ...(size ? { "data-group": size } : {}),
+  style: [
+    size && `font-size: calc(var(--s-${size}) * var(--scale, 1)); line-height: 1.22`,
+    color && `color: ${cssColor(color)}`,
+  ]
+    .filter(Boolean)
+    .join("; "),
+});
+
 const ALIGNS = ["left", "center", "right"];
 
 export const schema = new Schema({
@@ -104,8 +119,16 @@ export const schema = new Schema({
       toDOM: () => ["div", { class: "columns" }, 0],
     },
     box: {
-      attrs: { env: { default: "minipage" }, args: { default: "" }, width: { default: null } },
+      // `env` vacío: un grupo con formato (`{\small …}`) que fluye con el texto.
+      attrs: {
+        env: { default: "minipage" },
+        args: { default: "" },
+        width: { default: null },
+        size: { default: null },
+        color: { default: null },
+      },
       content: "block+",
+      group: "block",
       isolating: true,
       defining: true,
       parseDOM: [
@@ -114,19 +137,22 @@ export const schema = new Schema({
           getAttrs: (dom) => ({
             env: dom.dataset.env ?? "minipage",
             args: dom.dataset.args ?? "",
-            width: dom.dataset.width ? Number(dom.dataset.width) : null,
+            width: dom.dataset.width ? (Number(dom.dataset.width) || dom.dataset.width) : null,
+            size: dom.dataset.group || null,
+            color: dom.style.color || null,
           }),
         },
       ],
       toDOM: (node): DOMOutputSpec => [
         "div",
         {
-          class: "box",
+          class: node.attrs.env ? "box" : "box group",
+          ...(node.attrs.env ? {} : groupStyle(node.attrs.size, node.attrs.color)),
           "data-env": node.attrs.env,
           "data-args": node.attrs.args,
           ...(node.attrs.width === null
             ? {}
-            : { "data-width": node.attrs.width, style: `width:${node.attrs.width}%` }),
+            : { "data-width": node.attrs.width, style: `width:${boxWidth(node.attrs.width)}` }),
         },
         0,
       ],

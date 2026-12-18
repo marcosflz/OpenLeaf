@@ -615,11 +615,20 @@ impl Conversation {
                 self.flush_pending_deltas();
             }
             SpikeEvent::SessionError { message, .. } => {
-                let mut error_message =
-                    Message::new(format!("error-{}", self.messages.len()), Role::Assistant);
-                error_message.completed = true;
-                error_message.error = Some(message.clone());
-                self.messages.push(error_message);
+                // El turno que falló ya tiene su mensaje: el error va en él, no en otro igual.
+                if let Some(last) = self
+                    .messages
+                    .last_mut()
+                    .filter(|last| last.role == Role::Assistant && !last.completed)
+                {
+                    last.error = Some(message.clone());
+                } else {
+                    let mut error_message =
+                        Message::new(format!("error-{}", self.messages.len()), Role::Assistant);
+                    error_message.completed = true;
+                    error_message.error = Some(message.clone());
+                    self.messages.push(error_message);
+                }
                 self.status = TurnStatus::Idle;
             }
             SpikeEvent::SessionDiff { files, .. } => {

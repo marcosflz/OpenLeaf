@@ -4947,6 +4947,7 @@ dependencies = [
 name = "lsx-document"
 version = "0.3.2"
 dependencies = [
+ "serde",
  "serde_json",
  "similar",
  "thiserror 2.0.21",

@@ -116,9 +116,10 @@ export const HIGHLIGHTS: [string, string][] = [
   ["lightgray", "Gris claro"],
 ];
 
-/** Letras que se pueden elegir. Las tres funcionan en cualquier instalación de LaTeX. */
+/** Letras que se pueden elegir. Todas funcionan en cualquier instalación de LaTeX. */
 export const FONTS: [string, string, string][] = [
   ["modern", "Latin Modern", "font-modern"],
+  ["sans", "LM Sans", "font-sans"],
   ["times", "Times", "font-times"],
   ["helvetica", "Helvetica", "font-helvetica"],
 ];

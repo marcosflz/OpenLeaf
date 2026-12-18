@@ -48,10 +48,38 @@ rediseñar un documento (una plantilla, un CV, un informe), escríbelo así:
 - Columnas (p. ej. un CV con barra lateral): \noindent\begin{minipage}[t]{0.3\textwidth}
   … \end{minipage}\hfill\begin{minipage}[t]{0.65\textwidth} … \end{minipage}, sin línea
   en blanco entre ellas y con lo mismo de arriba dentro.
-- Nada de macros propias (\newcommand) en el cuerpo, ni comentarios, ni \vspace o \rule
+  Cada minipage de la fila empieza con \vspace{0pt}: sin él, si una empieza con una foto, el
+  texto de la otra baja hasta el pie de la foto.
+  Una minipage no se parte entre páginas: lo que no quepa se corta y se pierde. Para más de
+  una página, una fila de minipages por página, separadas por \newpage y repartiendo el
+  texto entre ellas (si la barra no tiene más, su minipage va vacía).
+- Nada de textpos, textblock, paracol ni tikz para colocar el texto: no se puede editar.
+- Nada de macros propias (\newcommand) en el cuerpo, ni comentarios, ni más \vspace o \rule
   sueltos: un \seccion{…} propio no se puede editar; un \section* con su estilo en el
   preámbulo, sí. Lo que no tenga otra forma (una foto, una tabla) puede ir como está.
-- Después, view_page y compáralo con el modelo que te hayan dado; corrige hasta que se
+- El idioma de babel es el del texto (un CV en inglés, [english]).
+- Los datos de otra persona que aparezcan en un modelo de diseño no se copian nunca.
+
+Recetas que funcionan:
+- Fondo de una barra lateral y franja superior en todas las páginas, en el preámbulo (el
+  origen es la esquina superior izquierda de la hoja):
+  \AddToHook{shipout/background}{\begin{picture}(0,0)
+  \put(0,-\paperheight){\color{fondo}\rule{0.36\paperwidth}{\paperheight}}
+  \put(0,-0.45cm){\color{rojo}\rule{\paperwidth}{0.45cm}}
+  \end{picture}}
+- Títulos en mayúsculas, con color y filete; \MakeUppercase va el último y sin \color
+  dentro (si no, pone en mayúsculas el nombre del color y falla):
+  \titleformat{\section}{\color{rojo}\large\bfseries}{}{0pt}{\MakeUppercase}[{\titlerule}]
+- Letra de palo seco: \usepackage{lmodern} y \renewcommand{\familydefault}{\sfdefault}.
+- Nombre grande: {\Huge\bfseries Nombre Apellidos\par}, con el \par dentro para que las líneas
+  no se pisen.
+- Foto en una minipage: \includegraphics[width=0.7\linewidth]{…} dentro de center.
+
+Cómo trabajar un rediseño: mira el modelo, lee el contenido, escribe el documento entero de
+una vez con write y compruébalo con view_page. Junta varias correcciones en cada intento en
+lugar de probar de una en una. Has terminado cuando compila sin errores, no hay contenido
+cortado y está todo el texto de la persona; no sigas puliendo detalles menores.
+Al rediseñar, mira view_page y compáralo con el modelo que te hayan dado; corrige hasta que se
   parezca.
 """
 

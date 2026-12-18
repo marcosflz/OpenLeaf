@@ -14,6 +14,10 @@
 @font-face { font-family: TeXGyreHeros; src: url(./assets/fonts/texgyreheros-bold.otf); font-weight: 700; }
 @font-face { font-family: TeXGyreHeros; src: url(./assets/fonts/texgyreheros-italic.otf); font-style: italic; }
 @font-face { font-family: TeXGyreHeros; src: url(./assets/fonts/texgyreheros-bolditalic.otf); font-weight: 700; font-style: italic; }
+@font-face { font-family: LMSans; src: url(./assets/fonts/lmsans10-regular.otf); }
+@font-face { font-family: LMSans; src: url(./assets/fonts/lmsans10-bold.otf); font-weight: 700; }
+@font-face { font-family: LMSans; src: url(./assets/fonts/lmsans10-oblique.otf); font-style: italic; }
+@font-face { font-family: LMSans; src: url(./assets/fonts/lmsans10-boldoblique.otf); font-weight: 700; font-style: italic; }
 @font-face { font-family: LMMono; src: url(./assets/fonts/lmmono10-regular.otf); }
 
 .light {
@@ -224,9 +228,17 @@ kbd { font: 12px "Segoe UI Variable Text", "Segoe UI"; color: var(--muted); }
 .page-text .l1 { counter-increment: l1; counter-reset: l2 l3; font-size: calc(var(--x-large) * var(--scale, 1)); line-height: calc(1.25 * var(--stretch, 1)); margin-top: 1.15em; }
 .page-text .l2 { counter-increment: l2; counter-reset: l3; font-size: calc(var(--large) * var(--scale, 1)); line-height: calc(1.167 * var(--stretch, 1)); margin-top: 1.2em; }
 .page-text .l3 { counter-increment: l3; font-size: 1em; line-height: var(--line); margin-top: 1.35em; }
+/* Lo que `titlesec` diga de cada nivel (views.tsx); el color elegido en Diseño manda. */
+.page-text :is(.l1, .l2, .l3) { background-repeat: no-repeat; background-position: bottom; background-size: 100% .6px; }
+.page-text .l1 { font-size: calc(var(--h1-size, var(--x-large)) * var(--scale, 1)); font-weight: var(--h1-weight, 700); font-style: var(--h1-style, normal); text-transform: var(--h1-case, none); text-align: var(--h1-align, left); color: var(--headings-color, var(--h1-color, inherit)); background-image: var(--h1-rule, none); }
+.page-text .l2 { font-size: calc(var(--h2-size, var(--large)) * var(--scale, 1)); font-weight: var(--h2-weight, 700); font-style: var(--h2-style, normal); text-transform: var(--h2-case, none); text-align: var(--h2-align, left); color: var(--headings-color, var(--h2-color, inherit)); background-image: var(--h2-rule, none); }
+.page-text .l3 { font-size: calc(var(--h3-size, var(--font)) * var(--scale, 1)); font-weight: var(--h3-weight, 700); font-style: var(--h3-style, normal); text-transform: var(--h3-case, none); text-align: var(--h3-align, left); color: var(--headings-color, var(--h3-color, inherit)); background-image: var(--h3-rule, none); }
 .page-text .plain { counter-increment: none; }
 .page-text :is(.l1, .l2, .l3):not(.plain)::before { margin-right: 1em; }
 .page-text .l0:not(.plain)::before { content: var(--chapter) " " counter(l0); display: block; font-size: .833em; margin-bottom: .95em; }
+.page-text .l1:not(.plain)::before { display: var(--h1-number, inline); }
+.page-text .l2:not(.plain)::before { display: var(--h2-number, inline); }
+.page-text .l3:not(.plain)::before { display: var(--h3-number, inline); }
 .page-text .l1:not(.plain)::before { content: counter(l1) var(--dot); }
 .page-text .l2:not(.plain)::before { content: counter(l1) "." counter(l2) var(--dot); }
 .page-text .l3:not(.plain)::before { content: counter(l1) "." counter(l2) "." counter(l3) var(--dot); }
@@ -246,9 +258,9 @@ kbd { font: 12px "Segoe UI Variable Text", "Segoe UI"; color: var(--muted); }
 /* Las clases con capítulos lo ponen en su propia hoja, a todo el ancho y con letra normal. */
 .page:not(.chapters) .abstract { margin-inline: var(--list); font-size: var(--small); --line: var(--small-line); }
 .page-text blockquote { margin: .8em var(--list) 0; }
-.page-text :is(ul, ol) { margin: .65em 0 0; padding: 0 0 0 var(--list); list-style: none; }
+.page-text :is(ul, ol) { margin: var(--list-top, .65em) 0 0; padding: 0 0 0 var(--list-left, var(--list)); list-style: none; }
 .page-text :is(ul, ol) :is(ul, ol) { padding-left: var(--sublist); margin-top: .3em; }
-.page-text li { margin: .65em 0 0; position: relative; counter-increment: item; }
+.page-text li { margin: var(--list-item, .65em) 0 0; position: relative; counter-increment: item; }
 .page-text li li { margin-top: .3em; }
 .page-text li:first-child { margin-top: 0; }
 .page-text :is(ul, ol) { counter-reset: item; }
@@ -265,6 +277,8 @@ kbd { font: 12px "Segoe UI Variable Text", "Segoe UI"; color: var(--muted); }
 .page-text .silent { height: 0; margin: 0 !important; }
 .silent > * { position: absolute !important; right: calc(100% + 10px); top: 0; width: max-content; max-width: 90px; max-height: 22px; overflow: hidden; margin: 0 !important; padding: 1px 5px !important; opacity: .75; }
 .silent pre { display: none; }
+/* La hoja nueva ya se ve; el rótulo, con las marcas de formato. */
+.page:not(.show-marks) .silent > .page-break { display: none; }
 .silent > .page-break { left: 0; right: 0; top: -9px; width: auto; max-width: none; padding: 0 !important; }
 .page-text code { font-family: LMMono, monospace; }
 /* Otra fuente con otras medidas no debe separar las líneas. */
@@ -405,6 +419,7 @@ kbd { font: 12px "Segoe UI Variable Text", "Segoe UI"; color: var(--muted); }
 .size-list { max-height: 320px; }
 .font-times { font-family: TeXGyreTermes, serif; }
 .font-helvetica { font-family: TeXGyreHeros, sans-serif; }
+.font-sans { font-family: LMSans, sans-serif; }
 .font-modern { font-family: LM, serif; }
 .find-option { min-width: 28px; padding: 0 4px; font-size: 12px; }
 .find-option.whole { text-decoration: underline; }
@@ -465,13 +480,21 @@ kbd { font: 12px "Segoe UI Variable Text", "Segoe UI"; color: var(--muted); }
 .page-text .review-changed { box-shadow: -14px 0 0 -11px #c8620e; }
 .page-text :is(.review-changed, .review-removed-block, .review-added-block).active { outline: 1px dashed var(--acc); outline-offset: 3px; }
 .dark .page-text .review-removed { color: #ff99a4; }
+/* Partes rehechas enteras: se lee la propuesta tal como quedará, con lo anterior plegado. */
+.page-text .review-folded { display: none; }
+.page-text .review-added-block.rewrite { background: none; }
+.review-old-toggle { display: block; margin: 0 0 8px; padding: 2px 10px; border: 1px solid var(--control-line); border-radius: 4px; background: var(--card); color: var(--fg); font: 12px/1.6 "Segoe UI Variable Text", "Segoe UI"; cursor: pointer; }
+.review-old-toggle:hover { background: var(--hover); }
+.page:has(> div > .loose) { background: var(--page); outline: 1px solid var(--page-line); box-shadow: 0 2px 10px #00000024; }
+.page:has(> div > .loose) .sheet-back { display: none; }
 .review-buttons { position: absolute; right: calc(-1 * var(--left) + 8px); display: inline-flex; gap: 2px; margin-top: -2px; z-index: 2; text-indent: 0; font: 13px "Segoe UI Variable Text", "Segoe UI"; }
 .review-buttons button { width: 24px; height: 22px; padding: 0; border: 1px solid var(--control-line); border-radius: 4px; background: var(--card); color: var(--fg); cursor: pointer; line-height: 1; }
 .review-buttons button:first-child { color: var(--green); }
 .review-buttons button:hover { background: var(--hover); }
 .page-text[contenteditable="false"] { cursor: default; }
 .review-bar {
-  position: absolute; left: calc((100% - 360px) / 2); bottom: 18px; transform: translateX(-50%); z-index: 5;
+  /* Cuelga del panel: se centra en lo que queda a su izquierda. */
+  position: absolute; left: calc((100% - 100vw) / 2); bottom: 18px; width: max-content; transform: translateX(-50%); z-index: 5;
   display: flex; align-items: center; gap: 6px; padding: 6px 8px; border-radius: 8px;
   background: var(--status); box-shadow: 0 4px 16px #00000038; border: 1px solid var(--line);
 }
@@ -492,6 +515,13 @@ kbd { font: 12px "Segoe UI Variable Text", "Segoe UI"; color: var(--muted); }
 /* Columnas (minipage seguidas): cajas en fila, como en el PDF. Los separadores no se ven. */
 .page-text .columns { display: flex; justify-content: space-between; align-items: flex-start; gap: 0; }
 .page-text .columns > [data-spacer] { display: none; }
+.page-text :is(.box, .review-added-block) [data-spacer] { height: var(--space, 0); margin: 0; }
+.page-text :is(.box, .review-added-block) [data-spacer] > * { display: none; }
+.real-image { line-height: 0; }
+.real-image.centered { text-align: center; }
+.real-image img { max-width: 100%; }
+.real-image.inline img { vertical-align: bottom; }
+.real-image small { display: block; margin-top: .6em; text-align: center; line-height: 1.3; }
 .page-text .columns > .box { flex: 0 0 auto; min-width: 0; box-sizing: border-box; }
 .page-text .columns > .box:not([data-width]) { flex: 1 1 0; }
 .page-text .box > :first-child { margin-top: 0; }

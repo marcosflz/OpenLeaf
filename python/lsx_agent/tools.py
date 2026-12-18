@@ -236,9 +236,11 @@ def build_tools(
     read_only: bool = False,
     show: Callable[[list[dict[str, str]]], str] | None = None,
     python_dir: Path | None = None,
+    hurry: Callable[[], str] = lambda: "",
 ) -> list[FunctionTool]:
     """``show``: registra imágenes para el modelo y devuelve la marca que las sitúa en el
-    resultado. ``python_dir``: datos de uv; sin él no hay herramienta ``python``."""
+    resultado. ``python_dir``: datos de uv; sin él no hay herramienta ``python``.
+    ``hurry``: aviso para el modelo cuando queda poco del turno."""
 
     def list_files(path: str = ".", offset: int = 0, limit: int = 200) -> str:
         """Lista archivos del proyecto (recursivo, paginado). Omite .git y credenciales."""
@@ -317,7 +319,8 @@ def build_tools(
     async def compile(file: str = "", engine: str = "pdflatex") -> dict[str, Any]:
         """Compila con latexmk (pdflatex|xelatex|lualatex). Devuelve errores con archivo:línea,
         archivos/paquetes que faltan y la cola del log. Sin `file` usa main.tex."""
-        return await latex.compile_project(ws.root, file or None, engine)
+        result = await latex.compile_project(ws.root, file or None, engine)
+        return {**result, "turno": hurry()} if hurry() else result
 
     def log(lines: int = 120) -> str:
         """Últimas líneas del .log de la última compilación."""
@@ -388,8 +391,8 @@ def build_tools(
             return f"El documento tiene {total} páginas; no hay página {page}"
         last = page + len(images) - 1
         pages = f"Página {page}" if last == page else f"Páginas {page}–{last}"
-        state = "" if result.get("ok") else " (compila con errores; revisa compile)"
-        return shown(images, f"{pages} de {total}{state}:")
+        notes = "\n".join(filter(None, (latex.problems(result), hurry())))
+        return shown(images, f"{notes}\n\n{pages} de {total}:" if notes else f"{pages} de {total}:")
 
     async def python(script: str, packages: list[str] | None = None) -> str:
         """Ejecuta un script de Python 3.12 en la carpeta del proyecto (con uv). Para gráficas

@@ -12,7 +12,7 @@ import {
 } from "@fluentui/react-icons";
 import { listen } from "@tauri-apps/api/event";
 import { type ClipboardEvent, type DragEvent, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { api, type Assistant, type DocumentInfo, type Opened, type PreviewState } from "../api";
+import { api, type Assistant, type DocumentInfo, type Layout, type Opened, type PreviewState } from "../api";
 import { diffLines, hunks } from "../editor/diff";
 import type { PageEditor } from "../editor/editor";
 
@@ -23,6 +23,8 @@ interface Props {
   autosave: boolean;
   onApplied(opened: Opened): void;
   onNotice(text: string): void;
+  /** Aspecto con el que se enseña una propuesta que rehace el documento; `null` al acabar. */
+  onProposed(layout: Layout | null): void;
   onClose(): void;
   onError(error: unknown): void;
 }
@@ -57,13 +59,19 @@ const hasFiles = (event: DragEvent) => event.dataTransfer.types.includes("Files"
 
 let pendingKeys = 0;
 
+/** Negrita y código del Markdown que escriben los modelos. */
+const formatted = (text: string) =>
+  text.split(/(\*\*[^*\n]+\*\*|`[^`\n]+`)/).map((part, i) =>
+    i % 2 === 0 ? part : part.startsWith("`") ? <code key={i}>{part.slice(1, -1)}</code> : <strong key={i}>{part.slice(2, -2)}</strong>,
+  );
+
 const SUGGESTIONS = [
   "Revisa la ortografía y el estilo del documento.",
   "Resume el documento en un párrafo al principio.",
   "Mejora la redacción de la introducción.",
 ];
 
-export function AssistantPane({ info, editor, preview, autosave, onApplied, onNotice, onClose, onError }: Props) {
+export function AssistantPane({ info, editor, preview, autosave, onApplied, onNotice, onProposed, onClose, onError }: Props) {
   const [state, setState] = useState<Assistant | null>(null);
   const [text, setText] = useState("");
   const [applying, setApplying] = useState(false);
@@ -139,6 +147,9 @@ export function AssistantPane({ info, editor, preview, autosave, onApplied, onNo
     (listener) => editor.onReview(listener),
     () => editor.reviewing(),
   );
+  useEffect(() => {
+    if (!review) onProposed(null);
+  }, [review]);
   const reviewed = useRef<string | null>(null);
   /** Se está aceptando o descartando todo: no hace falta cerrar la revisión por separado. */
   const closing = useRef(false);
@@ -154,8 +165,11 @@ export function AssistantPane({ info, editor, preview, autosave, onApplied, onNo
     reviewed.current = main.after;
     closing.current = false;
     let current = true;
-    void api.pageOf(main.after).then((page) => {
-      if (current && editor.review(page) === 0 && !preambleChanged && !others.length) {
+    void api.pageOf(main.after).then(({ page, layout }) => {
+      if (!current) return;
+      const count = editor.review(page);
+      if (editor.rewriting()) onProposed(layout);
+      if (count === 0 && !preambleChanged && !others.length) {
         void api.assistantDo(id, "settle").catch(onError);
       }
     }, onError);
@@ -350,7 +364,7 @@ export function AssistantPane({ info, editor, preview, autosave, onApplied, onNo
                 ))}
               </ul>
             )}
-            {message.text && <div className="assistant-text">{message.text}</div>}
+            {message.text && <div className="assistant-text">{message.user ? message.text : formatted(message.text)}</div>}
             {message.tools.length > 0 && (
               <ul className="assistant-tools">
                 {message.tools.map((tool, k) => (

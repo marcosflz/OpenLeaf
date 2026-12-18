@@ -119,6 +119,10 @@ impl Parser<'_> {
             } else if byte == b'%' {
                 comments = true;
                 pos = scan::comment_end(s, pos).min(range.end);
+            } else if let Some(("par", end)) = scan::command(s, pos) {
+                // Entre párrafos separa igual que la línea en blanco: se queda en el archivo
+                // y la página no lo enseña.
+                pos = end.min(range.end);
             } else {
                 let (block, end) = self.block(pos, range.end);
                 out.push((block, pos..end));
@@ -149,6 +153,12 @@ impl Parser<'_> {
                 Block::Title { .. } => LeafKind::Title,
                 // Línea en blanco: LaTeX la imprime como un párrafo más.
                 Block::Raw(_) if crate::pm::is_blank_line(block) => LeafKind::Paragraph,
+                Block::Box { env, .. } if env.is_empty() => {
+                    if let Some((inner, _)) = self.group(range.start, range.end) {
+                        self.leaves(&self.range(inner).0, out);
+                    }
+                    continue;
+                }
                 Block::Raw(_) | Block::Box { .. } => LeafKind::Raw,
                 Block::List { .. } | Block::Quote(_) | Block::Abstract(_) => {
                     let Some((name, start)) = scan::environment(self.s, range.start, "begin")
@@ -208,6 +218,20 @@ impl Parser<'_> {
                 return found;
             }
         }
+        if let Some((inner, end)) = self.group(at, limit)
+            && let Some(blocks) = self.contents(inner.clone())
+            && blocks
+                .iter()
+                .any(|(block, _)| !matches!(block, Block::Raw(_)))
+            && !matches!(blocks.as_slice(), [(Block::Paragraph { .. }, _)])
+        {
+            let block = Block::Box {
+                env: String::new(),
+                args: s[at + 1..inner.start].trim().to_string(),
+                blocks: without_ranges(blocks),
+            };
+            return (block, end);
+        }
         let end = self.paragraph_end(at, limit);
         let text = s[at..end].trim_end();
         let end = at + text.len();
@@ -219,10 +243,32 @@ impl Parser<'_> {
             InlineKind::Break => false,
         });
         if text_or_math {
+            // El espacio vertical que precede al texto va aparte: no es parte del párrafo.
+            if let Some(skip) = vertical_skips(text) {
+                return (self.raw(at..at + skip), at + skip);
+            }
             (Block::paragraph(content), end)
         } else {
             (self.raw(at..end), end)
         }
+    }
+
+    /// Grupo que empieza cambiando la letra (`{\small …}`): lo que hay tras esas órdenes, y su fin.
+    fn group(&self, at: usize, limit: usize) -> Option<(Range<usize>, usize)> {
+        let s = self.s;
+        let end = scan::group_end(s, at).filter(|end| *end <= limit && s[at..].starts_with('{'))?;
+        let mut from = skip_spaces(s, at + 1);
+        let start = from;
+        while let Some((name, after)) = scan::command(s, from) {
+            let after = match name {
+                "color" => color(s, after)?.1,
+                "bfseries" | "bf" | "itshape" | "it" => after,
+                _ if SIZES.contains(&name) || OTHERS.contains(&name) => after,
+                _ => break,
+            };
+            from = skip_spaces(s, after);
+        }
+        (from > start && from < end).then_some((from..end - 1, end))
     }
 
     fn heading(&self, level: u8, mut at: usize, limit: usize) -> Option<(Block, usize)> {
@@ -284,7 +330,12 @@ impl Parser<'_> {
                 if after > inner.end {
                     return None;
                 }
-                let blocks = without_ranges(self.contents(after..inner.end)?);
+                // Vacía reserva el hueco de su columna (la barra lateral de la segunda hoja).
+                let blocks = if s[after..inner.end].trim().is_empty() {
+                    Vec::new()
+                } else {
+                    without_ranges(self.contents(after..inner.end)?)
+                };
                 Some(Block::Box {
                     env: name.to_string(),
                     args: s[inner.start..after].to_string(),
@@ -389,12 +440,46 @@ impl Parser<'_> {
                 }
             }
             pos = match byte {
-                b'{' => scan::group_end(s, pos).unwrap_or(pos + 1),
+                b'{' => {
+                    let end = scan::group_end(s, pos).unwrap_or(pos + 1);
+                    // `{\Huge … \par}` acaba el párrafo aunque no haya línea en blanco.
+                    if end <= limit && closes_paragraph(&s[pos..end]) {
+                        return end;
+                    }
+                    end
+                }
                 _ => scan::step(s, pos),
             };
         }
         pos.min(limit)
     }
+}
+
+/// Grupo cuya última orden es `\par`.
+fn closes_paragraph(group: &str) -> bool {
+    group
+        .strip_suffix('}')
+        .and_then(|inner| inner.trim_end().strip_suffix("\\par"))
+        .is_some_and(|before| !before.ends_with('\\'))
+}
+
+/// Fin de los `\vspace{…}`, `\medskip`… con los que empieza un texto, si los hay.
+fn vertical_skips(s: &str) -> Option<usize> {
+    let mut end = None;
+    let mut pos = 0;
+    while let Some((name, after)) = scan::command(s, pos) {
+        let after = match name {
+            "smallskip" | "medskip" | "bigskip" => after,
+            "vspace" => {
+                let after = after + usize::from(s[after..].starts_with('*'));
+                scan::argument(s, after)?.1
+            }
+            _ => break,
+        };
+        end = Some(after);
+        pos = skip_spaces(s, after);
+    }
+    end
 }
 
 fn without_ranges(blocks: Placed) -> Vec<Block> {

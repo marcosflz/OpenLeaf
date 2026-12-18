@@ -12,6 +12,7 @@ import asyncio
 import json
 import logging
 import sys
+import time
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -38,6 +39,9 @@ log = logging.getLogger("lsx_agent")
 APP_NAME = "latex-studio"
 USER_ID = "local"
 TOOL_OUTPUT_CHARS = 4000
+#: Límites de un turno. Rehacer un documento entero ronda las 15 llamadas.
+MAX_TURNS = 40
+TURN_SECONDS = 1500
 
 ModelFactory = Callable[[str, str], BaseLlm]
 
@@ -63,6 +67,34 @@ class Turn:
     task: asyncio.Task[None] | None = None
     # Imágenes adjuntas al mensaje: {"media_type", "data" en base64}.
     images: list[dict[str, str]] = field(default_factory=list)
+    started: float = field(default_factory=time.monotonic)
+
+    def hurry(self) -> str:
+        """Aviso al modelo cuando se acaba el turno: mejor terminar bien que a medias."""
+        left = TURN_SECONDS - (time.monotonic() - self.started)
+        if left > TURN_SECONDS * 0.3 and len(self.tools) < MAX_TURNS * 0.7:
+            return ""
+        return (
+            "QUEDA POCO DE ESTE TURNO: no empieces nada nuevo. Deja el documento compilando sin "
+            "errores y sin contenido cortado, y resume qué falta."
+        )
+
+
+# Textos de nas-adk al agotar el turno → lo que lee la persona.
+_LIMITS = {
+    "deadline exceeded": "El asistente ha parado porque el encargo era largo y se acabó su tiempo",
+    "budget exhausted": "El asistente ha parado porque el encargo necesitaba demasiados pasos",
+}
+
+
+def readable_error(error: str) -> str:
+    for text, spanish in _LIMITS.items():
+        if text in error.lower():
+            return (
+                f"{spanish}. Lo que llevaba hecho está en los cambios propuestos; "
+                "si falta algo, pídele que continúe."
+            )
+    return error
 
 
 class PermissionPolicy(BaseCallback):
@@ -339,6 +371,7 @@ class AgentServer:
                     read_only=agent_name == "ask",
                     show=model.show,
                     python_dir=self.data_dir / "python",
+                    hurry=turn.hurry,
                 ),
             )
             runner = Runner(
@@ -348,9 +381,9 @@ class AgentServer:
                 callbacks=[PermissionPolicy(self, turn)],
                 max_context_tokens=120_000,
                 max_tool_result_chars=16_000,
-                max_model_calls=40,
-                max_turns=30,
-                timeout=900,
+                max_model_calls=MAX_TURNS + 10,
+                max_turns=MAX_TURNS,
+                timeout=TURN_SECONDS,
             )
             resume: list[ResumeEntry] | None = None
             message: str | None = text
@@ -366,7 +399,7 @@ class AgentServer:
                         if event.status == "interrupted":
                             interrupts = list(event.metrics.get("interrupts", []))
                         elif event.status in ("error", "budget_exhausted"):
-                            error = event.content or event.status
+                            error = readable_error(event.content or event.status)
                     else:
                         self._on_event(turn, event)
                 if not interrupts:
@@ -377,7 +410,7 @@ class AgentServer:
             error = "Turno cancelado"
         except Exception as exc:
             log.exception("turno")
-            error = str(exc) or type(exc).__name__
+            error = readable_error(str(exc) or type(exc).__name__)
         finally:
             self._close_parts(turn, error)
             assistant["time"]["completed"] = now_ms()

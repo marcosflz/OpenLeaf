@@ -5,7 +5,7 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io;
 use std::path::{Path, PathBuf};
 
-use lsx_document::{Document, Settings};
+use lsx_document::{Document, HeadingStyle, ListStyle, Settings};
 use serde::Serialize;
 use serde_json::Value;
 
@@ -54,6 +54,15 @@ pub struct DocumentInfo {
     pub layout: Layout,
 }
 
+/// Archivo `name` de `folder`, si la ruta no se sale de ella.
+pub fn inside(folder: &Path, name: &str) -> Option<PathBuf> {
+    let safe = !name.is_empty()
+        && Path::new(name)
+            .components()
+            .all(|part| matches!(part, std::path::Component::Normal(_)));
+    safe.then(|| folder.join(name))
+}
+
 /// Aspecto que se deduce del preámbulo.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Layout {
@@ -67,6 +76,10 @@ pub struct Layout {
     pub language: Option<String>,
     /// Letra: `modern`, `times`, `helvetica` u `other`.
     pub font: Option<String>,
+    /// Títulos con el aspecto que les da el propio documento (`titlesec`).
+    pub headings: Vec<HeadingStyle>,
+    /// Listas con los espacios que fija el propio documento (`enumitem`).
+    pub lists: Option<ListStyle>,
     /// Cuerpo de la clase, si se puede cambiar.
     pub size: Option<u8>,
     pub spacing: Option<String>,
@@ -159,6 +172,8 @@ impl Layout {
             spanish: language.as_deref() == Some("es"),
             language,
             font: family,
+            headings: document.heading_styles(),
+            lists: document.list_style(),
             size,
             spacing,
         }
@@ -412,11 +427,7 @@ impl Session {
 
     /// Ruta de un archivo del documento, sin salir de su carpeta.
     pub fn resource(&self, name: &str) -> Option<PathBuf> {
-        let safe = !name.is_empty()
-            && Path::new(name)
-                .components()
-                .all(|part| matches!(part, std::path::Component::Normal(_)));
-        safe.then(|| self.files.join(name))
+        inside(&self.files, name)
     }
 
     /// Los recursos viajan dentro de un `.leaf` (o del borrador), no en una carpeta ajena.
@@ -688,8 +699,13 @@ fn read(path: &Path) -> Result<String> {
 }
 
 /// Página de un texto que no se aplica.
+/// Con el aspecto que tendría.
 pub fn page_of(text: &str) -> Result<Value> {
-    Ok(parse(text.to_string())?.to_pm())
+    let document = parse(text.to_string())?;
+    Ok(serde_json::json!({
+        "page": document.to_pm(),
+        "layout": Layout::read(&document),
+    }))
 }
 
 fn parse(text: String) -> Result<Document> {

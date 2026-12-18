@@ -236,3 +236,17 @@ async def test_prompt_without_images_sends_only_text(harness: Harness) -> None:
     await harness.finish(sid)
     user = [m for m in harness.model.requests[0].messages if m.get("role") == "user"][-1]
     assert "images" not in user
+
+
+def test_limites_del_turno_en_espanol() -> None:
+    import time
+
+    from lsx_agent.server import TURN_SECONDS, Turn, readable_error
+
+    for raw in ("Execution deadline exceeded", "Agent turn budget exhausted"):
+        assert "pídele que continúe" in readable_error(raw)
+    assert readable_error("otra cosa") == "otra cosa"
+    turn = Turn("s", "m", None, "p", "m")  # type: ignore[arg-type]
+    assert turn.hurry() == ""
+    turn.started = time.monotonic() - TURN_SECONDS * 0.8
+    assert "QUEDA POCO" in turn.hurry()

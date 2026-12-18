@@ -1,7 +1,7 @@
 // Coloca cada párrafo donde lo pone LaTeX. Las posiciones llegan con cada compilación
 // (`src-tauri/src/flow.rs`); entre una y otra, la página fluye como un editor normal.
 import type { Node } from "prosemirror-model";
-import { Plugin, PluginKey, type Transaction } from "prosemirror-state";
+import { type EditorState, Plugin, PluginKey, type Transaction } from "prosemirror-state";
 import { Decoration, DecorationSet, type EditorView } from "prosemirror-view";
 import type { Area, Flow, Place } from "../api";
 import { pageUrl } from "../api";
@@ -67,6 +67,9 @@ interface FlowState {
   height: number;
   set: DecorationSet;
 }
+
+/** Clase de la página cuando no sigue las hojas del PDF. */
+export const LOOSE = "loose";
 
 const key = new PluginKey<FlowState>("flow");
 const EMPTY: FlowState = { marks: [], lines: [], gaps: [], height: 0, set: DecorationSet.empty };
@@ -304,11 +307,12 @@ function next(tr: Transaction, old: FlowState): FlowState {
   return { marks, lines, gaps, height: old.height, set };
 }
 
-export const flowPlugin = (): Plugin<FlowState> =>
+/** `loose`: la página enseña otra cosa (una propuesta entera) y lo medido no le sirve. */
+export const flowPlugin = (loose: (state: EditorState) => boolean = () => false): Plugin<FlowState> =>
   new Plugin<FlowState>({
     key,
     state: { init: () => EMPTY, apply: next },
-    props: { decorations: (state) => key.getState(state)?.set },
+    props: { decorations: (state) => (loose(state) ? null : key.getState(state)?.set) },
   });
 
 /** Recorte del PDF asociado a un bloque protegido, si sigue vigente. */
@@ -494,6 +498,7 @@ function picture(latex: string, areas: Area[], tops: number[], sheets: Sheets): 
 
 /** Aplica la composición de LaTeX. `false` si no corresponde a este contenido. */
 export function place(view: EditorView, sheets: Sheets): boolean {
+  if (view.dom.classList.contains(LOOSE)) return true; // Se coloca al acabar la revisión.
   const { flow, heights } = sheets;
   const { doc } = view.state;
   const all = leaves(doc);

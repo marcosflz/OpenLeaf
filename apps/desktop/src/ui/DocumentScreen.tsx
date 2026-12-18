@@ -39,7 +39,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { api, type AppError, type DocumentInfo, errorOf, type Opened, type PreviewState } from "../api";
+import { api, type AppError, type DocumentInfo, errorOf, type Layout, type Opened, type PreviewState } from "../api";
 import { commands, setDocument, setStyle, toggleList } from "../editor/commands";
 import { type MistakeMenu, PageEditor } from "../editor/editor";
 import type { SpellingStatus } from "../editor/spelling";
@@ -86,6 +86,13 @@ export function DocumentScreen({ opened, onClosed, onOptions }: Props) {
   const [spelling, setSpelling] = useState<SpellingStatus>("off");
   const [mistake, setMistake] = useState<MistakeMenu | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  useEffect(() => {
+    if (!notice) return;
+    const timer = setTimeout(() => setNotice(null), 8000);
+    return () => clearTimeout(timer);
+  }, [notice]);
+  /** Aspecto de la propuesta que se revisa, si rehace el documento. */
+  const [proposed, setProposed] = useState<Layout | null>(null);
   const [assistantOpen, setAssistantOpen] = useState(false);
   const [marking, setMarking] = useState(true);
   const [zoom, setZoom] = useState(100);
@@ -798,12 +805,16 @@ export function DocumentScreen({ opened, onClosed, onOptions }: Props) {
         <div className={`scroller ${mode === "split" ? "half" : ""}`} hidden={!paged}>
           <div
             style={{
-              ...pageStyle({ ...info.layout, language, font: bar?.settings.font ?? info.layout.font }, ready, zoom / 100),
-              ...(headings ? { "--headings-color": `#${headings}` } : {}),
+              ...(proposed
+                ? pageStyle(proposed, null, zoom / 100)
+                : pageStyle({ ...info.layout, language, font: bar?.settings.font ?? info.layout.font }, ready, zoom / 100)),
+              ...(headings && !proposed ? { "--headings-color": `#${headings}` } : {}),
             }}
             className={`page ${chapters ? "chapters" : ""} ${marksVisible ? "show-marks" : ""} ${
               spanish ? "spanish" : ""
-            } ${headings ? "colored-headings" : ""}`}
+            } ${
+              headings || (proposed ?? info.layout).headings.some(({ color }) => color) ? "colored-headings" : ""
+            }`}
             onMouseDown={(event) => {
               // Pulsar en los márgenes no quita el cursor de la página.
               if ((event.target as Element).closest(".page-text")) return;
@@ -836,6 +847,7 @@ export function DocumentScreen({ opened, onClosed, onOptions }: Props) {
             autosave={getPrefs().autosave}
             onApplied={(opened) => update(opened.info)}
             onNotice={setNotice}
+            onProposed={setProposed}
             onClose={() => setAssistantOpen(false)}
             onError={fail}
           />

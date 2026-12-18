@@ -34,8 +34,8 @@ pub use engine::{
     PackageInstallStage, TexLiveEngine,
 };
 pub use logparse::{
-    Diagnostic, DiagnosticKind, DiagnosticSeverity, LogHint, MAX_LOG_BYTES, parse_bib_log,
-    parse_log, parse_stdout_stream,
+    Diagnostic, DiagnosticKind, DiagnosticSeverity, LogHint, MAX_LOG_BYTES, cut_pages,
+    parse_bib_log, parse_log, parse_stdout_stream,
 };
 pub use mainfile::detect_main;
 pub use queue::{CompileController, CompileState, QueueStatus};

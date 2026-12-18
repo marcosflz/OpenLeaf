@@ -1,8 +1,9 @@
 // Vistas de solo lectura: impresión (PDF real) y código.
 import { Spinner } from "@fluentui/react-components";
 import type { CSSProperties } from "react";
-import { type Layout, pageUrl, type PreviewState } from "../api";
+import { bandsUrl, type Layout, pageUrl, type PreviewState } from "../api";
 import { layoutUnit, PX, SHEET_GAP, sheetTops, textAreas } from "../editor/flow";
+import { cssColor } from "../editor/schema";
 import { sizeVariables } from "../editor/sizes";
 
 export type Ready = Extract<PreviewState, { state: "ready" }>;
@@ -39,8 +40,29 @@ const LABELS: Record<string, [chapter: string, abstract: string]> = {
 /** Familias de la página: texto, títulos y portada. Helvetica va al 95 %, como `[scaled]{helvet}`. */
 const FAMILIES: Record<string, [body: string, heading: string, display: string, scale: number]> = {
   times: ["TeXGyreTermes", "TeXGyreTermes", "TeXGyreTermes", 1],
+  sans: ["LMSans", "LMSans", "LMSans", 1],
   helvetica: ["TeXGyreHeros", "TeXGyreHeros", "TeXGyreHeros", 0.95],
 };
+
+/** Títulos y listas con el aspecto que les da el documento (`titlesec`, `enumitem`). */
+function ownStyle(layout: Layout): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const { level, color, size, bold, italic, uppercase, unnumbered, rule, align } of layout.headings) {
+    const set = (name: string, value: string) => (out[`--h${level}-${name}`] = value);
+    if (color) set("color", cssColor(color));
+    set("size", `var(--s-${size ?? "normalsize"})`);
+    set("weight", bold ? "700" : "400");
+    if (unnumbered) set("number", "none");
+    if (italic) set("style", "italic");
+    if (uppercase) set("case", "uppercase");
+    if (rule) set("rule", "linear-gradient(currentColor, currentColor)");
+    if (align) set("align", align);
+  }
+  for (const [name, value] of Object.entries(layout.lists ?? {})) {
+    if (value !== null) out[`--list-${name}`] = `${layoutUnit(value * PX)}px`;
+  }
+  return out;
+}
 
 /** Medidas de LaTeX como variables CSS: las reales en cuanto hay una compilación. */
 export function pageStyle(layout: Layout, ready: Ready | null, zoom: number): CSSProperties {
@@ -75,6 +97,7 @@ export function pageStyle(layout: Layout, ready: Ready | null, zoom: number): CS
     ...Object.fromEntries(
       [...Object.entries(points), ...named].map(([name, n]) => [name, `${layoutUnit(n * PX)}px`]),
     ),
+    ...ownStyle(layout),
     "--zoom": zoom,
     "--body": family?.[0] ?? (size === 12 ? "LM12, LM" : "LM"),
     "--heading": family?.[1] ?? "LM12, LM",
@@ -121,6 +144,15 @@ export function SheetBacks({ ready, zoom }: { ready: Ready | null; zoom: number 
           height: height * PDF_PX,
         }}
       >
+        {/* Entre medias escribe la persona: del PDF solo se toma el fondo de una barra lateral. */}
+        {sheet && sheet.bottom > sheet.top + 4 && (
+          <img
+            alt=""
+            loading="lazy"
+            style={{ top: (sheet.top - 1) * PX, height: (sheet.bottom - sheet.top + 2) * PX }}
+            src={bandsUrl(ready.generation, i, sheet.top, sheet.bottom)}
+          />
+        )}
         {strips.map(([from, to]) => (
           <img
             key={from}

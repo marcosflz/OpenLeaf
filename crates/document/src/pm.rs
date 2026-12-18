@@ -80,10 +80,13 @@ fn grouped(inner: &[Block], each: impl Fn(&Block) -> Value) -> Vec<Value> {
     out
 }
 
-/// Ancho de una caja en tanto por ciento del texto, si se escribe así (`{0.3\textwidth}`).
-fn box_width(args: &str) -> Option<f64> {
+/// Ancho de una caja: tanto por ciento del texto (`{0.3\textwidth}`) o su medida (`{50mm}`).
+fn box_width(args: &str) -> Option<Value> {
     let open = args.rfind('{')?;
     let inner = args[open + 1..].strip_suffix('}')?.trim();
+    if valid_length(inner) {
+        return Some(inner.into());
+    }
     let number = ["\\textwidth", "\\linewidth", "\\columnwidth", "\\hsize"]
         .iter()
         .find_map(|unit| inner.strip_suffix(unit))?
@@ -95,7 +98,7 @@ fn box_width(args: &str) -> Option<f64> {
     };
     (0.0..=1.0)
         .contains(&value)
-        .then(|| (value * 1000.0).round() / 10.0)
+        .then(|| ((value * 1000.0).round() / 10.0).into())
 }
 
 fn block(source: &Block) -> Value {
@@ -145,9 +148,18 @@ fn block(source: &Block) -> Value {
             if content.is_empty() {
                 content.push(block(&Block::paragraph(Vec::new())));
             }
+            // Formato de un grupo, para que la página lo muestre.
+            let commands = || args.split('\\').map(str::trim).filter(|_| env.is_empty());
+            let size = commands().rfind(|name| SIZES.contains(name));
+            let color = commands()
+                .filter_map(|name| name.strip_prefix("color{")?.strip_suffix('}'))
+                .next_back();
             json!({
                 "type": "box",
-                "attrs": { "env": env, "args": args, "width": box_width(args) },
+                "attrs": {
+                    "env": env, "args": args, "width": box_width(args),
+                    "size": size, "color": color,
+                },
                 "content": content,
             })
         }
@@ -472,6 +484,11 @@ pub(crate) fn paint(node: &mut Value, colors: &Map<String, Value>) {
                 mark["attrs"]["css"] = css.clone();
             }
         }
+    }
+    if node["type"] == "box"
+        && let Some(css) = node["attrs"]["color"].as_str().and_then(|v| colors.get(v))
+    {
+        node["attrs"]["color"] = css.clone();
     }
     if let Some(children) = node.get_mut("content").and_then(Value::as_array_mut) {
         for child in children {

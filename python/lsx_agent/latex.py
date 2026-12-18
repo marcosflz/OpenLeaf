@@ -26,6 +26,10 @@ _BANG_ERROR = re.compile(r"^! (?P<msg>.+)$")
 _MISSING_FILE = re.compile(r"File [`'](?P<name>[^`']+?)' not found")
 _REQUESTED_PACKAGE = re.compile(r"You have requested package [`'](?P<name>[^`']+)'")
 _UNDEFINED_REF = re.compile(r"LaTeX Warning: (Reference|Citation) [`'][^`']+' .*undefined")
+# Texto que no cabe en la hoja y se pierde por abajo. `hbox` no: solo invade el margen.
+_CUT = re.compile(r"^Overfull \\vbox \((?P<pt>[\d.]+)pt too high\) has occurred while \\output")
+_SHIPPED = re.compile(r"\[(\d+)")
+CUT_MIN_PT = 6.0
 _LINE_HINT = re.compile(r"^l\.(?P<line>\d+)")
 
 
@@ -80,7 +84,45 @@ def parse_log(text: str) -> dict[str, Any]:
         "error_count": len(errors),
         "missing_files": missing,
         "undefined_references": len(_UNDEFINED_REF.findall(text)),
+        "cut_pages": cut_pages(text),
     }
+
+
+def cut_pages(text: str) -> list[dict[str, Any]]:
+    """Hojas cuyo contenido no cabe y se corta, con los centímetros que sobran."""
+    out: list[dict[str, Any]] = []
+    lines = text.splitlines()
+    for index, line in enumerate(lines):
+        match = _CUT.match(line)
+        if not match or float(match["pt"]) < CUT_MIN_PT:
+            continue
+        shipped = next((m for later in lines[index + 1 :] if (m := _SHIPPED.search(later))), None)
+        centimeters = round(float(match["pt"]) / 28.45, 1)
+        out.append({"page": int(shipped[1]) if shipped else None, "excess_cm": centimeters})
+    return out
+
+
+def problems(result: dict[str, Any]) -> str:
+    """Lo que hay que arreglar de una compilación, en pocas líneas. Vacío si está bien."""
+    out: list[str] = []
+    if result.get("errors"):
+        out.append(
+            "ERRORES DE COMPILACIÓN (el PDF puede estar incompleto o sin estilos; "
+            "corrígelos antes de dar nada por terminado):"
+        )
+        for error in result["errors"][:6]:
+            where = f"línea {error['line']}: " if error.get("line") else ""
+            out.append(f"- {where}{error['message']}")
+    if result.get("missing_files"):
+        out.append("Faltan archivos: " + ", ".join(result["missing_files"]))
+    for cut in result.get("cut_pages") or []:
+        page = f"la página {cut['page']}" if cut["page"] else "una página"
+        out.append(
+            f"CONTENIDO CORTADO: en {page} sobran {cut['excess_cm']} cm que no se ven en el PDF. "
+            "Una minipage no se parte entre páginas: reparte el texto en una fila de minipages "
+            "por página, separadas por \\newpage."
+        )
+    return "\n".join(out)
 
 
 def log_tail(text: str, lines: int = LOG_TAIL_LINES) -> str:
@@ -150,7 +192,7 @@ async def compile_project(
     log = read_log_text(main.parent, main) or output
     summary = parse_log(log)
     pdf = main.with_suffix(".pdf")
-    return {
+    result = {
         "ok": code == 0 and summary["error_count"] == 0,
         "exit_code": code,
         "main": main.relative_to(root).as_posix(),
@@ -159,3 +201,4 @@ async def compile_project(
         **summary,
         "log_tail": log_tail(log) if summary["error_count"] or code else "",
     }
+    return {"todo": problems(result), **result}

@@ -104,13 +104,20 @@ estimación de `Layout::read`.
 
 - `minipage` seguidas, con `\noindent`, `\hfill`, `\quad` o `\hspace{…}` entre ellas, forman
   una fila de columnas (`Block::Box`, `model::rows`): en la página son el nodo `columns` con
-  una `box` editable por caja, del ancho escrito (`{0.3\textwidth}` → 30 %). Los separadores
+  una `box` editable por caja, del ancho escrito (`{0.3\textwidth}` → 30 %, `{50mm}` → su medida). Los separadores
   no se ven. Una caja con comentarios sigue siendo LaTeX protegido.
 - La fila se coloca entera (`LeafKind::Box`): SyncTeX da su área y la fila ocupa al menos ese
   alto; dentro, el texto fluye con las reglas del navegador, sin el corte de líneas del PDF.
 - En el texto, `\hfill`, `\quad`, `\hspace{…}`, `\\[4pt]` y los cambios de tamaño o letra
   sueltos (`\small\bfseries`) se ven por su efecto, no como código (`raw.ts`, `spacing`); su
   LaTeX queda en la descripción emergente.
+- `{\small …}` con varios bloques dentro es una caja sin entorno (`env` vacío): fluye con el
+  texto y lleva su tamaño y color. Si solo tiene un párrafo, es formato de ese párrafo.
+- `\hfill` llena la línea (`fills.ts`): se mide tras cada cambio, porque CSS no lo hace.
+- El estilo de los títulos, de las listas y el fondo de la hoja salen de `heading_styles`,
+  `list_style` y de una franja del PDF (`preview.rs`, `bands`).
+- Entre las partes de una fila no se escribe nunca una línea en blanco (`model::in_row`):
+  pondría las columnas una debajo de otra.
 - Las instrucciones del agente (`prompts.EDITABLE`) le piden plantillas que se puedan editar
   así: diseño en el preámbulo (`titlesec`, `xcolor`, `enumitem`), un cuerpo solo con lo que la
   página reconoce, columnas con `minipage` y nada de macros propias en el cuerpo.
@@ -119,7 +126,8 @@ estimación de `Layout::read`.
 
 - La vista «Código» (CodeMirror 6, `ui/CodeEditor.tsx`) edita el LaTeX. 400 ms después de la
   última tecla, `set_source` vuelve a leer el texto entero y la página recibe solo lo distinto
-  en una transacción (`PageEditor.replaceDocument`). Así un Ctrl+Z en la página deshace lo
+  en una transacción (`PageEditor.replaceDocument`). El cambio es un `ReplaceStep` exacto
+  (`replace.ts`): `tr.replace` ajusta el trozo y funde columnas. Así un Ctrl+Z en la página deshace lo
   escrito en el código. «Página y código» muestra las dos a la vez; lo escrito en la página
   llega al código si este no tiene cambios pendientes.
 - Los errores de compilación se marcan en su línea: `Problem.file` dice en qué archivo están,
@@ -140,6 +148,11 @@ estimación de `Layout::read`.
   cambio tiene sus botones aceptar y descartar en el margen, y una barra da «N de M» con
   anterior, siguiente, aceptar todo y descartar todo. Mientras dura la revisión la página no se
   edita. El preámbulo y los demás archivos se revisan en el panel.
+- Si la propuesta rehace partes enteras (`isRewrite`), la página toma su aspecto mientras se
+  revisa, sin las hojas del PDF actual, y el texto anterior queda plegado.
+- El agente compila con el mismo TeX que la aplicación: `assistant.rs` le pasa `PATH` y las
+  rutas de estilos. Lo que se sale de la hoja (`Overfull \vbox`, `cut_pages`) cuenta como
+  problema para el agente y para la barra de estado.
 - Aceptar en la página escribe el texto de la propuesta tal cual (`Document::apply_pm_from` con
   la propuesta como referencia): lo que va junto en ella sigue junto, como
   `\end{minipage}\hfill`, en vez de separarse con líneas en blanco.

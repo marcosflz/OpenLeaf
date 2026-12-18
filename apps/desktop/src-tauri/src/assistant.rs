@@ -30,6 +30,7 @@ use lsx_core::root::PortableRoot;
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, EventTarget};
 
+use crate::preview;
 use crate::session::{AppError, Result, safe_name};
 
 /// Lo que la página pinta del asistente.
@@ -160,7 +161,8 @@ fn fake() -> bool {
 
 impl Assistant {
     /// `work`: carpeta de la copia del documento.
-    pub fn start(app: AppHandle, window: String, work: PathBuf, name: &str) -> Self {
+    /// `styles`: paquetes de LaTeX que acompañan a la aplicación.
+    pub fn start(app: AppHandle, window: String, work: PathBuf, name: &str, styles: &Path) -> Self {
         let output = Output { app, window };
         let state = Arc::new(Mutex::new(State {
             snapshot: Snapshot {
@@ -198,7 +200,12 @@ impl Assistant {
             secrets: Some(root.ai_secrets()),
             skills_dir: Some(root.path().join("assets").join("skills")),
             log_file: Some(root.logs_dir().join("agent.log")),
-            path_prepend: vec![root.tex_dir().join("bin").join("windows")],
+            // El mismo LaTeX que la vista previa: si no, algo compila para el agente y
+            // falla al aceptarlo.
+            path_prepend: vec![
+                preview::tex_bin().unwrap_or_else(|| root.tex_dir().join("bin").join("windows")),
+            ],
+            env: preview::tex_inputs(styles),
             project_cwd: work,
             project_name: name.to_string(),
             model: settings.ai.model.clone(),

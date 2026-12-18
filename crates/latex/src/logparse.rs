@@ -171,6 +171,36 @@ pub fn parse_log(log: &str) -> Vec<Diagnostic> {
     dedupe_diagnostics(out)
 }
 
+/// Hojas cuyo contenido no cabe y se corta por abajo: número de hoja (si se sabe) y puntos que
+/// sobran. Los sobrantes de menos de media línea no se notan.
+pub fn cut_pages(log: &str) -> Vec<(Option<u32>, f32)> {
+    let mut out: Vec<(Option<u32>, f32)> = Vec::new();
+    let mut waiting = 0;
+    for line in last_run(cap_log(log)).lines() {
+        if let Some(rest) = line.strip_prefix(r"Overfull \vbox (")
+            && let Some((points, rest)) = rest.split_once("pt too high)")
+            && rest.contains(r"while \output")
+        {
+            if let Some(points) = points.parse().ok().filter(|points| *points >= 6.0) {
+                out.push((None, points));
+                waiting += 1;
+            }
+            continue;
+        }
+        // `[2]` o `[2{…`: la hoja que sale justo después.
+        if waiting > 0
+            && let Some(page) = line
+                .match_indices('[')
+                .find_map(|(at, _)| leading_digits(&line[at + 1..]))
+        {
+            let first = out.len() - waiting;
+            out[first..].iter_mut().for_each(|cut| cut.0 = Some(page));
+            waiting = 0;
+        }
+    }
+    out
+}
+
 /// Parsea un `.blg` de biber/bibtex (log aparte que el `.log` no incluye).
 ///
 /// Cubre el subconjunto accionable: `ERROR - …` (biber), `WARN - …`,
@@ -959,5 +989,11 @@ Repeated entry---line 12 of file main.bib
             tracker.current().as_ref().map(|p| p.as_str()),
             Some("./main.tex")
         );
+    }
+
+    #[test]
+    fn cut_pages_reports_lost_content() {
+        let log = "[1{pdftex.map}]\nOverfull \\vbox (106.7pt too high) has occurred while \\output is active []\n\n [2]\nOverfull \\vbox (1.2pt too high) has occurred while \\output is active []\n [3]\nOverfull \\hbox (80.0pt too wide) in paragraph at lines 3--4\n";
+        assert_eq!(cut_pages(log), [(Some(2), 106.7)]);
     }
 }

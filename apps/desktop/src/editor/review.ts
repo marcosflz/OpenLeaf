@@ -3,6 +3,7 @@
 import { DOMSerializer, Fragment, type Node, Slice } from "prosemirror-model";
 import { type EditorState, Plugin, PluginKey, type Transaction } from "prosemirror-state";
 import { Decoration, DecorationSet } from "prosemirror-view";
+import { paintRaw } from "./raw";
 
 /** Un cambio: bloques de primer nivel `[a, a2)` del documento pasan a ser `[b, b2)` de la propuesta. */
 export interface Hunk {
@@ -22,9 +23,13 @@ export interface Review {
   current: number;
   /** Se descartó algún cambio: la propuesta ya no es la original. */
   rejected: boolean;
+  /** Se enseña también el texto anterior de las partes que se rehacen enteras. */
+  open: boolean;
 }
 
 export interface ReviewActions {
+  /** Enseña o pliega el texto anterior. */
+  toggle(): void;
   accept(index: number): void;
   reject(index: number): void;
 }
@@ -184,30 +189,88 @@ function buttons(index: number, actions: ReviewActions): HTMLElement {
   return bar;
 }
 
+/** Con más párrafos que estos, tachar y añadir seguido no se lee: se enseña lo nuevo. */
+const READABLE = 6;
+
+/** Textos de los párrafos y código de lo protegido, sin los vacíos. */
+function textsOf(nodes: Node[]): string[] {
+  const out: string[] = [];
+  const visit = (node: Node) => {
+    if (node.isTextblock) out.push(node.textContent.trim());
+    else if (node.isAtom) out.push(`\u{fffc}${node.attrs.latex ?? ""}`);
+    else node.forEach(visit);
+  };
+  nodes.forEach(visit);
+  return out.filter(Boolean);
+}
+
+/** Contenedores iguales por fuera y parecidos por dentro: el cambio se marca dentro. */
+function within(a: Node, b: Node): boolean {
+  if (a.isTextblock || a.isAtom || !a.sameMarkup(b)) return false;
+  if (a.type.name === "columns") {
+    // Entre las columnas de una fila no cabe nada: solo pueden cambiar por dentro.
+    if (a.childCount !== b.childCount) return false;
+    for (let i = 0; i < a.childCount; i++) {
+      if (!a.child(i).eq(b.child(i)) && !within(a.child(i), b.child(i))) return false;
+    }
+    return true;
+  }
+  const old = textsOf([a]);
+  const next = new Set(textsOf([b]));
+  return old.length > 0 && old.filter((text) => next.has(text)).length * 2 >= Math.max(old.length, next.size);
+}
+
+/** El cambio sustituye tanto que se enseña la propuesta y se pliega lo anterior. */
+function replaces(old: Node[], next: Node[]): boolean {
+  if (old.length === 1 && next.length === 1 && (within(old[0], next[0]) || diffInline(old[0], next[0]))) return false;
+  const columns = [...old, ...next].some((node) => node.type.name === "columns");
+  return columns || textsOf(old).length + textsOf(next).length > READABLE;
+}
+
+const rewrites = new WeakMap<Review, boolean>();
+
+/** La revisión rehace partes enteras: la página deja de seguir las hojas del PDF. */
+export function isRewrite(state: EditorState): boolean {
+  const review = key.getState(state);
+  if (!review) return false;
+  let found = rewrites.get(review);
+  if (found === undefined) {
+    const [a, b] = [children(state.doc), children(review.target)];
+    found = review.hunks.some((hunk) => replaces(a.slice(hunk.a, hunk.a2), b.slice(hunk.b, hunk.b2)));
+    rewrites.set(review, found);
+  }
+  return found;
+}
+
+function oldToggle(count: number, open: boolean, toggle: () => void): HTMLElement {
+  const dom = document.createElement("button");
+  dom.type = "button";
+  dom.className = "review-old-toggle";
+  dom.contentEditable = "false";
+  dom.textContent = `${open ? "Ocultar" : "Ver"} el texto anterior (${count} ${count === 1 ? "párrafo" : "párrafos"})`;
+  dom.addEventListener("mousedown", (event) => event.preventDefault());
+  dom.addEventListener("click", toggle);
+  return dom;
+}
+
 function decorate(doc: Node, review: Review, actions: ReviewActions): DecorationSet {
-  const { target, hunks, current } = review;
+  const { target, hunks, current, open } = review;
   const out: Decoration[] = [];
-  const offsetsB = [0];
-  target.forEach((node) => offsetsB.push(offsetsB[offsetsB.length - 1] + node.nodeSize));
-  hunks.forEach((hunk, index) => {
+
+  /** Marca `hunk`, un cambio entre los hijos de `a` y los de `b`. El contenido de `a` empieza en `base`. */
+  const mark = (a: Node, b: Node, hunk: Hunk, base: number, index: number) => {
     const active = index === current ? " active" : "";
     const tag = { hunk: index };
-    out.push(
-      Decoration.widget(hunk.from, () => buttons(index, actions), {
-        side: -1,
-        key: `review-buttons-${index}-${hunk.from}`,
-        ignoreSelection: true,
-        ...tag,
-      }),
-    );
-    const one = hunk.a2 - hunk.a === 1 && hunk.b2 - hunk.b === 1;
-    const old = one ? doc.child(hunk.a) : null;
-    const next = one ? target.child(hunk.b) : null;
+    const id = `${index}-${base + hunk.from}`;
+    const before = children(a).slice(hunk.a, hunk.a2);
+    const after = children(b).slice(hunk.b, hunk.b2);
+    const [from, to] = [base + hunk.from, base + hunk.to];
+    const [old, next] = before.length === 1 && after.length === 1 ? [before[0], after[0]] : [null, null];
     const inline = old && next ? diffInline(old, next) : null;
-    if (inline && old && next) {
+    if (inline && next) {
       // Mismo párrafo: se marcan solo las palabras que cambian.
-      out.push(Decoration.node(hunk.from, hunk.to, { class: `review-changed${active}` }, tag));
-      const start = hunk.from + 1;
+      out.push(Decoration.node(from, to, { class: `review-changed${active}` }, tag));
+      const start = from + 1;
       for (const [fa, ta, fb, tb] of inline) {
         if (ta > fa) {
           out.push(Decoration.inline(start + fa, start + ta, { class: "review-removed" }, tag));
@@ -221,42 +284,71 @@ function decorate(doc: Node, review: Review, actions: ReviewActions): Decoration
                 const span = document.createElement("span");
                 span.className = "review-added";
                 span.append(serialize(added, target));
+                paintRaw(span);
                 return span;
               },
-              { side: 1, key: `review-add-${index}-${fb}-${tb}`, marks: [], ignoreSelection: true, ...tag },
+              { side: 1, key: `review-add-${id}-${fb}-${tb}`, marks: [], ignoreSelection: true, ...tag },
             ),
           );
         }
       }
       return;
     }
-    let pos = hunk.from;
-    for (let k = hunk.a; k < hunk.a2; k++) {
-      const node = doc.child(k);
-      out.push(Decoration.node(pos, pos + node.nodeSize, { class: `review-removed-block${active}` }, tag));
+    if (old && next && within(old, next)) {
+      for (const inner of diffBlocks(old, next)) mark(old, next, inner, from + 1, index);
+      return;
+    }
+    const folded = after.length > 0 && replaces(before, after);
+    const count = textsOf(before).length;
+    if (folded && count) {
+      out.push(
+        Decoration.widget(from, () => oldToggle(count, open, actions.toggle), {
+          side: -1,
+          key: `review-toggle-${id}-${open}`,
+          ignoreSelection: true,
+          ...tag,
+        }),
+      );
+    }
+    let pos = from;
+    for (const node of before) {
+      const name = folded && !(open && count) ? "review-folded" : `review-removed-block${active}`;
+      out.push(Decoration.node(pos, pos + node.nodeSize, { class: name }, tag));
       pos += node.nodeSize;
     }
-    if (hunk.b2 > hunk.b) {
-      const added = target.slice(offsetsB[hunk.b], offsetsB[hunk.b2]).content;
+    if (after.length) {
       out.push(
         Decoration.widget(
-          hunk.to,
+          to,
           () => {
             const box = document.createElement("div");
-            box.className = `review-added-block${active}`;
+            box.className = `review-added-block${folded ? " rewrite" : ""}${active}`;
             box.contentEditable = "false";
-            box.append(serialize(added, target));
+            box.append(serialize(Fragment.from(after), target));
+            paintRaw(box);
             return box;
           },
-          { side: -1, key: `review-blocks-${index}-${hunk.b}-${hunk.b2}${active}`, ignoreSelection: true, ...tag },
+          { side: -1, key: `review-blocks-${id}-${hunk.b}-${hunk.b2}${active}`, ignoreSelection: true, ...tag },
         ),
       );
     }
+  };
+
+  hunks.forEach((hunk, index) => {
+    out.push(
+      Decoration.widget(hunk.from, () => buttons(index, actions), {
+        side: -2,
+        key: `review-buttons-${index}-${hunk.from}`,
+        ignoreSelection: true,
+        hunk: index,
+      }),
+    );
+    mark(doc, target, hunk, 0, index);
   });
   return DecorationSet.create(doc, out);
 }
 
-type Meta = { start: Node } | { target: Node } | { current: number } | { stop: true };
+type Meta = { start: Node } | { target: Node } | { current: number } | { stop: true } | { open: boolean };
 
 export function reviewPlugin(actions: ReviewActions): Plugin<Review | null> {
   return new Plugin<Review | null>({
@@ -272,7 +364,8 @@ export function reviewPlugin(actions: ReviewActions): Plugin<Review | null> {
         const hunks = diffBlocks(tr.doc, target);
         const wanted = meta && "current" in meta ? meta.current : (old?.current ?? 0);
         const rejected = !!meta && "target" in meta ? true : meta && "start" in meta ? false : !!old?.rejected;
-        return { target, hunks, rejected, current: Math.max(0, Math.min(wanted, hunks.length - 1)) };
+        const open = meta && "open" in meta ? meta.open : !!old?.open;
+        return { target, hunks, rejected, open, current: Math.max(0, Math.min(wanted, hunks.length - 1)) };
       },
     },
     props: {
@@ -290,6 +383,9 @@ export const reviewOf = (state: EditorState): Review | null => key.getState(stat
 
 export const startReview = (tr: Transaction, target: Node) => tr.setMeta(key, { start: target });
 export const stopReview = (tr: Transaction) => tr.setMeta(key, { stop: true });
+/** Enseña o pliega el texto anterior de las partes rehechas. */
+export const toggleOld = (state: EditorState) =>
+  state.tr.setMeta(key, { open: !reviewOf(state)?.open }).setMeta("addToHistory", false);
 export const showHunk = (tr: Transaction, current: number) => tr.setMeta(key, { current });
 
 /** Acepta un cambio: el documento toma esos bloques de la propuesta. */

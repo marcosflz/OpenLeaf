@@ -56,6 +56,8 @@ pub struct ChatConfig {
     pub history_limit: usize,
     /// `tex/bin/windows` para el PATH del agente (latexmk, tlmgr…).
     pub path_prepend: Vec<PathBuf>,
+    /// Variables de entorno del agente (`TEXINPUTS`…).
+    pub env: Vec<(String, String)>,
     /// `LSX_CHAT_RECORD`: carpeta donde grabar los eventos como fixture.
     pub record_dir: Option<PathBuf>,
 }
@@ -78,6 +80,7 @@ impl Default for ChatConfig {
             restart_delays: RestartPolicy::default().delays,
             history_limit: 200,
             path_prepend: Vec::new(),
+            env: Vec::new(),
             record_dir: None,
         }
     }
@@ -94,6 +97,7 @@ impl ChatConfig {
             skills_dir: self.skills_dir.clone(),
             log_file: self.log_file.clone(),
             path_prepend: self.path_prepend.clone(),
+            env: self.env.clone(),
             record_dir: self.record_dir.clone(),
         }
     }

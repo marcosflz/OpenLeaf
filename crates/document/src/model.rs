@@ -109,6 +109,8 @@ pub enum Block {
     },
     /// Caja con contenido propio (`minipage`): `\begin{env}args … \end{env}`. Varias seguidas
     /// forman columnas.
+    ///
+    /// Con `env` vacío es un grupo con formato (`{\small … }`) que abarca varios bloques.
     Box {
         env: String,
         /// Lo que sigue a `\begin{env}`: posición y ancho (`[t]{0.3\textwidth}`).
@@ -207,6 +209,16 @@ pub(crate) fn is_spacer(block: &Block) -> bool {
     true
 }
 
+/// Caja que va en una fila de columnas; los grupos con formato fluyen con el texto.
+fn is_column(block: &Block) -> bool {
+    matches!(block, Block::Box { env, .. } if !env.is_empty())
+}
+
+/// Lo que forma una fila de columnas: entre medias no puede haber una línea en blanco.
+pub(crate) fn in_row(block: &Block) -> bool {
+    is_column(block) || is_spacer(block)
+}
+
 /// Filas de columnas: tramos de cajas y separadores con al menos una caja. Los separadores
 /// del final no son de la fila.
 pub(crate) fn rows(blocks: &[Block]) -> Vec<std::ops::Range<usize>> {
@@ -215,9 +227,8 @@ pub(crate) fn rows(blocks: &[Block]) -> Vec<std::ops::Range<usize>> {
     while i < blocks.len() {
         let start = i;
         let mut last_box = None;
-        while i < blocks.len() && (matches!(blocks[i], Block::Box { .. }) || is_spacer(&blocks[i]))
-        {
-            if matches!(blocks[i], Block::Box { .. }) {
+        while i < blocks.len() && in_row(&blocks[i]) {
+            if is_column(&blocks[i]) {
                 last_box = Some(i);
             }
             i += 1;

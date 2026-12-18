@@ -52,6 +52,8 @@ pub struct AgentSpec {
     pub log_file: Option<PathBuf>,
     /// Directorios que se anteponen al `PATH` (`tex/bin/windows`).
     pub path_prepend: Vec<PathBuf>,
+    /// Variables de entorno del agente (`TEXINPUTS`…).
+    pub env: Vec<(String, String)>,
     /// Si existe, se graban los eventos en `spike-<stamp>.jsonl` (fixtures).
     pub record_dir: Option<PathBuf>,
 }
@@ -308,6 +310,7 @@ pub async fn start(spec: &AgentSpec, hello_timeout: Duration) -> Result<RunningA
     if !spec.python_path.is_empty() {
         command.env("PYTHONPATH", join_paths(&spec.python_path, None));
     }
+    command.envs(spec.env.iter().map(|(name, value)| (name, value)));
     if !spec.path_prepend.is_empty() {
         command.env(
             "PATH",
@@ -640,6 +643,7 @@ mod tests {
             skills_dir: None,
             log_file: None,
             path_prepend: Vec::new(),
+            env: Vec::new(),
             record_dir: None,
         };
         let error = start(&spec, Duration::from_secs(1))
@@ -660,6 +664,7 @@ mod tests {
             skills_dir: None,
             log_file: None,
             path_prepend: Vec::new(),
+            env: Vec::new(),
             record_dir: None,
         };
         let policy = RestartPolicy {

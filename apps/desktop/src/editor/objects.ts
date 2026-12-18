@@ -173,9 +173,21 @@ export interface Figure {
   width: number;
   caption: string;
   label: string;
+  /** LaTeX de una imagen que no es una figura flotante (la foto de una columna). */
+  source?: string;
 }
 
-export function figureLatex({ path, width, caption, label }: Figure): string {
+export function figureLatex({ path, width, caption, label, source }: Figure): string {
+  if (source && !caption.trim()) {
+    // Dentro de una columna no puede haber figuras flotantes: solo cambia la imagen.
+    const same = parseFigure(source)?.width === width;
+    return source.replace(IMAGE, (_, options: string | undefined) => {
+      const old = (options ?? "").split(",").filter((option) => option.trim());
+      const rest = old.filter((option) => !/^\s*(width|height|scale)\s*=/.test(option));
+      const next = same ? old : [`width=${Number(width.toFixed(2))}\\linewidth`, ...rest];
+      return `\\includegraphics${next.length ? `[${next.join(",")}]` : ""}{${path}}`;
+    });
+  }
   const parts = [
     "\\begin{figure}[htbp]",
     "\\centering",
@@ -187,16 +199,71 @@ export function figureLatex({ path, width, caption, label }: Figure): string {
   return parts.join("\n");
 }
 
+const IMAGE = /\\includegraphics\*?\s*(?:\[([^\]]*)\])?\s*\{([^}]+)\}/;
+
+/** El LaTeX no tiene más contenido que una imagen y, si acaso, su título. */
+function onlyImage(text: string): boolean {
+  if ((text.match(/\\includegraphics/g) ?? []).length !== 1) return false;
+  let rest = text;
+  for (const name of ["caption", "label"]) {
+    const found = argument(rest, name);
+    if (found) rest = rest.slice(0, found.start) + rest.slice(found.end);
+  }
+  rest = rest
+    .replace(IMAGE, "")
+    .replace(/(^|[^\\])%.*$/gm, "$1")
+    .replace(/\\(begin|end)\{(center|figure\*?|flushleft|flushright)\}(\[[^\]]*\])?/g, "")
+    .replace(/\\(centering|raggedright|raggedleft|noindent|par|hfill|smallskip|medskip|bigskip)(?![a-zA-Z])/g, "")
+    .replace(/\\[vh]space\*?\{[^{}]*\}/g, "")
+    .replace(/\\\\(\[[^\]]*\])?/g, "");
+  return !/[^\s~{}]/.test(rest);
+}
+
+export interface Image {
+  path: string;
+  /** Medidas tal como las escribe LaTeX (`0.5\linewidth`, `3cm`). */
+  width: string | null;
+  height: string | null;
+  /** Diámetro, si está recortada en círculo. */
+  round: string | null;
+  centered: boolean;
+  caption: string;
+}
+
+/** Imagen que la página puede dibujar en lugar de su LaTeX. */
+export function parseImage(latex: string): Image | null {
+  const text = latex.trim();
+  const image = IMAGE.exec(text);
+  if (!image) return null;
+  const count = (pattern: RegExp) => (text.match(pattern) ?? []).length;
+  const circle = /\\clip\b[^;]*circle\s*(?:\(|\[\s*radius\s*=)\s*([\d.]+)\s*(cm|mm|pt|in)?/.exec(text);
+  // Una foto recortada en círculo con tikz, sin rótulos alrededor.
+  const round = circle && count(/\\includegraphics/g) === 1 && count(/\\node/g) <= 1 ? circle : null;
+  if (!round && !onlyImage(text)) return null;
+  const option = (name: string) =>
+    new RegExp(`(?:^|,)\\s*${name}\\s*=\\s*([^,]+)`).exec(image[1] ?? "")?.[1].trim() ?? null;
+  return {
+    path: image[2].trim(),
+    width: option("width"),
+    height: option("height"),
+    round: round && `${Number(round[1]) * 2}${round[2] ?? "cm"}`,
+    centered: /\\centering|\\begin\{(center|figure)/.test(text),
+    caption: captionOf(text),
+  };
+}
+
 export function parseFigure(latex: string): Figure | null {
   const text = latex.trim();
-  const image = /\\includegraphics(?:\[([^\]]*)\])?\{([^}]+)\}/.exec(text);
-  if (!image || (text.match(/\\includegraphics/g) ?? []).length !== 1) return null;
+  const image = IMAGE.exec(text);
+  // Una foto junto a texto no es una imagen: su diálogo se llevaría lo demás.
+  if (!image || !onlyImage(text)) return null;
   const width = /width\s*=\s*([\d.]*)\s*\\(?:linewidth|textwidth|columnwidth)/.exec(image[1] ?? "");
   return {
     path: image[2],
     width: width ? Number(width[1] || 1) : 1,
     caption: captionOf(text),
     label: labelOf(text),
+    ...(/\\begin\{figure/.test(text) ? {} : { source: text }),
   };
 }
 

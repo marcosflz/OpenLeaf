@@ -910,11 +910,11 @@ fn aceptar_una_propuesta_la_escribe_tal_cual() {
     let proposal = "\\documentclass{article}\n\\begin{document}\n{\\color{red}\\rule{\\linewidth}{2mm}}\\par\n\\noindent\n\\begin{minipage}[t]{0.3\\textwidth}\nLateral.\n\\end{minipage}\\hfill\n\\begin{minipage}[t]{0.6\\textwidth}\nPrincipal.\n\\end{minipage}\n\\end{document}\n";
     let mut doc = open("\\documentclass{article}\n\\begin{document}\n\n\\end{document}\n");
     let page = open(proposal).to_pm();
-    // Sin la propuesta, los bloques nuevos se separan con líneas en blanco…
+    // Sin la propuesta, las columnas van seguidas, cada parte en su línea…
     let mut plain = doc.clone();
     plain.apply_pm(&page).unwrap();
-    assert!(plain.source().contains("\\end{minipage}\n\n\\hfill"));
-    // …y con ella, se escriben como estaban: las columnas siguen juntas.
+    assert!(plain.source().contains("\\end{minipage}\n\\hfill\n"));
+    // …y con ella, se escriben como estaban.
     assert!(doc.apply_pm_from(&page, Some(proposal)).unwrap());
     assert_eq!(doc.source(), proposal);
     // Un cambio después del aceptado solo toca su bloque.
@@ -1021,4 +1021,215 @@ fn los_colores_del_documento_llegan_a_la_pagina() {
     assert_eq!(colors["a"], "rgb(255, 0, 128)");
     assert_eq!(colors["b"], "rgb(1, 2, 3)");
     assert!(!colors.contains_key("c"));
+}
+
+#[test]
+fn lee_el_aspecto_de_los_titulos_de_titlesec() {
+    let source = r"\documentclass{article}
+\usepackage{xcolor,titlesec}
+\definecolor{rojo}{HTML}{aa1122}
+\titleformat{\section}[block]% forma
+  {\color{rojo}\large\bfseries}
+  {}{0pt}{\MakeUppercase}[\titlerule]
+\titleformat*{\subsection}{\centering\itshape\color[HTML]{00FF00}}
+\begin{document}
+Hola.
+\end{document}
+";
+    let styles = Document::parse(source).expect("documento").heading_styles();
+    assert_eq!(styles.len(), 2);
+    let first = &styles[0];
+    assert_eq!(first.color.as_deref(), Some("#AA1122"));
+    assert_eq!(first.size.as_deref(), Some("large"));
+    assert!(first.unnumbered && first.bold && first.uppercase && first.rule && !first.italic);
+    let second = &styles[1];
+    assert_eq!((second.level, second.align.as_deref()), (2, Some("center")));
+    assert_eq!(second.color.as_deref(), Some("#00FF00"));
+    assert!(second.italic && !second.bold && !second.rule);
+}
+
+#[test]
+fn lee_los_espacios_de_enumitem() {
+    let style = |line: &str| {
+        Document::parse(format!(
+            "\\documentclass{{article}}\n{line}\n\\begin{{document}}\n\\end{{document}}\n"
+        ))
+        .expect("documento")
+        .list_style()
+    };
+    assert_eq!(style(""), None);
+    let found = style(r"\setlist[itemize]{leftmargin=*, nosep, topsep=3pt, label=\textbullet}")
+        .expect("estilo");
+    assert_eq!(
+        (found.left, found.item, found.top),
+        (Some(13.0), Some(0.0), Some(3.0))
+    );
+}
+
+#[test]
+fn letra_de_palo_seco() {
+    let font = |line: &str| {
+        Document::parse(format!(
+            "\\documentclass{{article}}\n{line}\n\\begin{{document}}\nHola.\n\\end{{document}}\n"
+        ))
+        .expect("documento")
+        .settings()
+        .font
+    };
+    let sans = r"\renewcommand{\familydefault}{\sfdefault}";
+    assert_eq!(
+        font(&format!(r"\usepackage{{lmodern}}{sans}")).as_deref(),
+        Some("sans")
+    );
+    assert_eq!(
+        font(&format!(r"\usepackage{{helvet}}{sans}")).as_deref(),
+        Some("helvetica")
+    );
+    assert_eq!(
+        font(&format!(r"\usepackage{{opensans}}{sans}")).as_deref(),
+        Some("other")
+    );
+}
+
+#[test]
+fn par_y_minipage_vacia_no_son_codigo() {
+    let source = "\\begin{document}\nUno.\\par\n\nDos.\n\n\\noindent\\begin{minipage}[t]{0.3\\textwidth}\n\\end{minipage}\\hfill\\begin{minipage}[t]{0.6\\textwidth}\nTexto.\\par\n\\end{minipage}\n\\end{document}\n";
+    let mut document = Document::parse(source).expect("documento");
+    let blocks: Vec<Block> = document.blocks().cloned().collect();
+    assert!(
+        !blocks
+            .iter()
+            .any(|block| matches!(block, Block::Raw(latex) if latex.contains("par"))),
+        "{blocks:?}"
+    );
+    assert_eq!(
+        blocks
+            .iter()
+            .filter(|block| matches!(block, Block::Box { .. }))
+            .count(),
+        2
+    );
+    // Sin cambios, el archivo no se toca; con uno, solo cambia esa palabra.
+    let mut page = document.to_pm();
+    assert!(!document.apply_pm(&page).expect("página"));
+    page["content"][1]["content"][0]["text"] = "Tres.".into();
+    assert!(document.apply_pm(&page).expect("página"));
+    assert_eq!(document.source(), source.replace("Dos.", "Tres."));
+    // Escribir en la columna vacía.
+    page["content"][2]["content"][1]["content"][0]["content"] =
+        serde_json::json!([{ "type": "text", "text": "Nuevo" }]);
+    assert!(document.apply_pm(&page).expect("página"));
+    assert!(
+        document
+            .source()
+            .contains("{0.3\\textwidth}\nNuevo\n\\end{minipage}\\hfill"),
+        "{}",
+        document.source()
+    );
+}
+
+#[test]
+fn un_grupo_con_varios_bloques_se_edita() {
+    let source = "\\documentclass{article}\n\\usepackage{graphicx}\n\\definecolor{gris}{HTML}{555555}\n\\begin{document}\n\\begin{minipage}[t]{0.3\\textwidth}\n{\\small\\color{gris}\n\\begin{center}\\includegraphics{a.png}\\end{center}\n\n\\subsection*{Datos}\nUno.\\\\\nDos.\n\\par}\n\\end{minipage}\n\n{\\large Solo un párrafo.}\n\n{\\small Primero.\n\nSegundo.}\n\\end{document}\n";
+    let mut document = Document::parse(source).expect("documento");
+    let mut page = document.to_pm();
+    let group = &page["content"][0]["content"][0]["content"][0];
+    assert_eq!(
+        (&group["type"], &group["attrs"]["size"]),
+        (&"box".into(), &"small".into())
+    );
+    assert_eq!(group["attrs"]["color"], "#555555");
+    assert_eq!(group["content"][1]["type"], "heading");
+    assert_eq!(page["content"][1]["type"], "paragraph");
+    assert_eq!(page["content"][2]["type"], "box");
+    // La fila, el párrafo y los dos del grupo suelto.
+    assert_eq!(document.leaves().len(), 4);
+    assert!(!document.apply_pm(&page).expect("página"));
+    page["content"][0]["content"][0]["content"][0]["content"][2]["content"][0]["text"] =
+        "Tres.".into();
+    page["content"][2]["content"][1]["content"][0]["text"] = "Último.".into();
+    assert!(document.apply_pm(&page).expect("página"));
+    assert_eq!(
+        document.source(),
+        source
+            .replace("Uno.", "Tres.")
+            .replace("Segundo.", "Último.")
+    );
+}
+
+#[test]
+fn una_fila_de_columnas_nueva_no_lleva_lineas_en_blanco() {
+    let source = "\\documentclass{article}\n\\begin{document}\nAntes.\n\\end{document}\n";
+    let mut document = Document::parse(source).expect("documento");
+    let mut blocks: Vec<Block> = document.blocks().cloned().collect();
+    let column = |text: &str| Block::Box {
+        env: "minipage".into(),
+        args: "[t]{0.48\\textwidth}".into(),
+        blocks: vec![Block::paragraph(vec![crate::model::Inline::text(text)])],
+    };
+    blocks.extend([column("Uno."), Block::Raw("\\hfill".into()), column("Dos.")]);
+    assert!(document.apply(blocks));
+    assert!(document.source().contains(
+        "Antes.\n\n\\begin{minipage}[t]{0.48\\textwidth}\nUno.\n\\end{minipage}\n\\hfill\n\\begin{minipage}"
+    ));
+}
+
+#[test]
+fn el_ancho_de_una_columna_puede_ser_una_medida() {
+    let page = open("\\documentclass{article}\n\\begin{document}\n\\begin{minipage}[t]{50mm}\nA\n\\end{minipage}\\hfill\n\\begin{minipage}[t]{0.6\\textwidth}\nB\n\\end{minipage}\n\\begin{minipage}{\\ancho}\nC\n\\end{minipage}\n\\end{document}\n").to_pm();
+    let widths: Vec<_> = page["content"][0]["content"]
+        .as_array()
+        .expect("fila")
+        .iter()
+        .filter(|column| column["type"] == "box")
+        .map(|column| column["attrs"]["width"].clone())
+        .collect();
+    assert_eq!(
+        widths,
+        [
+            serde_json::json!("50mm"),
+            60.0.into(),
+            serde_json::Value::Null
+        ]
+    );
+}
+
+#[test]
+fn un_grupo_que_acaba_en_par_cierra_el_parrafo() {
+    let source = "\\documentclass{article}\n\\usepackage{xcolor}\n\\begin{document}\n\\vspace{0pt}\n{\\Huge\\bfseries Nombre\\par}\n{\\large Cargo\\par}\n\\section*{Uno}\nTexto.\n\n\\vspace{0.4ex}\n\\textbf{Dos} \\hfill 2025\n\\end{document}\n";
+    let mut document = open(source);
+    let kinds = |page: &serde_json::Value| -> Vec<String> {
+        let blocks = page["content"].as_array().expect("bloques");
+        blocks
+            .iter()
+            .map(|b| b["type"].as_str().unwrap_or("").to_string())
+            .collect()
+    };
+    let mut page = document.to_pm();
+    assert_eq!(
+        kinds(&page),
+        [
+            "raw_block",
+            "paragraph",
+            "paragraph",
+            "heading",
+            "paragraph",
+            "raw_block",
+            "paragraph"
+        ]
+    );
+    assert!(!document.apply_pm(&page).expect("página"));
+    page["content"][2]["content"][0]["text"] = "Puesto".into();
+    page["content"][6]["content"][0]["text"] = "Tres".into();
+    assert!(document.apply_pm(&page).expect("página"));
+    assert_eq!(
+        document.source(),
+        source.replace("Cargo", "Puesto").replace("Dos", "Tres")
+    );
+    // Sin el tamaño desaparece el `\par`: hace falta otra separación para no juntarse.
+    let name = &mut page["content"][1]["content"][0];
+    name["marks"] = serde_json::json!([]);
+    assert!(document.apply_pm(&page).expect("página"));
+    assert_eq!(open(document.source()).to_pm(), document.to_pm());
+    assert_eq!(kinds(&document.to_pm()).len(), 7, "{}", document.source());
 }

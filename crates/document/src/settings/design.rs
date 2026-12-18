@@ -1,6 +1,10 @@
 //! Sangría de primera línea, espacio entre párrafos y color de los títulos.
 
+use serde::Serialize;
+use serde_json::{Map, Value};
+
 use super::{Settings, add_managed, commands, managed, read, remove_managed};
+use crate::parse::SIZES;
 use crate::scan;
 
 const INDENT: &str = r"\setlength{\parindent}{";
@@ -98,6 +102,168 @@ pub(super) fn read_headings(preamble: &str) -> Option<String> {
         Some(rest.split('}').next()?.to_string())
     });
     Some(color.unwrap_or_default())
+}
+
+/// Aspecto de un nivel de título, para que la página lo muestre como el PDF.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct HeadingStyle {
+    /// 1 a 3: `\\section`, `\\subsection` y `\\subsubsection`.
+    pub level: u8,
+    /// Color en CSS, o el nombre de xcolor.
+    pub color: Option<String>,
+    /// Comando de tamaño (`Large`); `None` es el del texto.
+    pub size: Option<String>,
+    pub bold: bool,
+    pub italic: bool,
+    pub uppercase: bool,
+    /// El formato no imprime el número.
+    pub unnumbered: bool,
+    /// Filete debajo.
+    pub rule: bool,
+    /// `center` o `right`.
+    pub align: Option<String>,
+}
+
+/// Estilos de `\\titleformat` fuera de lo que escribe el editor (eso es `Settings::headings`).
+pub(crate) fn heading_styles(preamble: &str, colors: &Map<String, Value>) -> Vec<HeadingStyle> {
+    let text = outside(preamble);
+    // Espacios y comentarios entre argumentos.
+    let skip = |mut at: usize| loop {
+        at += text[at..].len() - text[at..].trim_start().len();
+        if !text[at..].starts_with('%') {
+            return at;
+        }
+        at = scan::comment_end(&text, at);
+    };
+    let mut out: Vec<HeadingStyle> = Vec::new();
+    for (name, at) in commands(&text) {
+        if name != "titleformat" {
+            continue;
+        }
+        let star = text[at..].starts_with('*');
+        let Some((target, mut at)) = scan::argument(&text, skip(at + usize::from(star))) else {
+            continue;
+        };
+        let target = text[target].trim().trim_start_matches('\\');
+        let Some(level) = SECTIONS.iter().position(|(name, _)| *name == target) else {
+            continue;
+        };
+        // Con asterisco solo hay formato; sin él: [forma]{formato}{rótulo}{separación}{antes}[después].
+        let mut code = String::new();
+        let mut unnumbered = false;
+        for index in 0..if star { 1 } else { 4 } {
+            let (shape, after) = super::options(&text, skip(at));
+            if index == 0 && shape.is_some() {
+                at = after;
+            }
+            let Some((argument, after)) = scan::argument(&text, skip(at)) else {
+                break;
+            };
+            if index == 0 || index == 3 {
+                code.push_str(&text[argument.clone()]);
+                code.push(' ');
+            }
+            unnumbered |= index == 1 && text[argument].trim().is_empty();
+            at = after;
+        }
+        let after = super::options(&text, skip(at)).0.filter(|_| !star);
+        let mut style = HeadingStyle {
+            level: level as u8 + 1,
+            unnumbered,
+            rule: after.is_some_and(|range| {
+                commands(&text[range])
+                    .any(|(name, _)| matches!(name, "titlerule" | "hrule" | "rule"))
+            }),
+            ..HeadingStyle::default()
+        };
+        for (name, at) in commands(&code) {
+            match name {
+                "bfseries" | "bf" | "textbf" => style.bold = true,
+                "itshape" | "it" | "textit" => style.italic = true,
+                "MakeUppercase" | "uppercase" | "MakeTextUppercase" => style.uppercase = true,
+                "centering" | "filcenter" => style.align = Some("center".into()),
+                "raggedleft" | "filleft" => style.align = Some("right".into()),
+                "color" => {
+                    let (model, at) = super::options(&code, at);
+                    let value = scan::argument(&code, at).map(|(range, _)| code[range].trim());
+                    style.color = value.and_then(|value| match model {
+                        Some(model) if &code[model.clone()] == "HTML" && valid_color(value) => {
+                            Some(format!("#{value}"))
+                        }
+                        Some(_) => None,
+                        None => colors
+                            .get(value)
+                            .and_then(Value::as_str)
+                            .or_else(|| {
+                                value
+                                    .bytes()
+                                    .all(|b| b.is_ascii_alphabetic())
+                                    .then_some(value)
+                            })
+                            .map(Into::into),
+                    });
+                }
+                size if SIZES.contains(&size) => style.size = Some(size.into()),
+                _ => {}
+            }
+        }
+        out.retain(|old| old.level != style.level);
+        out.push(style);
+    }
+    out
+}
+
+/// Sangría y espacios de las listas que fija `\setlist`, en puntos.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize)]
+pub struct ListStyle {
+    pub left: Option<f32>,
+    /// Entre elementos.
+    pub item: Option<f32>,
+    /// Antes y después de la lista.
+    pub top: Option<f32>,
+}
+
+/// Aspecto de las listas según `enumitem`. `None` si el documento no lo cambia.
+pub(crate) fn list_style(preamble: &str) -> Option<ListStyle> {
+    let points = |value: &str| {
+        let value = value.trim();
+        let at = value.find(|c: char| c.is_ascii_alphabetic())?;
+        let unit = match &value[at..] {
+            "pt" => 1.0,
+            "cm" => 28.45,
+            "mm" => 2.845,
+            "in" => 72.27,
+            "em" => 10.0,
+            "ex" => 4.3,
+            _ => return None,
+        };
+        Some(value[..at].trim().parse::<f32>().ok()? * unit)
+    };
+    let mut style = None;
+    for (name, at) in commands(preamble) {
+        if name != "setlist" {
+            continue;
+        }
+        let (_, at) = super::options(preamble, at);
+        let Some((options, _)) = scan::argument(preamble, at) else {
+            continue;
+        };
+        let style = style.get_or_insert_with(ListStyle::default);
+        for option in preamble[options].split(',') {
+            let (name, value) = option.split_once('=').unwrap_or((option, ""));
+            match name.trim() {
+                "nosep" => (style.item, style.top) = (Some(0.0), Some(0.0)),
+                "noitemsep" => style.item = Some(0.0),
+                "itemsep" => style.item = points(value).or(style.item),
+                "topsep" => style.top = points(value).or(style.top),
+                // `*`: lo que ocupa la viñeta con su separación.
+                "leftmargin" if value.trim() == "*" => style.left = Some(13.0),
+                "leftmargin" => style.left = points(value).or(style.left),
+                _ => {}
+            }
+        }
+    }
+    style
 }
 
 fn write_length(text: &mut String, prefix: &str, new: &Option<String>, eol: &str) {

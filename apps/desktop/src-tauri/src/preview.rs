@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use camino::Utf8PathBuf;
 use lsx_latex::{
     CompileController, CompileEvent, CompileOutcome, CompileStatus, DiagnosticKind,
-    DiagnosticSeverity, LatexSettings, PackageInstallStage, TexLiveEngine, TexLivePaths,
+    DiagnosticSeverity, LatexSettings, PackageInstallStage, TexLiveEngine, TexLivePaths, cut_pages,
 };
 use lsx_pdf::{PageBitmap, PdfRenderer};
 use serde::Serialize;
@@ -65,6 +65,8 @@ pub enum PreviewState {
         /// Número de cada etiqueta (`\ref`) y de cada cita (`\cite`), según el `.aux`.
         labels: HashMap<String, String>,
         citations: HashMap<String, String>,
+        /// Hojas con contenido que no cabe y no se ve: número y centímetros que sobran.
+        cut: Vec<(Option<u32>, f32)>,
     },
     Failed {
         id: String,
@@ -125,6 +127,21 @@ fn publish(output: &Output, current: &mut Current, state: PreviewState) {
 /// Carpeta de los programas de TeX que usa la compilación.
 pub fn tex_bin() -> Option<PathBuf> {
     find_tex().map(|paths| paths.bin.into_std_path_buf())
+}
+
+/// Carpetas donde TeX busca además de la actual y las de su instalación.
+pub fn tex_inputs(styles: &Path) -> Vec<(String, String)> {
+    ["TEXINPUTS", "BIBINPUTS", "BSTINPUTS"]
+        .into_iter()
+        .map(|name| {
+            let inherited = env::var(name).unwrap_or_default();
+            // El elemento vacío son las carpetas de la instalación: lo propio va detrás.
+            (
+                name.to_string(),
+                format!(".;{inherited};;{}", styles.display()),
+            )
+        })
+        .collect()
 }
 
 /// TeX portable de OpenLeaf o, en su defecto, el que esté en `PATH`.
@@ -233,15 +250,9 @@ impl Preview {
         request.auto_install = install;
         // Una pasada de pdflatex basta casi siempre; latexmk solo si hace falta más.
         request.quick = !install;
-        for name in ["TEXINPUTS", "BIBINPUTS", "BSTINPUTS"] {
-            let inherited = env::var(name).unwrap_or_default();
-            // El elemento vacío son las carpetas de la instalación: lo propio va detrás.
-            let value = format!(
-                ".;{};{inherited};;{}",
-                resources.display(),
-                styles.display()
-            );
-            request.env.push((name.into(), value));
+        for (name, value) in tex_inputs(styles) {
+            let value = value.replacen(".;", &format!(".;{};", resources.display()), 1);
+            request.env.push((name, value));
         }
         // Con el cerrojo tomado, el resultado no puede llegar antes de anotar la petición.
         let mut current = lock(&self.current);
@@ -277,6 +288,28 @@ impl Preview {
             return None;
         }
         Some(request.build.join(format!("{}.pdf", request.stem)))
+    }
+
+    /// Fondo de una hoja entre dos alturas (puntos TeX), como un BMP de una fila: el color de
+    /// cada columna si va de arriba abajo (una barra lateral), o blanco.
+    pub fn bands(&self, generation: u64, page: u32, top: f32, bottom: f32) -> Option<Vec<u8>> {
+        let renderer = match &lock(&self.current).rendered {
+            Some((current, renderer)) if *current == generation => Arc::clone(renderer),
+            _ => return None,
+        };
+        let bitmap = renderer.render_page(page, 1.0).ok()?;
+        let row =
+            |points: f32| ((points * 72.0 / 72.27).round().max(0.0) as u32).min(bitmap.height);
+        let (top, bottom) = (row(top), row(bottom));
+        if bitmap.width == 0 || bottom <= top + 2 {
+            return None;
+        }
+        let strip = PageBitmap {
+            rgba: background(&bitmap.rgba, bitmap.width, top..bottom),
+            height: 1,
+            ..(*bitmap).clone()
+        };
+        Some(bmp(&strip, 0..strip.width, 0..1))
     }
 
     /// Página dibujada como BMP, entera o recortada (puntos TeX).
@@ -348,6 +381,12 @@ fn finished(output: &Output, current: &Mutex<Current>, generation: u64, outcome:
             flow: flow::read(&build, &stem, &parts).map(Box::new),
             labels: aux_numbers(&build, &stem, "newlabel"),
             citations: aux_numbers(&build, &stem, "bibcite"),
+            cut: fs::read(build.join(format!("{stem}.log")))
+                .map(|log| cut_pages(&String::from_utf8_lossy(&log)))
+                .unwrap_or_default()
+                .into_iter()
+                .map(|(page, points)| (page, (points / 2.845).round() / 10.0))
+                .collect(),
         }
     } else {
         let mut problems: Vec<Problem> = outcome
@@ -432,6 +471,44 @@ fn parse_aux(text: &str, command: &str) -> HashMap<String, String> {
         .collect()
 }
 
+/// Color de fondo de cada columna de píxeles en esas filas. El texto y los dibujos no cuentan:
+/// solo un color que ocupa casi toda la altura y llega a los dos extremos.
+fn background(rgba: &[u8], width: u32, rows: Range<u32>) -> Vec<u8> {
+    const WHITE: [u8; 4] = [255; 4];
+    let pixel = |x: u32, y: u32| -> [u8; 4] {
+        let at = ((y * width + x) * 4) as usize;
+        [rgba[at], rgba[at + 1], rgba[at + 2], 255]
+    };
+    let total = rows.len();
+    let edge = (total / 10).max(1) as u32;
+    let found: Vec<([u8; 4], bool)> = (0..width)
+        .map(|x| {
+            let mut colors: HashMap<[u8; 4], usize> = HashMap::new();
+            for y in rows.clone() {
+                *colors.entry(pixel(x, y)).or_default() += 1;
+            }
+            let Some((color, count)) = colors.into_iter().max_by_key(|(_, count)| *count) else {
+                return (WHITE, false);
+            };
+            // Una letra puede tapar el borde justo en esta columna: basta con que asome cerca.
+            let reaches = |mut near: Range<u32>| near.any(|y| pixel(x, y) == color);
+            if count * 2 <= total {
+                return (WHITE, false);
+            }
+            let full = reaches(rows.start..rows.start + edge) && reaches(rows.end - edge..rows.end);
+            (color, full)
+        })
+        .collect();
+    // Una foto arriba del todo tapa el borde: basta con que la barra siga a los lados.
+    found
+        .iter()
+        .flat_map(|(color, full)| {
+            let band = *full || found.iter().any(|(other, full)| *full && other == color);
+            if band { *color } else { WHITE }
+        })
+        .collect()
+}
+
 /// BMP de 32 bits sin comprimir: el navegador lo abre sin coste de codificación.
 fn bmp(bitmap: &PageBitmap, columns: Range<u32>, rows: Range<u32>) -> Vec<u8> {
     const HEADER: u32 = 54;
@@ -463,6 +540,29 @@ fn bmp(bitmap: &PageBitmap, columns: Range<u32>, rows: Range<u32>) -> Vec<u8> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn fondo_de_la_barra_lateral() {
+        // Tres columnas: barra con una letra, blanco con texto y un adorno que no llega abajo.
+        let (gray, white, black) = ([230, 230, 230, 255], [255; 4], [0, 0, 0, 255]);
+        let rows = 10u32;
+        let mut rgba = Vec::new();
+        for y in 0..rows {
+            rgba.extend(if y == 4 { black } else { gray });
+            rgba.extend(if y % 3 == 0 { black } else { white });
+            rgba.extend(if y < 8 { [200, 220, 240, 255] } else { white });
+        }
+        let found = super::background(&rgba, 3, 0..rows);
+        assert_eq!(
+            found,
+            [gray, black, white].concat()[..4]
+                .iter()
+                .copied()
+                .chain(white)
+                .chain(white)
+                .collect::<Vec<u8>>()
+        );
+    }
+
     #[test]
     fn numeros_de_etiquetas_y_citas_del_aux() {
         let aux = "\\relax\n\\newlabel{fig:panel}{{2}{3}{Panel}{figure.2}{}}\n\\newlabel{fig:panel@cref}{{[figure][2][]2}{[1][3][]3}}\n\\newlabel{ec:e}{{1}{1}}\n\\bibcite{perez2021}{1}\n";

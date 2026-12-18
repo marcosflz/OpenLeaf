@@ -30,19 +30,23 @@ import {
   stepSize,
   type Style,
 } from "./commands";
-import { flowPlugin, holdSheets, keepCaretShown, paginate, place, type Sheets } from "./flow";
+import { fillsPlugin } from "./fills";
+import { flowPlugin, holdSheets, keepCaretShown, LOOSE, paginate, place, type Sheets } from "./flow";
 import {
   acceptHunk,
   rejectHunk,
+  isRewrite,
   type Review,
   reviewOf,
   reviewPlugin,
   showHunk,
   startReview,
   stopReview,
+  toggleOld,
 } from "./review";
 import { cleanHtml, type Lost } from "./paste";
 import { rawView } from "./raw";
+import { replaceContent } from "./replace";
 import { schema } from "./schema";
 import { type Checker, Spelling, type SpellingStatus } from "./spelling";
 
@@ -199,7 +203,7 @@ function plugins(chapters: boolean, body: () => number, extra: Plugin[]): Plugin
     dropCursor({ color: "var(--acc)", width: 2 }),
     gapCursor(),
     search(),
-    flowPlugin(),
+    flowPlugin(isRewrite),
     ...extra,
   ];
 }
@@ -232,14 +236,19 @@ export class PageEditor {
       selection,
       plugins: plugins(chapters, body, [
         this.spelling.plugin(),
-        reviewPlugin({ accept: (i) => this.acceptChange(i), reject: (i) => this.rejectChange(i) }),
+        fillsPlugin(),
+        reviewPlugin({
+          accept: (i) => this.acceptChange(i),
+          reject: (i) => this.rejectChange(i),
+          toggle: () => this.view.dispatch(toggleOld(this.view.state)),
+        }),
       ]),
     });
     this.view = new EditorView(host, {
       state,
       // El idioma también decide cómo parte palabras el navegador, igual que babel.
       attributes: (current) => ({
-        class: "page-text",
+        class: isRewrite(current) ? `page-text ${LOOSE}` : "page-text",
         lang: current.doc.attrs.language ?? events.language() ?? "en",
         // La ortografía la revisa Windows con el idioma del documento.
         spellcheck: "false",
@@ -538,6 +547,11 @@ export class PageEditor {
     return () => this.reviewListeners.delete(listener);
   }
 
+  /** La propuesta rehace partes enteras: se enseña como quedará. */
+  rewriting(): boolean {
+    return isRewrite(this.view.state);
+  }
+
   reviewing(): Review | null {
     return reviewOf(this.view.state);
   }
@@ -558,9 +572,8 @@ export class PageEditor {
     if (!review?.hunks.length) return;
     const current = (index + review.hunks.length) % review.hunks.length;
     this.view.dispatch(showHunk(this.view.state.tr, current).setMeta("addToHistory", false));
-    const { from } = review.hunks[current];
-    const dom = this.view.nodeDOM(Math.min(from, this.view.state.doc.content.size - 1));
-    if (dom instanceof HTMLElement) dom.scrollIntoView({ block: "center" });
+    // Sus botones están siempre a la vista, aunque el texto anterior esté plegado.
+    this.view.dom.querySelectorAll(".review-buttons")[current]?.scrollIntoView({ block: "center" });
   }
 
   acceptChange(index: number): void {
@@ -579,14 +592,8 @@ export class PageEditor {
   acceptAllChanges(): void {
     const review = this.reviewing();
     if (!review) return;
-    const { state } = this.view;
-    const next = review.target;
-    const start = state.doc.content.findDiffStart(next.content);
-    if (start !== null) {
-      const { a, b } = state.doc.content.findDiffEnd(next.content)!;
-      const overlap = start - Math.min(a, b);
-      this.view.dispatch(state.tr.replace(start, a + Math.max(0, overlap), next.slice(start, b + Math.max(0, overlap))));
-    }
+    const tr = replaceContent(this.view.state.tr, review.target);
+    if (tr.docChanged) this.view.dispatch(tr);
     this.endReview();
   }
 
@@ -608,16 +615,7 @@ export class PageEditor {
     const next = read(page);
     const { state } = this.view;
     const { tr } = state;
-    const start = state.doc.content.findDiffStart(next.content);
-    if (start !== null) {
-      let { a, b } = state.doc.content.findDiffEnd(next.content)!;
-      const overlap = start - Math.min(a, b);
-      if (overlap > 0) {
-        a += overlap;
-        b += overlap;
-      }
-      tr.replace(start, a, next.slice(start, b));
-    }
+    replaceContent(tr, next);
     for (const [name, value] of Object.entries(next.attrs)) {
       if (state.doc.attrs[name] !== value) tr.setDocAttribute(name, value);
     }

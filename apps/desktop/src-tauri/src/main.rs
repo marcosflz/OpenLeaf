@@ -28,7 +28,7 @@ use library::{Entry, Library};
 use preview::{Preview, PreviewState};
 use serde::Serialize;
 use serde_json::Value;
-use session::{AppError, DocumentInfo, FileInfo, Result, Session};
+use session::{AppError, DocumentInfo, FileInfo, Result, Session, inside};
 use tauri::http::{Response, StatusCode, header};
 use tauri::{AppHandle, Manager, State, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_dialog::DialogExt;
@@ -455,6 +455,7 @@ fn ai_change(
 fn assistant<'a>(work: &'a mut Work, window: &WebviewWindow, id: &str) -> Result<&'a Assistant> {
     let (session, library) = work.current(window, id)?;
     let folder = library.folder(id).join("assistant");
+    let styles = library.styles();
     let name = session.name().to_string();
     let open = work.window(window);
     if open.assistant.as_ref().is_none_or(|(known, _)| known != id) {
@@ -463,6 +464,7 @@ fn assistant<'a>(work: &'a mut Work, window: &WebviewWindow, id: &str) -> Result
             window.label().into(),
             folder,
             &name,
+            &styles,
         );
         open.assistant = Some((id.to_string(), started));
     }
@@ -937,8 +939,15 @@ fn page_response(app: &AppHandle, label: &str, path: &str) -> Response<Vec<u8>> 
         if let Some(name) = path.strip_prefix("/file/") {
             let work = app.lock();
             let session = work.windows.get(label)?.session.as_ref()?;
-            let bytes = std::fs::read(session.resource(&percent_decode(name))?).ok()?;
-            return Some(bytes);
+            let name = percent_decode(name);
+            if let Some(path) = session.resource(&name)
+                && let Ok(bytes) = std::fs::read(path)
+            {
+                return Some(bytes);
+            }
+            // Lo que usa una propuesta del asistente aún está solo en su copia.
+            let copy = work.library.folder(session.id()).join("assistant");
+            return std::fs::read(inside(&copy, &name)?).ok();
         }
         if let Some(id) = path.strip_prefix("/template/") {
             let folder = templates::folder(&app.lock().library, id)?;
@@ -946,6 +955,11 @@ fn page_response(app: &AppHandle, label: &str, path: &str) -> Response<Vec<u8>> 
         }
         let generation = parts.next()?.parse().ok()?;
         let page = parts.next()?.parse().ok()?;
+        if let Some(rest) = path.split("/bands/").nth(1) {
+            let (top, bottom) = rest.split_once('/')?;
+            let preview = app.lock().preview(label)?;
+            return preview.bands(generation, page, top.parse().ok()?, bottom.parse().ok()?);
+        }
         let scale = parts.next()?.parse().ok()?;
         let crop: Vec<f32> = parts.map_while(|part| part.parse().ok()).collect();
         let preview = app.lock().preview(label)?;

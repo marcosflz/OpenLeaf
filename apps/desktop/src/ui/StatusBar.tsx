@@ -57,6 +57,27 @@ interface Props {
 function PdfStatus({ preview, onInstall }: { preview: PreviewState | null; onInstall(): void }) {
   switch (preview?.state) {
     case "ready":
+      if (preview.cut.length) {
+        const pages = [...new Set(preview.cut.flatMap(([page]) => page ?? []))];
+        return (
+          <Popover positioning="above-start">
+            <PopoverTrigger disableButtonEnhancement>
+              <button type="button" className="pdf-status warn">
+                <ErrorCircle16Regular />
+                Hay texto cortado en el PDF
+              </button>
+            </PopoverTrigger>
+            <PopoverSurface className="problems">
+              <strong>En {pages.length ? `la hoja ${pages.join(", ")}` : "una hoja"} hay más contenido del que cabe</strong>
+              <p>
+                Sobran {preview.cut.map(([, size]) => `${String(size).replace(".", ",")} cm`).join(" y ")} por abajo, que no
+                se ven en el PDF. Las columnas no pasan solas a la hoja siguiente: acorta el texto o lleva una parte a
+                otra fila de columnas en una hoja nueva.
+              </p>
+            </PopoverSurface>
+          </Popover>
+        );
+      }
       return (
         <span className="pdf-status ok" title={`Compilado en ${preview.milliseconds} ms`}>
           <CheckmarkCircle16Regular />

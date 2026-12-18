@@ -3,8 +3,10 @@ import katex from "katex";
 import type { Node } from "prosemirror-model";
 import type { Decoration, NodeViewConstructor } from "prosemirror-view";
 import { type Picture, pictureOf } from "./flow";
+import { PX } from "./sizes";
 import { formula } from "./formula";
-import { parseLink } from "./objects";
+import { fileUrl } from "../api";
+import { parseImage, parseLink } from "./objects";
 
 const TODAY = new Intl.DateTimeFormat("es-ES", { dateStyle: "long" });
 
@@ -48,7 +50,7 @@ function replacement(latex: string): string | null {
 
 /** Cambios de tamaño, letra o alineación y espacios verticales sueltos. */
 const SWITCH =
-  /^(\s*(\\(tiny|scriptsize|footnotesize|small|normalsize|large|Large|LARGE|huge|Huge|bfseries|mdseries|itshape|upshape|slshape|scshape|normalfont|rmfamily|sffamily|ttfamily|centering|raggedright|raggedleft)(?![a-zA-Z])|\\vspace\*?\{[^{}]*\}))+\s*$/;
+  /^(\s*(\\(noindent|indent|par|vfill|smallskip|medskip|bigskip|tiny|scriptsize|footnotesize|small|normalsize|large|Large|LARGE|huge|Huge|bfseries|mdseries|itshape|upshape|slshape|scshape|normalfont|rmfamily|sffamily|ttfamily|centering|raggedright|raggedleft)(?![a-zA-Z])|\\vspace\*?\{[^{}]*\}))+\s*$/;
 
 /** Órdenes de espaciado y de formato sueltas: se ve su efecto, no su código. */
 export function spacing(latex: string): "fill" | "space" | "break" | "switch" | null {
@@ -67,6 +69,97 @@ const BLOCK_NAMES: [RegExp, string][] = [
   [/^\\begin\{(verbatim|lstlisting|minted)\}/, "Código fuente"],
   [/^\\(printbibliography|bibliography)|^\\begin\{thebibliography\}/, "Bibliografía"],
 ];
+
+/** Separadores horizontales: junto a los demás cuentan como un cambio de formato. */
+const HORIZONTAL = /\\(hfill|quad|qquad)(?![a-zA-Z])|\\hspace\*?\{[^{}]*\}/g;
+
+/** Solo separa o alinea: dentro de una columna se ve su efecto, no su código. */
+export const isSpacer = (latex: string) => SWITCH.test(latex.replace(HORIZONTAL, "\\par "));
+
+const UNITS: Record<string, number> = { pt: 1, mm: 2.845, cm: 28.45, in: 72.27, ex: 4.3, em: 10 };
+const SKIPS: Record<string, number> = { smallskip: 3, medskip: 6, bigskip: 12 };
+
+/** Medida de LaTeX en puntos TeX, si no depende de otra. */
+function length(text: string): number | null {
+  const match = /^\s*(-?[\d.]+)\s*(pt|mm|cm|in|ex|em)\s*$/.exec(text);
+  return match ? Number(match[1]) * UNITS[match[2]] : null;
+}
+
+/** Espacio vertical que dejan esas órdenes, en puntos TeX. */
+export function verticalSpace(latex: string): number {
+  let total = 0;
+  for (const [, value, skip] of latex.matchAll(/\\vspace\*?\{([^{}]*)\}|\\(smallskip|medskip|bigskip)/g)) {
+    total += skip ? SKIPS[skip] : (length(value) ?? 0);
+  }
+  return Math.max(0, total);
+}
+
+/** Marca un separador y le da el hueco que deja. */
+function space(dom: HTMLElement, latex: string): void {
+  dom.dataset.spacer = "";
+  dom.style.setProperty("--space", `${verticalSpace(latex) * PX}px`);
+}
+
+/** Dibuja la imagen del documento en lugar de su código. `false` si no es solo una imagen. */
+function drawImage(dom: HTMLElement, latex: string, block: boolean): boolean {
+  const image = parseImage(latex);
+  if (!image || /\.(pdf|eps)$/i.test(image.path)) return false;
+  const picture = document.createElement("img");
+  picture.alt = "";
+  picture.draggable = false;
+  const size = (value: string | null) => {
+    if (!value) return "";
+    const relative = /^\s*([\d.]*)\s*\\(linewidth|textwidth|columnwidth|hsize)/.exec(value);
+    if (relative) return `${Number(relative[1] || 1) * 100}%`;
+    const points = length(value);
+    return points === null ? "" : `${points * PX}px`;
+  };
+  picture.style.width = size(image.width);
+  picture.style.height = size(image.height);
+  if (image.round) {
+    // Recortada en círculo: se ve el centro de la foto.
+    const side = size(image.round);
+    Object.assign(picture.style, { width: side, height: side, borderRadius: "50%", objectFit: "cover" });
+  }
+  // Sin el archivo a mano (o en un formato que no es de pantalla) se enseña el código.
+  picture.onerror = () => drawCode(dom, latex.trim(), block);
+  picture.src = fileUrl(image.path);
+  dom.className = block ? `real-image${image.centered ? " centered" : ""}` : "real-image inline";
+  dom.title = "Doble clic para cambiar la imagen";
+  dom.replaceChildren(picture);
+  if (image.caption) {
+    const caption = dom.appendChild(document.createElement("small"));
+    caption.textContent = image.caption;
+  }
+  return true;
+}
+
+function drawCode(dom: HTMLElement, text: string, block: boolean): void {
+  if (!block) {
+    dom.className = "code-chip";
+    dom.textContent = text;
+    return;
+  }
+  dom.className = "code-block";
+  dom.title = "";
+  const name = document.createElement("small");
+  name.textContent = BLOCK_NAMES.find(([pattern]) => pattern.test(text))?.[1] ?? "LaTeX";
+  const lines = text.split("\n");
+  const code = document.createElement("pre");
+  code.textContent = lines.slice(0, 6).join("\n") + (lines.length > 6 ? "\n…" : "");
+  dom.replaceChildren(name, code);
+}
+
+/** Dibuja lo protegido en contenido ya convertido a HTML (la revisión de una propuesta). */
+export function paintRaw(root: ParentNode): void {
+  for (const dom of root.querySelectorAll<HTMLElement>("[data-latex]")) {
+    const latex = dom.dataset.latex!;
+    const block = dom.tagName === "DIV";
+    if (block) dom.dataset.raw = "";
+    if (block && isSpacer(latex)) space(dom, latex);
+    else draw(dom.appendChild(document.createElement(block ? "div" : "span")), latex, block);
+  }
+}
 
 function draw(dom: HTMLElement, latex: string, block: boolean): void {
   dom.replaceChildren();
@@ -104,6 +197,7 @@ function draw(dom: HTMLElement, latex: string, block: boolean): void {
       delete dom.dataset.number;
       return;
     }
+    if (drawImage(dom, text, false)) return;
     const shown = replacement(text);
     if (text.startsWith("%")) {
       dom.className = "comment";
@@ -129,12 +223,7 @@ function draw(dom: HTMLElement, latex: string, block: boolean): void {
     note.textContent = "Se completa en la vista de impresión";
     return;
   }
-  dom.className = "code-block";
-  const name = dom.appendChild(document.createElement("small"));
-  name.textContent = BLOCK_NAMES.find(([pattern]) => pattern.test(text))?.[1] ?? "LaTeX";
-  const lines = text.split("\n");
-  const code = dom.appendChild(document.createElement("pre"));
-  code.textContent = lines.slice(0, 6).join("\n") + (lines.length > 6 ? "\n…" : "");
+  if (!drawImage(dom, text, true)) drawCode(dom, text, true);
 }
 
 /** Aspecto real: el trozo del PDF que ocupa el bloque. */
@@ -157,9 +246,6 @@ function drawPicture(dom: HTMLElement, picture: Picture): void {
   });
 }
 
-/** Solo separa o alinea cajas: en una fila de columnas no se dibuja. */
-const SPACER = /^(\s*(\\(noindent|hfill|quad|qquad|par)(?![a-zA-Z])|\\hspace\*?\{[^{}]*\}))+\s*$/;
-
 /** Vista de nodo. El doble clic pide editar el LaTeX con el evento `edit-latex`. */
 export const rawView: NodeViewConstructor = (initial, view, getPos, decorations) => {
   let node: Node = initial;
@@ -171,7 +257,7 @@ export const rawView: NodeViewConstructor = (initial, view, getPos, decorations)
   const inner = dom.appendChild(document.createElement(block ? "div" : "span"));
   let shown = "";
   const render = (decorations: readonly Decoration[]) => {
-    if (block && SPACER.test(node.attrs.latex)) dom.dataset.spacer = "";
+    if (block && isSpacer(node.attrs.latex)) space(dom, node.attrs.latex);
     else delete dom.dataset.spacer;
     const picture = block ? pictureOf(node, decorations) : null;
     const next = picture ? JSON.stringify(picture) : node.attrs.latex;

@@ -13,6 +13,7 @@ import {
   parseCite,
   parseEquation,
   parseFigure,
+  parseImage,
   parseLink,
   parseNote,
   parseRef,
@@ -59,7 +60,13 @@ describe("objetos de la página", () => {
     const latex = figureLatex(figure);
     expect(latex).toContain("\\includegraphics[width=0.6\\linewidth]{figuras/panel.png}");
     expect(parseFigure(latex)).toEqual(figure);
-    expect(parseFigure("\\includegraphics{a.png}")).toEqual({ path: "a.png", width: 1, caption: "", label: "" });
+    expect(parseFigure("\\includegraphics{a.png}")).toEqual({
+      path: "a.png",
+      width: 1,
+      caption: "",
+      label: "",
+      source: "\\includegraphics{a.png}",
+    });
   });
 
   it("ecuaciones en la línea, aparte y numeradas", () => {
@@ -115,5 +122,31 @@ describe("objetos de la página", () => {
       source,
       { key: "x", type: "article", author: "", title: "Otro", year: "1999", where: "Revista" },
     ]);
+  });
+});
+
+describe("fotos en columnas", () => {
+  const photo = "\\begin{center}\n\\includegraphics[width=0.7\\linewidth]{adjuntos/foto.jpeg}\n\\end{center}";
+
+  it("al cambiar el ancho no se convierten en figuras flotantes", () => {
+    const figure = parseFigure(photo)!;
+    expect(figureLatex(figure)).toBe(photo);
+    expect(figureLatex({ ...figure, width: 0.5 })).toBe(photo.replace("0.7", "0.5"));
+    expect(figureLatex(parseFigure("\\includegraphics[width=3cm]{a.png}")!)).toBe("\\includegraphics[width=3cm]{a.png}");
+  });
+
+  it("con texto al lado no son una imagen", () => {
+    const block = "\\begin{textblock*}{5cm}(1cm,1cm)\n\\includegraphics{a.png}\nTeléfono: 600\n\\end{textblock*}";
+    expect(parseFigure(block)).toBeNull();
+    expect(parseImage(block)).toBeNull();
+    expect(parseFigure(`${photo}\nNombre`)).toBeNull();
+  });
+
+  it("se dibujan con sus medidas", () => {
+    expect(parseImage(photo)).toMatchObject({ path: "adjuntos/foto.jpeg", width: "0.7\\linewidth", centered: true, round: null });
+    const round =
+      "\\begin{tikzpicture}\n\\clip (0,0) circle (1.6cm);\n\\node at (0,0) {\\includegraphics[width=3.4cm]{a.png}};\n\\end{tikzpicture}";
+    expect(parseImage(round)?.round).toBe("3.2cm");
+    expect(parseFigure(round)).toBeNull();
   });
 });

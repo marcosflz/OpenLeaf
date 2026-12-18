@@ -100,3 +100,21 @@ async def test_write_keeps_crlf_of_existing_file(ws: Workspace) -> None:
     tools = {t.name: t for t in build_tools(ws)}
     await tools["write"].run_async(path="main.tex", content="uno\ndos\n")
     assert (ws.root / "main.tex").read_bytes() == b"uno\r\ndos\r\n"
+
+
+def test_avisa_del_contenido_cortado_y_de_los_errores() -> None:
+    from lsx_agent.latex import cut_pages, parse_log, problems
+
+    log = (
+        "[1{pdftex.map}]\n"
+        "Overfull \\vbox (106.7pt too high) has occurred while \\output is active []\n\n"
+        " [2]\n"
+        "Overfull \\vbox (1.2pt too high) has occurred while \\output is active []\n [3]\n"
+        "Overfull \\hbox (80.0pt too wide) in paragraph at lines 3--4\n"
+        "./main.tex:12: Package xcolor Error: Undefined color `ROJO'.\n"
+    )
+    assert cut_pages(log) == [{"page": 2, "excess_cm": 3.8}]
+    text = problems(parse_log(log))
+    assert "línea 12" in text and "ROJO" in text
+    assert "página 2 sobran 3.8 cm" in text
+    assert problems(parse_log("[1]\n")) == ""

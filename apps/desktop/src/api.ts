@@ -18,7 +18,21 @@ export interface Layout {
   slides: boolean;
   /** Idioma del documento (`es`, `en`…), si lo dice. */
   language: string | null;
-  /** Letra: `modern`, `times`, `helvetica` u `other`; `null` si no se puede cambiar. */
+  /** Títulos con el aspecto que les da el propio documento. */
+  headings: {
+    level: number;
+    color: string | null;
+    size: string | null;
+    bold: boolean;
+    italic: boolean;
+    uppercase: boolean;
+    unnumbered: boolean;
+    rule: boolean;
+    align: string | null;
+  }[];
+  /** Sangría y espacios de las listas, en puntos, si los fija el documento. */
+  lists: { left: number | null; item: number | null; top: number | null } | null;
+  /** Letra: `modern`, `sans`, `times`, `helvetica` u `other`; `null` si no se puede cambiar. */
   font: string | null;
   size: number | null;
   spacing: string | null;
@@ -110,6 +124,8 @@ export type PreviewState =
       /** Número de cada etiqueta y de cada cita en el PDF. */
       labels: Record<string, string>;
       citations: Record<string, string>;
+      /** Hojas con contenido que no cabe y se pierde: [número, centímetros]. */
+      cut: [number | null, number][];
     }
   | { state: "failed"; id: string; problems: Problem[] }
   | { state: "unavailable"; id: string };
@@ -153,8 +169,8 @@ export const api = {
   setSource: (id: string, text: string, autosave: boolean) =>
     invoke<Opened>("set_source", { id, text, autosave }),
   source: (id: string) => invoke<string>("source", { id }),
-  /** Página de un texto, sin aplicarlo. */
-  pageOf: (text: string) => invoke<object>("page_of", { text }),
+  /** Página de un texto y su aspecto, sin aplicarlo. */
+  pageOf: (text: string) => invoke<{ page: object; layout: Layout }>("page_of", { text }),
   assistantOpen: (id: string) => invoke<Assistant>("assistant_open", { id }),
   assistantPrompt: (id: string, text: string, attachments: string[] = []) =>
     invoke<void>("assistant_prompt", { id, text, attachments }),
@@ -210,6 +226,10 @@ export const api = {
 /** Dirección de una página del PDF (la sirve `page_response`). */
 export const pageUrl = (generation: number, page: number, scale: number) =>
   `http://page.localhost/${generation}/${page}/${scale.toFixed(3)}`;
+
+/** Fondo de una hoja entre dos alturas (puntos TeX): una fila de píxeles para estirar. */
+export const bandsUrl = (generation: number, page: number, top: number, bottom: number) =>
+  `http://page.localhost/${generation}/${page}/bands/${top.toFixed(1)}/${bottom.toFixed(1)}`;
 
 /** Archivo del documento abierto en esta ventana, como una imagen. */
 export const fileUrl = (path: string) => `http://page.localhost/file/${path.split("/").map(encodeURIComponent).join("/")}`;

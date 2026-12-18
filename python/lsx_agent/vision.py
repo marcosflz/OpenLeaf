@@ -144,6 +144,10 @@ def load_attachments(root: Path, paths: list[str]) -> list[dict[str, str]]:
     return images
 
 
+# Cuántas de las últimas vistas (view_page, view_pdf) siguen yendo al modelo como imagen.
+KEEP_SHOWN = 3
+
+
 def blind_note(count: int) -> str:
     plural = "imágenes" if count > 1 else "una imagen"
     return (
@@ -205,13 +209,13 @@ class TurnImages(BaseLlm):
             if target is not None:
                 messages[target], added = self._attach(messages[target], self.images)
                 sent = sent or added
+        # Las páginas que ya se corrigieron solo harían cada llamada más lenta.
+        recent = list(self._shown.items())[-KEEP_SHOWN:]
         for index, message in enumerate(messages):
             content = message.get("content")
             if message.get("role") != "tool" or not isinstance(content, str):
                 continue
-            images = [
-                image for token, shown in self._shown.items() if token in content for image in shown
-            ]
+            images = [image for token, shown in recent if token in content for image in shown]
             if images:
                 messages[index], added = self._attach(message, images)
                 sent = sent or added
