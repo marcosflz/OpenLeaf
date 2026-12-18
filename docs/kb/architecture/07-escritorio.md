@@ -133,8 +133,9 @@ estimación de `Layout::read`.
 
 ## Formato del documento entero
 
-Idioma, letra, cuerpo e interlineado son atributos del nodo raíz de ProseMirror (`language`,
-`font`, `size`, `spacing`), así que se deshacen y se guardan como cualquier cambio. Rust los
+Idioma, letra, cuerpo, interlineado, papel, orientación, márgenes, sangría, espacio entre
+párrafos y color de los títulos son atributos del nodo raíz de ProseMirror (`language`,
+`font`, `size`, `spacing`, `paper`, `orientation`, `margins`, `indent`, `gap`, `headings`), así que se deshacen y se guardan como cualquier cambio. Rust los
 escribe en el preámbulo (`lsx-document`, `settings.rs`) dentro del bloque marcado
 `% >>> OpenLeaf`; volver al valor anterior deja el archivo como estaba. `null` significa que el
 documento los fija de otra forma y la cinta no deja cambiarlos.
@@ -145,6 +146,15 @@ documento los fija de otra forma y la cinta no deja cambiarlos.
 | `font` | `modern` (`lmr`), `times` (`ptm`), `helvetica` (`[scaled]{helvet}`) |
 | `size` | opción `10pt`/`11pt`/`12pt` de la clase |
 | `spacing` | `\linespread{…}` |
+| `paper`, `orientation`, `margins` | una línea `\geometry{…}` con solo lo que cambia (`settings/page.rs`); carga `geometry` si nadie lo hacía |
+| `indent`, `gap` | `\setlength{\parindent}{…}` y `\setlength{\parskip}{…}`; `null` con el paquete `parskip` |
+| `headings` | `titlesec` + `\definecolor{colortitulos}` y `\titleformat` por nivel (`settings/design.rs`); `null` fuera de article, report y book o si el documento ya usa `titlesec`/`sectsty` |
+
+Las cintas «Diseño» y «Disposición» (`ui/PageRibbons.tsx`) cambian estos atributos con
+`setDocuments`, en un solo paso de deshacer. Cambiar papel u orientación con los márgenes de la
+clase fija los «Normal» (2,5 y 3 cm): `geometry` los calcularía a su manera. Quitar el color de
+los títulos no se lleva `xcolor` si el texto lo usa. Las columnas quedan fuera: la página aún no
+sabe colocar texto a dos columnas.
 
 Tamaño y resaltado de un fragmento son marcas: `{\fontsize{14}{16.8}\selectfont …}` y
 `\resaltado{color}{…}`, una orden propia sobre `ulem`. `ulem.sty` viaja con la aplicación

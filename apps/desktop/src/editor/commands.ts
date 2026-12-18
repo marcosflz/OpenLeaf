@@ -183,13 +183,42 @@ function setValue(type: MarkType, value: string | null): Command {
 export const setColor = (value: string | null) => setValue(marks.color, value);
 export const setHighlight = (value: string | null) => setValue(marks.highlight, value);
 
-/** Ajustes del documento entero: idioma, letra, cuerpo e interlineado. */
-export type Setting = "language" | "font" | "size" | "spacing";
+/** Ajustes del documento entero: atributos del nodo raíz que Rust escribe en el preámbulo. */
+export type Setting =
+  | "language"
+  | "font"
+  | "size"
+  | "spacing"
+  | "paper"
+  | "orientation"
+  | "margins"
+  | "indent"
+  | "gap"
+  | "headings";
 
 export function setDocument(name: Setting, value: string | number | null): Command {
+  return setDocuments({ [name]: value });
+}
+
+/** Márgenes «Normal», en centímetros: arriba, abajo, izquierda y derecha. */
+export const NORMAL_MARGINS = "2.5,2.5,3,3";
+
+/**
+ * Cambia varios ajustes a la vez, en un solo paso de deshacer. Nada cambia si alguno lo fija
+ * el propio documento. Papel u orientación con los márgenes de la clase fijan los «Normal»:
+ * `geometry` los calcularía de otra forma.
+ */
+export function setDocuments(values: Partial<Record<Setting, string | number | null>>): Command {
   return (state, dispatch) => {
-    if (state.doc.attrs[name] === null && name !== "language") return false;
-    dispatch?.(state.tr.setDocAttribute(name, value));
+    const names = Object.keys(values) as Setting[];
+    if (names.some((name) => state.doc.attrs[name] === null && name !== "language")) return false;
+    let tr = state.tr;
+    for (const name of names) tr = tr.setDocAttribute(name, values[name]);
+    const page = names.includes("paper") || names.includes("orientation");
+    if (page && state.doc.attrs.margins === "" && !names.includes("margins")) {
+      tr = tr.setDocAttribute("margins", NORMAL_MARGINS);
+    }
+    dispatch?.(tr);
     return true;
   };
 }

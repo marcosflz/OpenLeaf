@@ -560,6 +560,12 @@ fn los_ajustes_se_escriben_en_el_preambulo_y_se_deshacen() {
             font: Some("modern".into()),
             size: Some(11),
             spacing: Some("1".into()),
+            paper: Some("a4".into()),
+            orientation: Some("portrait".into()),
+            margins: Some(String::new()),
+            indent: Some(String::new()),
+            gap: Some(String::new()),
+            headings: Some(String::new()),
         }
     );
     for (font, language, size, spacing) in [
@@ -574,6 +580,7 @@ fn los_ajustes_se_escriben_en_el_preambulo_y_se_deshacen() {
             font: Some(font.into()),
             size: Some(size),
             spacing: Some(spacing.into()),
+            ..first.clone()
         };
         doc.apply_settings(&wanted);
         assert_eq!(doc.settings(), wanted, "{}", doc.source());
@@ -599,6 +606,123 @@ fn los_ajustes_se_escriben_en_el_preambulo_y_se_deshacen() {
 }
 
 #[test]
+fn pagina_parrafos_y_titulos_se_escriben_y_se_deshacen() {
+    let with = |first: &Settings, change: &dyn Fn(&mut Settings)| {
+        let mut next = first.clone();
+        change(&mut next);
+        next
+    };
+    // Con `geometry` cargado por el documento.
+    let source = "\\documentclass[11pt,a4paper]{article}\r\n\\usepackage[margin=3cm]{geometry}\r\n\r\n\\begin{document}\r\nHola\r\n\\end{document}\r\n";
+    let mut doc = open(source);
+    let first = doc.settings();
+    assert_eq!(
+        (
+            first.paper.as_deref(),
+            first.orientation.as_deref(),
+            first.margins.as_deref()
+        ),
+        (Some("a4"), Some("portrait"), Some("3,3,3,3"))
+    );
+    let wanted = with(&first, &|s| {
+        s.paper = Some("a5".into());
+        s.orientation = Some("landscape".into());
+        s.margins = Some("1.27,1.27,1.27,1.27".into());
+        s.indent = Some("0pt".into());
+        s.gap = Some("6pt".into());
+        s.headings = Some("2F5496".into());
+    });
+    assert!(doc.apply_settings(&wanted));
+    assert_eq!(doc.settings(), wanted, "{}", doc.source());
+    for part in [
+        "\\geometry{a5paper,landscape,top=1.27cm,bottom=1.27cm,left=1.27cm,right=1.27cm}",
+        "\\setlength{\\parindent}{0pt}",
+        "\\setlength{\\parskip}{6pt}",
+        "\\usepackage{titlesec}",
+        "\\usepackage{xcolor}\\definecolor{colortitulos}{HTML}{2F5496}",
+        "\\titleformat*{\\section}{\\normalfont\\Large\\bfseries\\color{colortitulos}}",
+    ] {
+        assert!(
+            doc.source().contains(part),
+            "falta {part} en\n{}",
+            doc.source()
+        );
+    }
+    assert!(
+        !doc.source().contains("\\usepackage{geometry}"),
+        "ya estaba cargado"
+    );
+    assert!(
+        !doc.source().contains("chapter"),
+        "un artículo no tiene capítulos"
+    );
+    assert!(!doc.source().replace("\r\n", "").contains('\n'));
+    // Cambiar solo una cosa deja las demás.
+    let narrow = with(&wanted, &|s| s.orientation = Some("portrait".into()));
+    doc.apply_settings(&narrow);
+    assert_eq!(doc.settings(), narrow, "{}", doc.source());
+    assert!(doc.apply_settings(&first));
+    assert_eq!(doc.source(), source, "volver atrás no deja rastro");
+
+    // Sin `geometry`: se carga en el bloque del editor y se va al volver.
+    let source =
+        "\\documentclass[11pt,a4paper]{report}\n\\begin{document}\nHola\n\\end{document}\n";
+    let mut doc = open(source);
+    let first = doc.settings();
+    assert_eq!(first.margins.as_deref(), Some(""));
+    let wanted = with(&first, &|s| {
+        s.paper = Some("letter".into());
+        s.margins = Some("2.5,2.5,3,3".into());
+        s.headings = Some("1f3a68".into());
+    });
+    doc.apply_settings(&wanted);
+    let read = doc.settings();
+    assert_eq!(
+        read.margins.as_deref(),
+        Some("2.5,2.5,3,3"),
+        "{}",
+        doc.source()
+    );
+    assert_eq!(read.paper.as_deref(), Some("letter"));
+    assert_eq!(read.headings.as_deref(), Some("1F3A68"));
+    assert!(
+        doc.source()
+            .contains("\\usepackage{geometry}\n\\geometry{letterpaper,top=2.5cm")
+    );
+    assert!(doc.source().contains("\\titleformat{\\chapter}[display]"));
+    doc.apply_settings(&first);
+    assert_eq!(doc.source(), source, "volver atrás no deja rastro");
+}
+
+#[test]
+fn el_color_de_los_titulos_no_se_lleva_el_xcolor_del_texto() {
+    let mut doc = open("\\documentclass{article}\n\\begin{document}\nHola\n\\end{document}\n");
+    let first = doc.settings();
+    doc.apply_settings(&Settings {
+        headings: Some("C00000".into()),
+        ..first.clone()
+    });
+    // El texto pasa a usar color: `xcolor` ya está cargado por la línea de los títulos.
+    let colored = Marks {
+        color: Some("red".into()),
+        ..Marks::default()
+    };
+    let mut blocks: Vec<Block> = doc.blocks().cloned().collect();
+    blocks.push(Block::paragraph(vec![Inline {
+        kind: InlineKind::Text("rojo".into()),
+        marks: colored,
+    }]));
+    doc.apply(blocks);
+    doc.apply_settings(&first);
+    assert!(
+        doc.source().contains("\\usepackage{xcolor}"),
+        "{}",
+        doc.source()
+    );
+    assert!(!doc.source().contains("titlesec"), "{}", doc.source());
+}
+
+#[test]
 fn ajustes_que_fija_el_propio_documento() {
     let read = |preamble: &str| {
         open(&format!(
@@ -614,6 +738,24 @@ fn ajustes_que_fija_el_propio_documento() {
     assert_eq!(own.font.as_deref(), Some("other"));
     assert_eq!(own.spacing.as_deref(), Some("1.25"));
     assert_eq!(own.language.as_deref(), Some("en"));
+    let scaled = read(
+        "\\documentclass{article}\n\\usepackage[scale=0.8]{geometry}\n\\usepackage{parskip}\n\\usepackage{titlesec}",
+    );
+    assert_eq!(scaled.margins, None);
+    assert_eq!((scaled.indent, scaled.gap), (None, None));
+    assert_eq!(scaled.headings, None);
+    assert_eq!(scaled.paper.as_deref(), Some("letter"));
+    let slides = read("\\documentclass{beamer}");
+    assert_eq!(
+        (slides.paper, slides.margins, slides.headings),
+        (None, None, None)
+    );
+    let parts = read(
+        "\\documentclass{article}\n\\usepackage[paper=a5paper,hmargin={2cm,3cm},vmargin=1in]{geometry}\n\\setlength{\\parindent}{1.5em}",
+    );
+    assert_eq!(parts.paper.as_deref(), Some("a5"));
+    assert_eq!(parts.margins.as_deref(), Some("2.54,2.54,2,3"));
+    assert_eq!(parts.indent.as_deref(), Some("1.5em"));
 }
 
 #[test]

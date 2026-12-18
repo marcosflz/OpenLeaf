@@ -17,6 +17,10 @@ verified: true
 > Formato: `CHG-NNNN`. Estado: `planned` · `doing` · `done` · `reverted`.
 > El estado vivo de las tareas está en `PLAN-0.2.md`; aquí queda la historia.
 
+## CHG-0039 — Pestañas Diseño y Disposición
+
+2026-12-18 · lsx-document (`settings/page.rs`, `settings/design.rs`), apps/desktop (`ui/PageRibbons.tsx`, `session.rs`) · Estaban desactivadas desde F0 y ninguna fase del plan las incluía. Disposición: márgenes (Normal, Estrecho, Moderado, Ancho y personalizados), orientación, tamaño del papel, sangría de primera línea y espacio entre párrafos. Diseño: color de los títulos, letra y conjuntos de espaciado entre párrafos. Todo va al bloque del editor del preámbulo y volver atrás deja el archivo como estaba; la estimación de la página antes de compilar usa ya el papel y los márgenes. Fuera por ahora: columnas, tipo de documento, color de página y marca de agua. Evidencia: `e2e/layout.mjs` 6/6; pruebas de `lsx-document` de ida y vuelta; page, documents, breaks, objects, code, fidelity y live correctos.
+
 ## CHG-0038 — Sin parpadeo al pasar de hoja
 
 2026-12-18 · apps/desktop (`ui/DocumentScreen.tsx`) · Al enviar lo escrito, la página volvía a aplicar la composición de la compilación anterior. Esa composición es de antes de las últimas teclas: deshacía el salto provisional, quitaba la hoja nueva y el desplazamiento saltaba hasta que llegaba la compilación siguiente. Ahora cada compilación se aplica una sola vez por vista y zoom. Evidencia: registro fotograma a fotograma, donde el cursor ya no se mueve al enviar ni al llegar el PDF nuevo; breaks, page, code, fidelity, live, objects y documents correctos.

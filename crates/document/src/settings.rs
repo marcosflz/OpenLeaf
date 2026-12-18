@@ -1,10 +1,17 @@
-//! Ajustes de todo el documento que viven en el preámbulo: idioma, letra, cuerpo e interlineado.
+//! Ajustes de todo el documento que viven en el preámbulo: idioma, letra, cuerpo, interlineado,
+//! página (papel, orientación y márgenes), párrafos y color de los títulos.
 //!
 //! Lo que añade el editor va en el bloque marcado ([`emit::MANAGED_START`]). Volver al valor
 //! anterior quita la línea y deja el archivo como estaba.
 
 use crate::emit;
 use crate::scan;
+
+mod design;
+mod page;
+
+pub(crate) use design::{valid_color, valid_length};
+pub(crate) use page::PAPERS;
 
 /// Ajustes leídos. `None`: el documento los fija de una forma que no se sabe cambiar.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -17,6 +24,18 @@ pub struct Settings {
     pub size: Option<u8>,
     /// Factor de interlineado, `1` si es sencillo.
     pub spacing: Option<String>,
+    /// Papel: `a4`, `a5`, `b5`, `letter`, `legal` o `executive`.
+    pub paper: Option<String>,
+    /// `portrait` o `landscape`.
+    pub orientation: Option<String>,
+    /// Márgenes en centímetros, `arriba,abajo,izquierda,derecha`; vacío si son los de la clase.
+    pub margins: Option<String>,
+    /// Sangría de primera línea (`\parindent`); vacía si es la de la clase.
+    pub indent: Option<String>,
+    /// Espacio entre párrafos (`\parskip`); vacío si es el de la clase.
+    pub gap: Option<String>,
+    /// Color de los títulos en hexadecimal; vacío si son negros.
+    pub headings: Option<String>,
 }
 
 /// Idioma y sus nombres en babel; el primero es el que se escribe.
@@ -188,6 +207,7 @@ fn size_option(name: &str) -> Option<u8> {
 
 /// Lee los ajustes del preámbulo.
 pub(crate) fn read(preamble: &str) -> Settings {
+    let (paper, orientation, margins) = page::read_page(preamble);
     Settings {
         language: packages(preamble)
             .filter(|(_, names)| loads(names, "babel"))
@@ -200,11 +220,18 @@ pub(crate) fn read(preamble: &str) -> Settings {
                 .unwrap_or(10)
         }),
         spacing: read_spacing(preamble),
+        paper,
+        orientation,
+        margins,
+        indent: design::read_indent(preamble),
+        gap: design::read_gap(preamble),
+        headings: design::read_headings(preamble),
     }
 }
 
-/// Preámbulo con los ajustes de `new`. `eol` es el final de línea del archivo.
-pub(crate) fn write(preamble: &str, new: &Settings, eol: &str) -> String {
+/// Preámbulo con los ajustes de `new`. `eol` es el final de línea del archivo. `keep_xcolor`:
+/// el texto usa colores, así que `xcolor` no se quita con el color de los títulos.
+pub(crate) fn write(preamble: &str, new: &Settings, keep_xcolor: bool, eol: &str) -> String {
     let mut text = preamble.to_string();
     if new.size != read(&text).size
         && let (Some(size), Some((options, at))) = (new.size, class(&text))
@@ -260,6 +287,9 @@ pub(crate) fn write(preamble: &str, new: &Settings, eol: &str) -> String {
             add_managed(&mut text, &format!("{SPACING}{spacing}}}"), eol);
         }
     }
+    page::write_page(&mut text, new, eol);
+    design::write_paragraphs(&mut text, new, eol);
+    design::write_headings(&mut text, new, keep_xcolor, eol);
     text
 }
 

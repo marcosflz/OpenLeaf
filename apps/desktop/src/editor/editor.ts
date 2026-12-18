@@ -62,10 +62,29 @@ export interface Toolbar {
   redo: boolean;
   selection: boolean;
   /** Ajustes del documento entero (atributos del nodo raíz). */
-  settings: { language: string | null; font: string | null; size: number | null; spacing: string | null };
+  settings: DocumentSettings;
   numbered: boolean | null;
   /** Faltas de ortografía marcadas. */
   mistakes: number;
+}
+
+/** Ajustes del documento entero; `null` los que fija el propio documento en su código. */
+export interface DocumentSettings {
+  language: string | null;
+  font: string | null;
+  size: number | null;
+  spacing: string | null;
+  /** `a4`, `a5`, `b5`, `letter`, `legal` o `executive`. */
+  paper: string | null;
+  orientation: "portrait" | "landscape" | null;
+  /** Centímetros `arriba,abajo,izquierda,derecha`; vacío si son los de la clase. */
+  margins: string | null;
+  /** Sangría de primera línea en LaTeX (`0pt`, `1cm`); vacía si es la de la clase. */
+  indent: string | null;
+  /** Espacio entre párrafos en LaTeX; vacío si es el de la clase. */
+  gap: string | null;
+  /** Color de los títulos (`2F5496`); vacío si son negros. */
+  headings: string | null;
 }
 
 /** Falta de ortografía bajo el ratón o el cursor. */
@@ -393,6 +412,12 @@ export class PageEditor {
         font: attrs.font,
         size: attrs.size,
         spacing: attrs.spacing,
+        paper: attrs.paper,
+        orientation: attrs.orientation,
+        margins: attrs.margins,
+        indent: attrs.indent,
+        gap: attrs.gap,
+        headings: attrs.headings,
       },
       numbered: heading ? heading.attrs.numbered : null,
       mistakes: this.spelling.count(state),

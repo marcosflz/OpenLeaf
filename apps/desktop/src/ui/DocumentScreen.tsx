@@ -52,6 +52,7 @@ import { LANGUAGES, plural } from "./format";
 import { Logo } from "./icons";
 import { MistakeMenuView } from "./MistakeMenu";
 import { InsertRibbon, ReferencesRibbon, useObjects } from "./Objects";
+import { DesignRibbon, LayoutRibbon } from "./PageRibbons";
 import { Group, HomeRibbon, STYLES } from "./Ribbon";
 import { type Mode, MODES, StatusBar } from "./StatusBar";
 import { AssistantPane } from "./AssistantPane";
@@ -67,7 +68,6 @@ interface Props {
 }
 
 /** Pestañas de Word que llegan en fases posteriores del plan 0.4. */
-const LATER_TABS = ["Diseño", "Disposición"];
 const clampZoom = (value: number) => Math.min(200, Math.max(50, value));
 
 export function DocumentScreen({ opened, onClosed, onOptions }: Props) {
@@ -80,7 +80,9 @@ export function DocumentScreen({ opened, onClosed, onOptions }: Props) {
   const [mode, setMode] = useState<Mode>(opened.info.layout.slides ? "print" : "edit");
   /** La página se ve y se edita: sola o junto al código. */
   const paged = mode === "edit" || mode === "split";
-  const [tab, setTab] = useState<"home" | "insert" | "references" | "review" | "view">("home");
+  const [tab, setTab] = useState<
+    "home" | "insert" | "design" | "layout" | "references" | "review" | "view"
+  >("home");
   const [spelling, setSpelling] = useState<SpellingStatus>("off");
   const [mistake, setMistake] = useState<MistakeMenu | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -364,6 +366,8 @@ export function DocumentScreen({ opened, onClosed, onOptions }: Props) {
     editor?.snapshot ?? noSnapshot,
   );
   const language = bar?.settings.language ?? info.layout.language;
+  /** Color de los títulos, que la página enseña sin esperar a compilar. */
+  const headings = bar?.settings.headings;
   const spanish = language === "es";
   const mistakes = bar?.mistakes ?? 0;
 
@@ -558,17 +562,20 @@ export function DocumentScreen({ opened, onClosed, onOptions }: Props) {
         >
           Insertar
         </button>
-        {LATER_TABS.map((name) => (
-          <button
-            type="button"
-            key={name}
-            className="tab"
-            disabled
-            title="Llegará en una fase posterior del plan"
-          >
-            {name}
-          </button>
-        ))}
+        <button
+          type="button"
+          className={tab === "design" ? "tab on" : "tab"}
+          onClick={() => setTab("design")}
+        >
+          Diseño
+        </button>
+        <button
+          type="button"
+          className={tab === "layout" ? "tab on" : "tab"}
+          onClick={() => setTab("layout")}
+        >
+          Disposición
+        </button>
         <button
           type="button"
           className={tab === "references" ? "tab on" : "tab"}
@@ -615,6 +622,8 @@ export function DocumentScreen({ opened, onClosed, onOptions }: Props) {
         />
       )}
       {tab === "insert" && <InsertRibbon actions={objects.actions} disabled={!paged} />}
+      {editor && tab === "design" && <DesignRibbon editor={editor} disabled={!paged} />}
+      {editor && tab === "layout" && <LayoutRibbon editor={editor} disabled={!paged} />}
       {tab === "references" && (
         <ReferencesRibbon actions={objects.actions} disabled={!paged} />
       )}
@@ -788,10 +797,13 @@ export function DocumentScreen({ opened, onClosed, onOptions }: Props) {
         )}
         <div className={`scroller ${mode === "split" ? "half" : ""}`} hidden={!paged}>
           <div
-            style={pageStyle({ ...info.layout, language, font: bar?.settings.font ?? info.layout.font }, ready, zoom / 100)}
+            style={{
+              ...pageStyle({ ...info.layout, language, font: bar?.settings.font ?? info.layout.font }, ready, zoom / 100),
+              ...(headings ? { "--headings-color": `#${headings}` } : {}),
+            }}
             className={`page ${chapters ? "chapters" : ""} ${marksVisible ? "show-marks" : ""} ${
               spanish ? "spanish" : ""
-            }`}
+            } ${headings ? "colored-headings" : ""}`}
             onMouseDown={(event) => {
               // Pulsar en los márgenes no quita el cursor de la página.
               if ((event.target as Element).closest(".page-text")) return;

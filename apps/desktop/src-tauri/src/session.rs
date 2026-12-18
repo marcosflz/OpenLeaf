@@ -78,13 +78,30 @@ pub struct Layout {
 
 impl Layout {
     fn read(document: &Document) -> Self {
-        const PAPER: f32 = 597.5;
         let Settings {
             language,
             font: family,
             size,
             spacing,
+            paper,
+            orientation,
+            margins,
+            ..
         } = document.settings();
+        // Ancho y alto del papel en puntos TeX.
+        let (short, long) = match paper.as_deref() {
+            Some("a5") => (421.1, 597.5),
+            Some("b5") => (500.8, 711.3),
+            Some("letter") => (614.3, 794.97),
+            Some("legal") => (614.3, 1011.78),
+            Some("executive") => (523.96, 722.7),
+            _ => (597.5, 845.0),
+        };
+        let paper_width = if orientation.as_deref() == Some("landscape") {
+            long
+        } else {
+            short
+        };
         let stretch: f32 = spacing
             .as_ref()
             .and_then(|value| value.parse().ok())
@@ -103,24 +120,19 @@ impl Layout {
         } else {
             (10.0, 12.0, 15.0, 25.0, 345.0)
         };
-        let margin = preamble
-            .lines()
-            .filter(|line| line.contains("{geometry}"))
-            .find_map(|line| {
-                let value = line.split_once("margin=")?.1;
-                let end = value.find([',', ']'])?;
-                let (number, unit) = value[..end].trim().split_at_checked(end.checked_sub(2)?)?;
-                let points = match unit {
-                    "cm" => 28.45,
-                    "mm" => 2.845,
-                    "in" => 72.27,
-                    "pt" => 1.0,
-                    _ => return None,
-                };
-                Some(number.trim().parse::<f32>().ok()? * points)
+        // Márgenes en puntos: arriba, abajo, izquierda y derecha.
+        let margin: Option<Vec<f32>> = margins
+            .as_deref()
+            .filter(|margins| !margins.is_empty())
+            .and_then(|margins| {
+                margins
+                    .split(',')
+                    .map(|cm| cm.parse::<f32>().ok().map(|cm| cm * 28.4528))
+                    .collect()
             });
         let width = margin
-            .map(|margin| PAPER - 2.0 * margin)
+            .as_ref()
+            .map(|margin| paper_width - margin[2] - margin[3])
             .filter(|width| *width > 150.0)
             .unwrap_or(default_width);
         let spaced = preamble.contains("\\setlength{\\parindent}{0pt}");
@@ -139,9 +151,11 @@ impl Layout {
                 sublist: list * 0.88,
                 ..Metrics::default()
             },
-            left: (PAPER - width) / 2.0,
+            left: margin
+                .as_ref()
+                .map_or((paper_width - width) / 2.0, |margin| margin[2]),
             // Las clases estándar dejan sitio para una cabecera.
-            top: margin.unwrap_or(127.3),
+            top: margin.as_ref().map_or(127.3, |margin| margin[0]),
             spanish: language.as_deref() == Some("es"),
             language,
             font: family,

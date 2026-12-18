@@ -105,7 +105,12 @@ impl Document {
         } else {
             "\n"
         };
-        let text = settings::write(&self.source[preamble.clone()], new, eol);
+        // Si el texto usa colores, `xcolor` se queda aunque se quite el de los títulos.
+        let blocks: Vec<Block> = self.blocks().cloned().collect();
+        let keep_xcolor = emit::requirements(&blocks, |_| false, "")
+            .iter()
+            .any(|line| line == r"\usepackage{xcolor}");
+        let text = settings::write(&self.source[preamble.clone()], new, keep_xcolor, eol);
         if text == self.source[preamble.clone()] {
             return false;
         }

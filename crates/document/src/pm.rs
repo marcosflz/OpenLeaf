@@ -4,7 +4,7 @@ use serde_json::{Map, Value, json};
 
 use crate::model::{Align, Block, Inline, InlineKind, Marks, canonical_inlines};
 use crate::parse::{HIGHLIGHTS, SIZES};
-use crate::settings::Settings;
+use crate::settings::{PAPERS, Settings, valid_color, valid_length};
 
 /// El JSON recibido no sigue el esquema de la página.
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
@@ -41,10 +41,20 @@ pub(crate) fn to_json<'a>(blocks: impl Iterator<Item = &'a Block>, settings: &Se
         font,
         size,
         spacing,
+        paper,
+        orientation,
+        margins,
+        indent,
+        gap,
+        headings,
     } = settings;
     json!({
         "type": "doc",
-        "attrs": { "language": language, "font": font, "size": size, "spacing": spacing },
+        "attrs": {
+            "language": language, "font": font, "size": size, "spacing": spacing,
+            "paper": paper, "orientation": orientation, "margins": margins,
+            "indent": indent, "gap": gap, "headings": headings,
+        },
         "content": content,
     })
 }
@@ -165,6 +175,11 @@ pub(crate) fn settings(value: &Value, old: &Settings) -> Settings {
         Value::Null if attrs.get(name).is_some() => None,
         _ => old.clone(),
     };
+    // Un valor que no se sabe escribir deja el que había.
+    let checked = |name: &str, old: &Option<String>, valid: fn(&str) -> bool| match &attrs[name] {
+        Value::String(value) if valid(value) => Some(value.clone()),
+        _ => old.clone(),
+    };
     Settings {
         language: text("language", &old.language),
         font: text("font", &old.font),
@@ -174,6 +189,22 @@ pub(crate) fn settings(value: &Value, old: &Settings) -> Settings {
         spacing: text("spacing", &old.spacing)
             .filter(|value| value.parse().is_ok_and(|n: f32| (0.5..=4.0).contains(&n)))
             .or_else(|| old.spacing.clone()),
+        paper: checked("paper", &old.paper, |value| PAPERS.contains(&value)),
+        orientation: checked("orientation", &old.orientation, |value| {
+            matches!(value, "portrait" | "landscape")
+        }),
+        margins: checked("margins", &old.margins, |value| {
+            value.is_empty() || value.split(',').count() == 4
+        }),
+        indent: checked("indent", &old.indent, |value| {
+            value.is_empty() || valid_length(value)
+        }),
+        gap: checked("gap", &old.gap, |value| {
+            value.is_empty() || valid_length(value)
+        }),
+        headings: checked("headings", &old.headings, |value| {
+            value.is_empty() || valid_color(value)
+        }),
     }
 }
 

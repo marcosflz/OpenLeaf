@@ -21,6 +21,12 @@ export const schema = new Schema({
         font: { default: null },
         size: { default: null },
         spacing: { default: null },
+        paper: { default: null },
+        orientation: { default: null },
+        margins: { default: null },
+        indent: { default: null },
+        gap: { default: null },
+        headings: { default: null },
       },
     },
     paragraph: {

@@ -215,7 +215,8 @@ kbd { font: 12px "Segoe UI Variable Text", "Segoe UI"; color: var(--muted); }
 .page:not(.spanish) .page-text :is(h1, h2, h3, header) + p { text-indent: 0; }
 .page-text p.aligned { margin-top: .8em; hyphens: none; }
 .page-text :is(p.aligned, ul, ol, blockquote, .abstract) + * { margin-top: .8em; }
-.page-text :is(h1, h2, h3) { font-family: var(--heading), serif; font-weight: 700; margin: 0; hyphens: none; text-align: left; }
+.page-text :is(h1, h2, h3) { font-family: var(--heading), serif; font-weight: 700; margin: 0; hyphens: none; text-align: left; color: var(--headings-color, inherit); }
+.dark-page .colored-headings .page-text :is(h1, h2, h3) { filter: brightness(1.45) saturate(.85); }
 .page-text h1 + * { margin-top: 1em; }
 .page-text :is(h2, h3) + * { margin-top: .65em; }
 .page-text h1.l0 + * { margin-top: 3.4em; }
@@ -462,3 +463,15 @@ kbd { font: 12px "Segoe UI Variable Text", "Segoe UI"; color: var(--muted); }
   background: var(--status); box-shadow: 0 4px 16px #00000038; border: 1px solid var(--line);
 }
 .review-count { padding: 0 6px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* Diseño y Disposición */
+.two-lines { display: flex; flex-direction: column; line-height: 1.25; }
+.two-lines small { color: var(--colorNeutralForeground3); font-size: 11px; }
+.swatch { display: inline-block; width: 14px; height: 14px; border-radius: 2px; outline: 1px solid #00000033; }
+.lengths .group-body { flex-direction: column; justify-content: center; gap: 6px; padding: 0 6px; }
+.length-field { display: grid; grid-template-columns: 20px 170px 130px; align-items: center; gap: 6px; font-size: 12px; }
+.length-field .length-icon { display: flex; }
+.length-field .fui-Dropdown { min-width: 0; width: 130px; }
+.margins-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 16px; }
+.big-label { white-space: nowrap; line-height: 1.15; }
+.big:has(.big-label) { width: auto; padding: 5px 8px 0; }
