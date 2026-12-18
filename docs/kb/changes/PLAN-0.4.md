@@ -23,7 +23,7 @@ verified: false
 disposición y los gestos de Word. Debajo hay LaTeX real, accesible con un botón, pero nadie
 necesita saberlo para escribir, guardar y obtener un PDF.
 
-**Estado.** F0 aprobada por el usuario, F1 construida el 2026-12-17, F2 a F6 el 2026-12-18; falta acordar con el usuario las retiradas de F5 y F6.
+**Estado.** F0 aprobada por el usuario, F1 construida el 2026-12-17, F2 a F6 el 2026-12-18; falta acordar con el usuario las retiradas de F5 y F6. Tras F6, a petición del usuario: revisión de las propuestas del asistente en la página, saltos de página al pulsar Intro y pintar solo lo visible (CHG-0036).
 [ADR-002](../../decisions/ADR-002-interfaz-tauri-fluent.md) cambia GPUI por Tauri.
 
 ## 1. Qué falla hoy

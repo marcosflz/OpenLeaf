@@ -36,6 +36,8 @@ interface Mark {
   top?: number;
   silent?: boolean;
   picture?: Picture;
+  /** Alto con el que el párrafo se puede dejar sin pintar cuando queda lejos (`showNear`). */
+  far?: number;
 }
 
 /** Salto de hoja dentro de un párrafo. */
@@ -103,15 +105,29 @@ function isBlank(node: Node): boolean {
   return blank;
 }
 
-/** Mismo recorrido que `Document::leaves`, más los párrafos vacíos. */
+/** Párrafos vacíos que se escriben como línea en blanco: los de primer nivel con texto detrás. */
+export function blankLines(doc: Node): Set<number> {
+  let last = -1;
+  doc.forEach((node, _, index) => {
+    if (!isBlank(node)) last = index;
+  });
+  const out = new Set<number>();
+  doc.forEach((node, pos, index) => {
+    if (index < last && isBlank(node)) out.add(pos);
+  });
+  return out;
+}
+
+/** Mismo recorrido que `Document::leaves`, más los párrafos vacíos que no se imprimen. */
 export function leaves(doc: Node): Leaf[] {
   const out: Leaf[] = [];
+  const printed = blankLines(doc);
   const visit = (node: Node, pos: number, unit: number) => {
     const push = (kind: Leaf["kind"]) => out.push({ kind, pos, node, unit });
     if (node.type.name === "title_block") push("title");
     else if (node.type.name === "raw_block") push("raw");
     else if (node.isTextblock) {
-      push(isBlank(node) ? "empty" : (node.type.name as Leaf["kind"]));
+      push(isBlank(node) && !printed.has(pos) ? "empty" : (node.type.name as Leaf["kind"]));
     } else {
       node.forEach((child, offset, index) => {
         const at = pos + 1 + offset;
@@ -151,9 +167,11 @@ function decorations(doc: Node, { marks, lines, gaps }: Parts): Decoration[] {
       mark.line !== undefined && `line-height:${px(mark.line)}`,
       mark.height !== undefined && `height:${px(mark.height)}`,
       mark.top !== undefined && `position:absolute;left:0;right:0;margin:0;top:${px(mark.top)}`,
+      mark.far !== undefined && `contain-intrinsic-block-size:auto ${px(mark.far)}`,
     ];
     const attrs: Record<string, string> = { style: style.filter(Boolean).join(";") };
     if (mark.silent) attrs.class = "silent";
+    if (mark.far !== undefined) attrs.class = "far";
     return [Decoration.node(mark.pos, mark.pos + node.nodeSize, attrs, { picture: mark.picture })];
   });
   for (const { pos, end, breaks, squeeze, whole } of lines) {
@@ -481,6 +499,11 @@ export function place(view: EditorView, sheets: Sheets): boolean {
   /** Altura en la página de una línea base de LaTeX. */
   const at = ([page, y]: [number, number]) => tops[page] + y * PX - origin;
   const line = layoutUnit(flow.metrics.line * PX);
+  geometries.set(view, {
+    areas: flow.sheets.map((sheet, i) => [at([i, sheet.top]), at([i, sheet.bottom])]),
+    step: heights[heights.length - 1] + SHEET_GAP,
+  });
+  view.dom.closest(".page")?.querySelectorAll(".sheet-back.provisional").forEach((sheet) => sheet.remove());
   const body = getComputedStyle(view.dom);
   const chapters = view.dom.closest(".chapters") !== null;
   const small = Number.parseFloat(body.getPropertyValue("--small-line"));
@@ -639,6 +662,9 @@ export function place(view: EditorView, sheets: Sheets): boolean {
       size += extra;
       page = first;
     }
+    if (leaf.unit === leaf.pos && doc.resolve(leaf.pos).depth === 0 && dom.matches(SKIPPABLE)) {
+      mark(leaf.pos, { far: size });
+    }
     bottom += size;
   }
 
@@ -696,7 +722,89 @@ export function place(view: EditorView, sheets: Sheets): boolean {
   }
   if (unknown.length) publish(gaps.sort((a, b) => a.pos - b.pos));
   remember(view);
+  view.dom.classList.add(LAZY);
+  watch(view);
   return true;
+}
+
+const LAZY = "lazy";
+/** Bloques que se pueden dejar sin pintar: sin contadores que dependan de los anteriores. */
+const SKIPPABLE = "p:not(:has(.footnote, .numbered))";
+/** Hojas que se mantienen maquetadas por encima y por debajo de la pantalla. */
+const NEAR_SHEETS = 2;
+
+/** Regla de estilo de cada página con los tramos ocultos. */
+const near = new WeakMap<EditorView, { style: HTMLStyleElement; low: number; high: number }>();
+
+/**
+ * Lo que queda a más de `NEAR_SHEETS` hojas de la pantalla no se maqueta ni se pinta:
+ * escribir cuesta lo mismo en una página que en cien. Cada párrafo oculto ocupa el último alto
+ * con el que se pintó o, si nunca se pintó, el que le da la composición de LaTeX; así nada se
+ * mueve al ocultarlo o enseñarlo. Los tramos ocultos se dicen con una regla de estilo y no
+ * tocando los párrafos: la página tomaría ese cambio por una edición.
+ */
+function watch(view: EditorView): void {
+  const scroller = view.dom.closest(".scroller");
+  if (!scroller) return;
+  if (!near.has(view)) {
+    const style = document.head.appendChild(document.createElement("style"));
+    near.set(view, { style, low: 0, high: Infinity });
+    let frame = 0;
+    const update = () => {
+      if (frame) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        if (view.isDestroyed) style.remove();
+        else showNear(view);
+      });
+    };
+    scroller.addEventListener("scroll", update, { passive: true });
+    new ResizeObserver(update).observe(scroller);
+  }
+  showNear(view);
+}
+
+/** Índice entre los hijos de la página del bloque del cursor. */
+function caretChild(view: EditorView): number {
+  const { $head } = view.state.selection;
+  const dom = $head.depth ? view.nodeDOM($head.before(1)) : null;
+  return dom ? Array.prototype.indexOf.call(view.dom.children, dom) : -1;
+}
+
+/** Enseña lo cercano a la pantalla y al cursor; oculta lo demás. */
+function showNear(view: EditorView): void {
+  const state = near.get(view);
+  const scroller = view.dom.closest(".scroller");
+  if (!state || !scroller || !view.dom.classList.contains(LAZY)) return;
+  const { top, bottom } = scroller.getBoundingClientRect();
+  const sheet = (view.dom.closest(".page")?.querySelector(".sheet-back") as HTMLElement | null)
+    ?.getBoundingClientRect().height ?? bottom - top;
+  const above = top - NEAR_SHEETS * sheet;
+  const below = bottom + NEAR_SHEETS * sheet;
+  const children = view.dom.children;
+  let low = 0;
+  while (low < children.length && children[low].getBoundingClientRect().bottom < above) low++;
+  let high = children.length - 1;
+  while (high > low && children[high].getBoundingClientRect().top > below) high--;
+  const caret = caretChild(view);
+  if (caret >= 0) {
+    low = Math.min(low, caret);
+    high = Math.max(high, caret);
+  }
+  if (low === state.low && high === state.high) return;
+  state.low = low;
+  state.high = high;
+  const rule = `.page-text.${LAZY} > .far`;
+  state.style.textContent =
+    `${rule}:nth-child(-n+${low}), ${rule}:nth-child(n+${high + 2}) { content-visibility: hidden; }`;
+}
+
+/** El cursor puede saltar lejos (buscar, Ctrl+Fin): su párrafo se enseña antes de pintar. */
+export function keepCaretShown(view: EditorView): void {
+  const state = near.get(view);
+  if (!state) return;
+  const caret = caretChild(view);
+  if (caret >= 0 && (caret < state.low || caret > state.high)) showNear(view);
 }
 
 /** Posición dentro de la línea `index` de un párrafo, nunca a su comienzo. */
@@ -771,4 +879,85 @@ export function holdSheets(view: EditorView): void {
       .setMeta("addToHistory", false),
   );
   remember(view);
+}
+
+/** Zona de texto de cada hoja, en píxeles desde el comienzo del texto, según la última compilación. */
+interface Geometry {
+  areas: [top: number, bottom: number][];
+  /** Distancia entre hojas seguidas: la de las hojas provisionales. */
+  step: number;
+}
+
+const geometries = new WeakMap<EditorView, Geometry>();
+
+function area(geometry: Geometry, index: number): [number, number] {
+  const { areas, step } = geometry;
+  const last = areas.length - 1;
+  if (index <= last) return areas[index];
+  const shift = (index - last) * step;
+  return [areas[last][0] + shift, areas[last][1] + shift];
+}
+
+/** Dibuja hojas en blanco hasta `count`, a la espera de que LaTeX las cree. */
+function provisionalSheets(view: EditorView, geometry: Geometry, count: number): void {
+  const page = view.dom.closest(".page");
+  const sheets = page?.querySelectorAll<HTMLElement>(":scope > .sheet-back");
+  if (!page || !sheets?.length) return;
+  const last = sheets[sheets.length - 1];
+  for (let i = sheets.length; i < count; i++) {
+    const sheet = last.cloneNode(false) as HTMLElement;
+    sheet.classList.add("provisional");
+    sheet.style.top = `${Number.parseFloat(last.style.top) + (i - sheets.length + 1) * geometry.step}px`;
+    page.insertBefore(sheet, view.dom.parentElement);
+  }
+}
+
+/**
+ * Como en un procesador de textos: si la línea del cursor cae fuera de la zona de texto de su
+ * hoja, pasa a la siguiente, y si no la hay se añade una en blanco. Es provisional: la próxima
+ * compilación pone cada cosa donde la deja LaTeX.
+ */
+export function paginate(view: EditorView): void {
+  const geometry = geometries.get(view);
+  const state = key.getState(view.state);
+  const { selection, doc } = view.state;
+  if (!geometry || !state || !selection.empty || selection.$head.depth < 1) return;
+  const pos = selection.$head.before(1);
+  const node = doc.nodeAt(pos);
+  const dom = view.nodeDOM(pos) as HTMLElement | null;
+  if (!node?.isTextblock || !dom) return;
+  const base = view.dom.getBoundingClientRect();
+  const zoom = base.width / view.dom.offsetWidth || 1;
+  const box = dom.getBoundingClientRect();
+  const caret = view.coordsAtPos(selection.head);
+  const line = Number.parseFloat(getComputedStyle(dom).lineHeight) || (caret.bottom - caret.top) / zoom;
+  const blockTop = (box.top - base.top) / zoom;
+  // Línea del cursor: su borde inferior manda.
+  const bottom = Math.max((caret.bottom - base.top) / zoom, blockTop + Math.min(line, box.height / zoom));
+  const top = Math.max(blockTop, bottom - line);
+  let sheet = 0;
+  while (area(geometry, sheet + 1)[0] <= top + 0.5) sheet++;
+  if (bottom <= area(geometry, sheet)[1] + 0.5) return;
+  const next = area(geometry, sheet + 1)[0];
+  provisionalSheets(view, geometry, sheet + 2);
+  const firstLine = top - blockTop < line / 2;
+  let { marks, gaps } = state;
+  if (firstLine) {
+    // El bloque entero empieza en la hoja siguiente.
+    const old = marks.find((mark) => mark.pos === pos);
+    const margin = (old?.margin ?? Number.parseFloat(getComputedStyle(dom).marginTop)) + next - blockTop;
+    const moved = { ...old, pos, margin, opens: true };
+    marks = old ? marks.map((mark) => (mark === old ? moved : mark)) : [...marks, moved];
+  } else {
+    const index = Math.round((top - blockTop) / line);
+    const at = middleOfLine(view, { kind: "paragraph", pos, node, unit: pos }, index, line * zoom);
+    if (at === null) return;
+    gaps = [...gaps, { pos: at, height: next - top }].sort((a, b) => a.pos - b.pos);
+  }
+  view.dispatch(
+    view.state.tr
+      .setMeta(key, { at: pos, height: state.height, lines: state.lines, marks, gaps })
+      .setMeta("addToHistory", false)
+      .scrollIntoView(),
+  );
 }

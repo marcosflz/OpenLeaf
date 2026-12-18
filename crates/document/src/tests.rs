@@ -115,11 +115,12 @@ fn documento_en_blanco_recibe_parrafos_y_paquetes() {
                 { "type": "strong" },
                 { "type": "color", "attrs": { "value": "#c00000" } }] }] },
     ]});
+    // El párrafo vacío entre el título y el texto es una línea en blanco, como en la página.
     assert_eq!(doc.apply_pm(&json), Ok(true));
     assert_eq!(
         doc.source(),
         "\\documentclass{article}\n% >>> OpenLeaf: añadido por el editor\n\
-         \\usepackage{xcolor}\n% <<< OpenLeaf\n\n\\begin{document}\n\\section{Uno}\n\n\
+         \\usepackage{xcolor}\n% <<< OpenLeaf\n\n\\begin{document}\n\\section{Uno}\n\n\\mbox{}\n\n\
          \\begin{center}\nCoste: 5 \\% de \\{x\\}\\_1 \
          \\textcolor[HTML]{C00000}{\\textbf{rojo}}\n\\end{center}\n\\end{document}\n"
     );
@@ -705,4 +706,58 @@ fn escribir_en_un_documento_vacio_deja_cada_cosa_en_su_linea() {
         "{}",
         doc.source()
     );
+}
+
+#[test]
+fn las_lineas_en_blanco_de_la_pagina_llegan_al_pdf_y_vuelven() {
+    let mut doc = open("\\documentclass{article}\n\\begin{document}\nUno.\n\\end{document}\n");
+    let paragraph = |text: &str| {
+        if text.is_empty() {
+            serde_json::json!({ "type": "paragraph" })
+        } else {
+            serde_json::json!({ "type": "paragraph", "content": [{ "type": "text", "text": text }] })
+        }
+    };
+    // Intro tres veces y después más texto; al final, dos párrafos vacíos más.
+    let json = serde_json::json!({
+        "type": "doc",
+        "content": [
+            paragraph("Uno."), paragraph(""), paragraph(""), paragraph(""), paragraph("Dos."),
+            paragraph(""), paragraph(""),
+        ],
+    });
+    assert_eq!(doc.apply_pm(&json), Ok(true));
+    assert!(
+        doc.source()
+            .contains("Uno.\n\n\\mbox{}\n\n\\mbox{}\n\n\\mbox{}\n\nDos.\n\\end{document}"),
+        "{}",
+        doc.source()
+    );
+    // Al volver a abrir son otra vez párrafos vacíos, y los del final no dejan rastro.
+    let again = open(doc.source());
+    let page = again.to_pm();
+    let content = page["content"].as_array().expect("contenido");
+    assert_eq!(content.len(), 5, "{page}");
+    assert!(
+        content[1..4]
+            .iter()
+            .all(|p| p["type"] == "paragraph" && p["content"].as_array().is_none_or(Vec::is_empty)),
+        "{page}"
+    );
+    // LaTeX coloca cada línea en blanco como un párrafo.
+    assert_eq!(
+        again
+            .leaves()
+            .iter()
+            .filter(|leaf| leaf.kind == LeafKind::Paragraph)
+            .count(),
+        5
+    );
+    // Lo mismo, desde la página: nada cambia.
+    let mut same = again.clone();
+    assert_eq!(same.apply_pm(&page), Ok(false));
+    // Sin texto detrás, nada que escribir.
+    let mut empty = open("\\documentclass{article}\n\\begin{document}\n\n\\end{document}\n");
+    let json = serde_json::json!({ "type": "doc", "content": [paragraph(""), paragraph("")] });
+    assert_eq!(empty.apply_pm(&json), Ok(false));
 }

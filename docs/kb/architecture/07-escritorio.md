@@ -50,6 +50,22 @@ biblioteca es única; por eso solo puede haber un proceso, salvo con `OPENLEAF_D
 2. `flow::read` lee de SyncTeX hoja, línea base, palabras y ancho de la última de cada línea.
 3. `place` (`editor/flow.ts`) lo aplica con decoraciones; `lines.ts` deduce los cortes exactos.
 4. Al escribir, `holdSheets` mantiene quietas las hojas siguientes hasta la próxima compilación.
+5. Si la línea del cursor cae fuera de la zona de texto de su hoja, `paginate` la pasa a la
+   siguiente (con un salto dentro del párrafo o moviendo el bloque) y dibuja hojas en blanco
+   provisionales si hacen falta. La compilación siguiente pone cada cosa donde la deja LaTeX.
+
+Un párrafo vacío de primer nivel con texto detrás se escribe como `\mbox{}`, una línea en
+blanco que LaTeX imprime y que puede pasar de hoja, como pulsar Intro en Word. Al leer el archivo,
+ese bloque vuelve a ser un párrafo vacío (`pm.rs`) y `Document::leaves` lo cuenta como párrafo.
+Los párrafos vacíos del final no se escriben.
+
+Solo se maqueta y pinta lo cercano a la pantalla: los párrafos de primer nivel a más de dos
+hojas (`NEAR_SHEETS`) llevan `content-visibility: hidden` y el alto que les da la composición.
+Los tramos ocultos se escriben en una regla de estilo propia y no en los párrafos, porque
+ProseMirror tomaría ese cambio por una edición. El párrafo del cursor nunca se oculta. Los
+párrafos con notas al pie o ecuaciones numeradas no se ocultan, por sus contadores. Las
+imágenes de las hojas y de los objetos se piden al acercarse (`loading="lazy"`); quitarlas
+al alejarse obligaba a pedirlas otra vez al PDF y frenaba la compilación.
 
 La sonda nunca llega al archivo del usuario. Si los bloques no casan con el PDF, la página usa la
 estimación de `Layout::read`.
@@ -99,6 +115,12 @@ estimación de `Layout::read`.
 - Las ediciones dentro de esa copia se aprueban solas; cualquier otro permiso se pregunta en el
   panel. Al acabar el turno, los archivos de texto cambiados se ofrecen como diferencias para
   aceptar, que entra en el historial de deshacer, o descartar.
+- Los cambios al archivo principal se revisan en la propia página (`editor/review.ts`):
+  `page_of` convierte la propuesta en página sin aplicarla y se compara por bloques. Lo quitado
+  sale tachado en rojo y lo añadido en verde; un párrafo cambiado marca solo sus palabras. Cada
+  cambio tiene sus botones aceptar y descartar en el margen, y una barra da «N de M» con
+  anterior, siguiente, aceptar todo y descartar todo. Mientras dura la revisión la página no se
+  edita. El preámbulo y los demás archivos se revisan en el panel.
 - `OPENLEAF_ASSISTANT_FAKE` sustituye el agente por uno que añade un párrafo: así las pruebas
   no usan red ni claves.
 - Herramientas avanzadas (Vista): lista de archivos en «Código», abrir la carpeta y un terminal

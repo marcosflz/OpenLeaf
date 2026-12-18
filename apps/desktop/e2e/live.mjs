@@ -94,7 +94,10 @@ await step("un error de LaTeX no bloquea la escritura ni quita la última págin
   assert.ok(median(keys) < 50);
   await page.getByText("sigo escribiendo con el error").waitFor();
   assert.equal(await placed(), before, "la página no se recoloca con un PDF roto");
-  assert.ok(await page.getByText("El PDF no se ha podido actualizar").isVisible());
+  assert.ok(
+    await page.getByText("El PDF no se ha podido actualizar").isVisible(),
+    await page.locator(".status-bar").innerText(),
+  );
   assert.ok((await page.locator(".sheet-back").count()) >= 57, "siguen las hojas de la última compilación buena");
 
   // Al arreglarlo vuelve todo.

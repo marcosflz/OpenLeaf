@@ -207,6 +207,7 @@ kbd { font: 12px "Segoe UI Variable Text", "Segoe UI"; color: var(--muted); }
 /* Aísla cada bloque: escribir en uno no recalcula el documento entero. */
 .page-text > * { contain: layout; }
 .sheet-back { contain: strict; }
+/* Lejos de la pantalla no se maqueta ni se pinta: los tramos los escribe `showNear` en flow.ts. */
 .page-text.bench { position: absolute; visibility: hidden; left: 0; top: 0; }
 .page-text p { display: flow-root; margin: 0; text-align: justify; text-indent: var(--indent); }
 .page-text p + p { margin-top: var(--skip); }
@@ -440,3 +441,24 @@ kbd { font: 12px "Segoe UI Variable Text", "Segoe UI"; color: var(--muted); }
 .provider-key, .provider-actions { display: flex; align-items: center; gap: 6px; }
 .provider-key .fui-Input { flex: 1; }
 .update-bar { margin-bottom: 16px; }
+
+/* Revisión de cambios propuestos en la página (editor/review.ts) */
+.page-text .review-removed { background: #c50f1f26; color: #a80000; text-decoration: line-through; text-decoration-color: #c50f1f; }
+.page-text .review-added { background: #1a7f4b2e; color: inherit; border-radius: 2px; }
+.page-text .review-removed-block { background: #c50f1f1a; text-decoration: line-through; text-decoration-color: #c50f1f99; box-shadow: -14px 0 0 -11px #c50f1f; }
+.page-text .review-added-block { margin-top: 8px; background: #1a7f4b1f; box-shadow: -14px 0 0 -11px var(--green); cursor: default; }
+.page-text .review-added-block > * { margin-top: 0; }
+.page-text .review-changed { box-shadow: -14px 0 0 -11px #c8620e; }
+.page-text :is(.review-changed, .review-removed-block, .review-added-block).active { outline: 1px dashed var(--acc); outline-offset: 3px; }
+.dark .page-text .review-removed { color: #ff99a4; }
+.review-buttons { position: absolute; right: calc(-1 * var(--left) + 8px); display: inline-flex; gap: 2px; margin-top: -2px; z-index: 2; text-indent: 0; font: 13px "Segoe UI Variable Text", "Segoe UI"; }
+.review-buttons button { width: 24px; height: 22px; padding: 0; border: 1px solid var(--control-line); border-radius: 4px; background: var(--card); color: var(--fg); cursor: pointer; line-height: 1; }
+.review-buttons button:first-child { color: var(--green); }
+.review-buttons button:hover { background: var(--hover); }
+.page-text[contenteditable="false"] { cursor: default; }
+.review-bar {
+  position: absolute; left: calc((100% - 360px) / 2); bottom: 18px; transform: translateX(-50%); z-index: 5;
+  display: flex; align-items: center; gap: 6px; padding: 6px 8px; border-radius: 8px;
+  background: var(--status); box-shadow: 0 4px 16px #00000038; border: 1px solid var(--line);
+}
+.review-count { padding: 0 6px; font-variant-numeric: tabular-nums; white-space: nowrap; }

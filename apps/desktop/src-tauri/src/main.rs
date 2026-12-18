@@ -497,6 +497,12 @@ fn assistant_do(
     Ok(())
 }
 
+/// Página que corresponde a un texto, sin aplicarlo: para revisar una propuesta.
+#[tauri::command(async)]
+fn page_of(text: &str) -> Result<Value> {
+    session::page_of(text)
+}
+
 /// Texto LaTeX actual del documento.
 #[tauri::command]
 fn source(app: State<'_, App>, window: WebviewWindow, id: &str) -> Result<String> {
@@ -969,6 +975,7 @@ fn main() {
             install_packages,
             new_document,
             open_path,
+            page_of,
             open_recent,
             open_window,
             pick_document,

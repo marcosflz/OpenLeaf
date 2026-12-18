@@ -153,6 +153,8 @@ export const api = {
   setSource: (id: string, text: string, autosave: boolean) =>
     invoke<Opened>("set_source", { id, text, autosave }),
   source: (id: string) => invoke<string>("source", { id }),
+  /** Página de un texto, sin aplicarlo. */
+  pageOf: (text: string) => invoke<object>("page_of", { text }),
   assistantOpen: (id: string) => invoke<Assistant>("assistant_open", { id }),
   assistantPrompt: (id: string, text: string) => invoke<void>("assistant_prompt", { id, text }),
   assistantDo: (id: string, action: "abort" | "new" | "settle" | "model" | "allow" | "deny", value?: string) =>

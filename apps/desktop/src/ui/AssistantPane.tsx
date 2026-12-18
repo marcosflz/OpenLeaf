@@ -1,8 +1,15 @@
 // Panel del asistente de IA: conversación a un lado y cambios propuestos para revisar.
 import { Button, Dropdown, Option, Spinner, Textarea } from "@fluentui/react-components";
-import { Add16Regular, Dismiss16Regular, Send16Regular, Stop16Regular } from "@fluentui/react-icons";
+import {
+  Add16Regular,
+  ArrowDown16Regular,
+  ArrowUp16Regular,
+  Dismiss16Regular,
+  Send16Regular,
+  Stop16Regular,
+} from "@fluentui/react-icons";
 import { listen } from "@tauri-apps/api/event";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { api, type Assistant, type DocumentInfo, type Opened, type PreviewState } from "../api";
 import { diffLines, hunks } from "../editor/diff";
 import type { PageEditor } from "../editor/editor";
@@ -56,23 +63,104 @@ export function AssistantPane({ info, editor, preview, autosave, onApplied, onNo
     }
   };
 
+  // Revisión en la página de los cambios al archivo principal.
+  const review = useSyncExternalStore(
+    (listener) => editor.onReview(listener),
+    () => editor.reviewing(),
+  );
+  const reviewed = useRef<string | null>(null);
+  /** Se está aceptando o descartando todo: no hace falta cerrar la revisión por separado. */
+  const closing = useRef(false);
+  const proposal = state && state.state !== "busy" ? state.proposal : [];
+  const main = proposal.find((change) => change.name === info.main);
+  const others = proposal.filter((change) => change !== main);
+  const preambleChanged =
+    !!main && normal(splitPreamble(main.before)[0]) !== normal(splitPreamble(main.after)[0]);
+  const marked = !!main && reviewed.current === main.after;
+
+  useEffect(() => {
+    if (!main || reviewed.current === main.after) return;
+    reviewed.current = main.after;
+    closing.current = false;
+    let current = true;
+    void api.pageOf(main.after).then((page) => {
+      if (current && editor.review(page) === 0 && !preambleChanged && !others.length) {
+        void api.assistantDo(id, "settle").catch(onError);
+      }
+    }, onError);
+    return () => {
+      current = false;
+    };
+  }, [main?.after]);
+
+  // Sin propuesta no queda nada que revisar en la página.
+  useEffect(() => {
+    if (proposal.length) return;
+    editor.endReview();
+    // La siguiente propuesta se revisa aunque traiga el mismo texto.
+    reviewed.current = null;
+  }, [proposal.length]);
+
+  // Todo decidido en la página: si no queda nada más, la propuesta se da por cerrada.
+  const wasReviewing = useRef(false);
+  useEffect(() => {
+    if (review) wasReviewing.current = true;
+    else if (wasReviewing.current) {
+      wasReviewing.current = false;
+      if (marked && !closing.current && !preambleChanged && !others.length) {
+        void api.assistantDo(id, "settle").then(() => onNotice("Revisión terminada."), onError);
+      }
+    }
+  }, [review]);
+
   const failed = preview?.state === "failed" ? preview.problems : [];
   const busy = state?.state === "busy";
   const ready = state?.state === "ready" || busy;
 
+  /** Escribe el texto principal y lleva la página a él. */
+  const applyMain = async (text: string) => {
+    const opened = await api.setSource(id, text, autosave);
+    editor.replaceDocument(opened.page);
+    onApplied(opened);
+  };
+
+  /** Lo que no se ve en la página: el preámbulo y los demás archivos. */
+  const acceptRest = async () => {
+    if (main && preambleChanged) {
+      const current = await api.source(id);
+      await applyMain(splitPreamble(main.after)[0] + splitPreamble(current)[1]);
+    }
+    for (const change of others) await api.writeFile(id, change.name, change.after);
+  };
+
   const accept = async () => {
     if (!state) return;
     setApplying(true);
+    closing.current = true;
     try {
+      if (editor.reviewing()?.rejected) {
+        // Hay cambios descartados: se acepta lo que queda tal como está marcado.
+        editor.acceptAllChanges();
+        await acceptRest();
+        await api.assistantDo(id, "settle");
+        onNotice("Cambios del asistente aplicados. Ctrl+Z los deshace.");
+        return;
+      }
+      if (!editor.reviewing() && marked) {
+        // La página ya está decidida: solo falta lo demás.
+        await acceptRest();
+        await api.assistantDo(id, "settle");
+        onNotice("Cambios del asistente aplicados. Ctrl+Z los deshace.");
+        return;
+      }
+      editor.endReview();
       for (const change of state.proposal) {
         if (change.name === info.main) {
           const current = await api.source(id);
           if (current.replace(/\r\n/g, "\n") !== change.before.replace(/\r\n/g, "\n")) {
             onNotice("El documento cambió mientras el asistente trabajaba: los cambios se aplican sobre la versión nueva.");
           }
-          const opened = await api.setSource(id, change.after, autosave);
-          editor.replaceDocument(opened.page);
-          onApplied(opened);
+          await applyMain(change.after);
         } else {
           await api.writeFile(id, change.name, change.after);
         }
@@ -185,20 +273,79 @@ export function AssistantPane({ info, editor, preview, autosave, onApplied, onNo
         {state && state.proposal.length > 0 && !busy && (
           <section className="assistant-card" aria-label="Cambios propuestos">
             <strong>Cambios propuestos</strong>
-            {state.proposal.map((change) => (
-              <Changes key={change.name} name={change.name} before={change.before} after={change.after} />
-            ))}
+            {main && marked && (
+              <p className="muted">
+                {review
+                  ? `${review.hunks.length === 1 ? "Queda 1 cambio marcado" : `Quedan ${review.hunks.length} cambios marcados`} en la página: acéptalos o descártalos uno a uno, o todos a la vez.`
+                  : "Los cambios de la página ya están decididos."}
+                {preambleChanged && " También cambia el preámbulo, que no se ve en la página."}
+              </p>
+            )}
+            {state.proposal.map((change) =>
+              change === main && marked ? (
+                <details key={change.name}>
+                  <summary>Ver el LaTeX de {change.name}</summary>
+                  <Changes name={change.name} before={change.before} after={change.after} />
+                </details>
+              ) : (
+                <Changes key={change.name} name={change.name} before={change.before} after={change.after} />
+              ),
+            )}
             <div className="assistant-actions">
               <Button appearance="primary" size="small" disabled={applying} onClick={() => void accept()}>
                 Aceptar los cambios
               </Button>
-              <Button size="small" disabled={applying} onClick={() => void api.assistantDo(id, "settle").catch(onError)}>
+              <Button
+                size="small"
+                disabled={applying}
+                onClick={() => {
+                  closing.current = true;
+                  editor.endReview();
+                  void api.assistantDo(id, "settle").catch(onError);
+                }}
+              >
                 Descartar
               </Button>
             </div>
           </section>
         )}
       </div>
+
+      {review && review.hunks.length > 0 && (
+        <div className="review-bar" role="toolbar" aria-label="Cambios del asistente">
+          <Button appearance="primary" size="small" disabled={applying} onClick={() => void accept()}>
+            Aceptar
+          </Button>
+          <Button
+            size="small"
+            disabled={applying}
+            onClick={() => {
+              closing.current = true;
+              editor.endReview();
+              void api.assistantDo(id, "settle").catch(onError);
+            }}
+          >
+            Descartar
+          </Button>
+          <span className="review-count" aria-live="polite">
+            {review.current + 1} de {review.hunks.length}
+          </span>
+          <Button
+            size="small"
+            appearance="subtle"
+            icon={<ArrowUp16Regular />}
+            aria-label="Cambio anterior"
+            onClick={() => editor.showChange(review.current - 1)}
+          />
+          <Button
+            size="small"
+            appearance="subtle"
+            icon={<ArrowDown16Regular />}
+            aria-label="Cambio siguiente"
+            onClick={() => editor.showChange(review.current + 1)}
+          />
+        </div>
+      )}
 
       <form
         className="assistant-input"
@@ -234,6 +381,14 @@ export function AssistantPane({ info, editor, preview, autosave, onApplied, onNo
     </aside>
   );
 }
+
+/** El preámbulo es lo que va antes de `\begin{document}`: no se ve en la página. */
+function splitPreamble(text: string): [string, string] {
+  const at = text.indexOf("\\begin{document}");
+  return at < 0 ? [text, ""] : [text.slice(0, at), text.slice(at)];
+}
+
+const normal = (text: string) => text.replace(/\r\n/g, "\n");
 
 function Changes({ name, before, after }: { name: string; before: string; after: string }) {
   const shown = useMemo(() => hunks(diffLines(before, after)), [before, after]);

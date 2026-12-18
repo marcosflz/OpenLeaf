@@ -32,6 +32,7 @@ node e2e/page.mjs        # formato, pegado de Word, ortografía, búsqueda e idi
 node e2e/live.mjs        # compilación en vivo en 70 páginas: menos de 1 s y errores sin bloqueo
 node e2e/objects.mjs     # informe con tabla, figura, ecuación, índice y bibliografía; shots/f4
 node e2e/code.mjs        # código, vista dividida y asistente simulado; shots/f5
+node e2e/breaks.mjs    # Intro muchas veces: hoja nueva, cursor dentro y líneas en blanco en el PDF
 node e2e/upgrade.mjs     # actualizar desde una 0.3 simulada, accesibilidad y arranque; shots/f6
 node e2e/fidelity.mjs    # la página de edición coincide con el PDF
 node e2e/typing.mjs      # fluidez en un documento de 70 páginas

@@ -129,7 +129,10 @@ await step("el asistente propone cambios y se aceptan o se deshacen", async () =
   await page.keyboard.press("Enter");
   const changes = pane.getByRole("region", { name: "Cambios propuestos" });
   await changes.waitFor();
-  await changes.locator(".add", { hasText: "Párrafo propuesto por el asistente." }).waitFor();
+  // Lo propuesto se marca en la página, como en un editor de código.
+  await paper().locator(".review-added-block", { hasText: "Párrafo propuesto por el asistente." }).waitFor();
+  const bar = page.getByRole("toolbar", { name: "Cambios del asistente" });
+  await bar.getByText("1 de 1").waitFor();
   // Mientras se revisa, el documento no cambia.
   assert.ok(!tex().includes("Párrafo propuesto"));
   await shot("3-asistente");
@@ -144,6 +147,35 @@ await step("el asistente propone cambios y se aceptan o se deshacen", async () =
   await changes.getByRole("button", { name: "Descartar" }).click();
   await changes.waitFor({ state: "detached" });
   await status("Guardado");
+  assert.ok(!tex().includes("Párrafo propuesto"));
+});
+
+await step("cada cambio se acepta o se descarta en la propia página", async () => {
+  const pane = page.getByRole("complementary", { name: "Asistente" });
+  const changes = pane.getByRole("region", { name: "Cambios propuestos" });
+  const proposed = () => paper().locator(".review-added-block", { hasText: "Párrafo propuesto por el asistente." });
+  await pane.getByLabel("Mensaje para el asistente").fill("Añade un párrafo.");
+  await page.keyboard.press("Enter");
+  await proposed().waitFor();
+  await shot("4-revision-en-la-pagina");
+  await paper().getByRole("button", { name: "Aceptar este cambio" }).click();
+  await paper().locator("p", { hasText: "Párrafo propuesto por el asistente." }).waitFor();
+  await proposed().waitFor({ state: "detached" });
+  // Sin nada más que decidir, la propuesta se cierra sola.
+  await changes.waitFor({ state: "detached" });
+  await page.getByRole("toolbar", { name: "Cambios del asistente" }).waitFor({ state: "detached" });
+  await status("Guardado");
+  assert.ok(tex().includes("Párrafo propuesto por el asistente."));
+  await page.keyboard.press("Control+z");
+  await paper().locator("p", { hasText: "Párrafo propuesto por el asistente." }).waitFor({ state: "detached" });
+  await status("Guardado");
+  // Descartar el único cambio también cierra la propuesta.
+  await pane.getByLabel("Mensaje para el asistente").fill("Otra vez.");
+  await page.keyboard.press("Enter");
+  await proposed().waitFor();
+  await paper().getByRole("button", { name: "Descartar este cambio" }).click();
+  await proposed().waitFor({ state: "detached" });
+  await changes.waitFor({ state: "detached" });
   assert.ok(!tex().includes("Párrafo propuesto"));
 });
 

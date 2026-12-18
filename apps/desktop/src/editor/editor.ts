@@ -30,7 +30,17 @@ import {
   stepSize,
   type Style,
 } from "./commands";
-import { flowPlugin, holdSheets, place, type Sheets } from "./flow";
+import { flowPlugin, holdSheets, keepCaretShown, paginate, place, type Sheets } from "./flow";
+import {
+  acceptHunk,
+  rejectHunk,
+  type Review,
+  reviewOf,
+  reviewPlugin,
+  showHunk,
+  startReview,
+  stopReview,
+} from "./review";
 import { cleanHtml, type Lost } from "./paste";
 import { rawView } from "./raw";
 import { schema } from "./schema";
@@ -201,7 +211,10 @@ export class PageEditor {
     const state = EditorState.create({
       doc,
       selection,
-      plugins: plugins(chapters, body, [this.spelling.plugin()]),
+      plugins: plugins(chapters, body, [
+        this.spelling.plugin(),
+        reviewPlugin({ accept: (i) => this.acceptChange(i), reject: (i) => this.rejectChange(i) }),
+      ]),
     });
     this.view = new EditorView(host, {
       state,
@@ -226,7 +239,10 @@ export class PageEditor {
       },
       transformPasted: (slice) => this.oneTitle(slice),
       dispatchTransaction: (transaction) => {
+        const reviewBefore = reviewOf(this.view.state);
         this.view.updateState(this.view.state.apply(transaction));
+        if (reviewOf(this.view.state) !== reviewBefore) this.reviewListeners.forEach((listener) => listener());
+        if (transaction.selectionSet || transaction.docChanged) keepCaretShown(this.view);
         if (transaction.docChanged) {
           this.events.onChange();
           this.hold();
@@ -321,7 +337,9 @@ export class PageEditor {
     if (this.holding) return;
     this.holding = requestAnimationFrame(() => {
       this.holding = 0;
-      if (!this.view.isDestroyed) holdSheets(this.view);
+      if (this.view.isDestroyed) return;
+      paginate(this.view);
+      holdSheets(this.view);
     });
   }
 
@@ -485,6 +503,79 @@ export class PageEditor {
   selectedText(): string {
     const { from, to } = this.view.state.selection;
     return this.view.state.doc.textBetween(from, to, " ");
+  }
+
+  private reviewListeners = new Set<() => void>();
+
+  /** Avisa cuando empieza, cambia o termina la revisión de una propuesta. */
+  onReview(listener: () => void): () => void {
+    this.reviewListeners.add(listener);
+    return () => this.reviewListeners.delete(listener);
+  }
+
+  reviewing(): Review | null {
+    return reviewOf(this.view.state);
+  }
+
+  /** Marca en la página los cambios que llevarían a `page`. Devuelve cuántos hay. */
+  review(page: object): number {
+    const target = read(page);
+    this.view.dispatch(startReview(this.view.state.tr, target).setMeta("addToHistory", false));
+    const count = this.reviewing()?.hunks.length ?? 0;
+    if (count) this.showChange(0);
+    else this.endReview();
+    return count;
+  }
+
+  /** Lleva la página al cambio `index`. */
+  showChange(index: number): void {
+    const review = this.reviewing();
+    if (!review?.hunks.length) return;
+    const current = (index + review.hunks.length) % review.hunks.length;
+    this.view.dispatch(showHunk(this.view.state.tr, current).setMeta("addToHistory", false));
+    const { from } = review.hunks[current];
+    const dom = this.view.nodeDOM(Math.min(from, this.view.state.doc.content.size - 1));
+    if (dom instanceof HTMLElement) dom.scrollIntoView({ block: "center" });
+  }
+
+  acceptChange(index: number): void {
+    const tr = acceptHunk(this.view.state, index);
+    if (tr) this.view.dispatch(tr);
+    this.afterChange(index);
+  }
+
+  rejectChange(index: number): void {
+    const tr = rejectHunk(this.view.state, index);
+    if (tr) this.view.dispatch(tr);
+    this.afterChange(index);
+  }
+
+  /** Acepta todo lo que queda por decidir. */
+  acceptAllChanges(): void {
+    const review = this.reviewing();
+    if (!review) return;
+    const { state } = this.view;
+    const next = review.target;
+    const start = state.doc.content.findDiffStart(next.content);
+    if (start !== null) {
+      const { a, b } = state.doc.content.findDiffEnd(next.content)!;
+      const overlap = start - Math.min(a, b);
+      this.view.dispatch(state.tr.replace(start, a + Math.max(0, overlap), next.slice(start, b + Math.max(0, overlap))));
+    }
+    this.endReview();
+  }
+
+  endReview(): void {
+    if (this.reviewing()) this.view.dispatch(stopReview(this.view.state.tr).setMeta("addToHistory", false));
+  }
+
+  private afterChange(index: number): void {
+    const review = this.reviewing();
+    if (!review) return;
+    if (review.hunks.length) return this.showChange(Math.min(index, review.hunks.length - 1));
+    // Todo decidido: se vuelve a escribir en la página.
+    this.endReview();
+    this.view.focus();
   }
 
   /** Cambios hechos en el código: solo se sustituye lo distinto y queda en el mismo historial. */

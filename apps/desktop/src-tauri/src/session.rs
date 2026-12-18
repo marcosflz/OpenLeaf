@@ -647,6 +647,11 @@ fn read(path: &Path) -> Result<String> {
     })
 }
 
+/// Página de un texto que no se aplica.
+pub fn page_of(text: &str) -> Result<Value> {
+    Ok(parse(text.to_string())?.to_pm())
+}
+
 fn parse(text: String) -> Result<Document> {
     Document::parse(text).map_err(|_| {
         AppError::new(

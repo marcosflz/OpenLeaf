@@ -120,7 +120,8 @@ for (const { id, name } of names) {
     await menu(/^Cerrar documento/);
     await home();
     await page.locator(".recent-name", { hasText: `Prueba ${name}` }).click();
-    await paper().getByText("añadido a mano").waitFor();
+    // Puede quedar lejos de la pantalla, sin pintar: basta con que esté en la página.
+    await paper().getByText("añadido a mano").waitFor({ state: "attached" });
     await pdf();
     const state = await app.invoke(page, "preview_state");
     assert.ok(state.flow, "sin datos de posición");

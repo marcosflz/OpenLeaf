@@ -135,6 +135,8 @@ impl Parser<'_> {
                 Block::Paragraph { .. } => LeafKind::Paragraph,
                 Block::Heading { .. } => LeafKind::Heading,
                 Block::Title { .. } => LeafKind::Title,
+                // Línea en blanco: LaTeX la imprime como un párrafo más.
+                Block::Raw(_) if crate::pm::is_blank_line(block) => LeafKind::Paragraph,
                 Block::Raw(_) => LeafKind::Raw,
                 Block::List { .. } | Block::Quote(_) | Block::Abstract(_) => {
                     let Some((name, start)) = scan::environment(self.s, range.start, "begin")

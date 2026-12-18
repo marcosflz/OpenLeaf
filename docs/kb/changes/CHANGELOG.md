@@ -17,6 +17,24 @@ verified: true
 > Formato: `CHG-NNNN`. Estado: `planned` · `doing` · `done` · `reverted`.
 > El estado vivo de las tareas está en `PLAN-0.2.md`; aquí queda la historia.
 
+## CHG-0036 — Revisión en la página, saltos de página y pintar solo lo visible
+
+2026-12-18 · apps/desktop, lsx-document (`pm.rs`, `parse.rs`) · Tres peticiones del usuario tras F6:
+
+- Los cambios del asistente se revisan en la página, como en un editor de código: tachado en rojo, añadido en verde, botones por cambio y barra «N de M».
+- Pulsar Intro muchas veces pasa a una hoja nueva como en Word. El cursor no sale nunca de la hoja y las líneas en blanco llegan al PDF como `\mbox{}`.
+- En documentos largos solo se maqueta y pinta lo que está a menos de dos hojas de la pantalla.
+
+Antes un párrafo vacío no se guardaba: se veía en la página, pero no en el PDF ni al volver a abrir.
+
+Evidencia:
+
+- `e2e/breaks.mjs` 3/3: 60 pulsaciones de Intro sin salir de una hoja, LaTeX crea la segunda hoja y las líneas en blanco vuelven al abrir.
+- `e2e/code.mjs` 8/8, con aceptar y descartar cambio a cambio en la página.
+- Pruebas `las_lineas_en_blanco_de_la_pagina_llegan_al_pdf_y_vuelven` y `review.test.ts`.
+- En 70 páginas (`typing.mjs`), escribir pasa de una mediana de 17–18 ms a 11 ms; tras una pausa, el p95 de 59–207 ms a 21–65 ms; la página se recoloca en una mediana de 695 ms (`live.mjs`).
+- Recorridos page, objects, documents, run, upgrade y fidelity correctos.
+
 ## CHG-0035 — Fase F6: la app nueva sustituye a 0.3 en el instalador
 
 2026-12-18 · apps/desktop, crates/setup (nuevo), crates/ui, xtask (`dist.rs`), installer, CI · `ai_setup.rs` y `updates.rs` pasan de `crates/ui` al crate `lsx-setup`, sin GPUI. `crates/ui` los reexporta y 0.3 sigue igual. La app de escritorio gana:

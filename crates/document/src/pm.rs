@@ -2,7 +2,7 @@
 
 use serde_json::{Map, Value, json};
 
-use crate::model::{Align, Block, Inline, InlineKind, Marks};
+use crate::model::{Align, Block, Inline, InlineKind, Marks, canonical_inlines};
 use crate::parse::{HIGHLIGHTS, SIZES};
 use crate::settings::Settings;
 
@@ -11,9 +11,28 @@ use crate::settings::Settings;
 #[error("contenido de página no reconocido: {0}")]
 pub struct PmError(String);
 
+/// Línea en blanco: así se escribe un párrafo vacío seguido de más texto, como el que deja
+/// pulsar Intro varias veces. LaTeX lo imprime como una línea más y puede pasar a otra hoja.
+/// Al leer el archivo es un bloque protegido con solo eso.
+pub(crate) const BLANK_LINE: &str = r"\mbox{}";
+
+pub(crate) fn is_blank_line(block: &Block) -> bool {
+    matches!(block, Block::Raw(latex) if latex.trim() == BLANK_LINE)
+}
+
+/// Párrafo sin nada que imprimir.
+fn is_empty_paragraph(block: &Block) -> bool {
+    matches!(block, Block::Paragraph { content, .. } if canonical_inlines(content.clone()).is_empty())
+}
+
 /// Documento completo.
 pub(crate) fn to_json<'a>(blocks: impl Iterator<Item = &'a Block>, settings: &Settings) -> Value {
-    let mut content: Vec<Value> = blocks.map(block).collect();
+    let mut content: Vec<Value> = blocks
+        .map(|source| match source {
+            blank if is_blank_line(blank) => block(&Block::paragraph(Vec::new())),
+            other => block(other),
+        })
+        .collect();
     if content.is_empty() {
         content.push(block(&Block::paragraph(Vec::new())));
     }
@@ -163,7 +182,18 @@ pub(crate) fn from_json(value: &Value) -> Result<Vec<Block>, PmError> {
     if kind(value)? != "doc" {
         return Err(PmError("se esperaba doc".into()));
     }
-    children(value).iter().map(read_block).collect()
+    let mut blocks = children(value)
+        .iter()
+        .map(read_block)
+        .collect::<Result<Vec<_>, _>>()?;
+    // Los párrafos vacíos del final no imprimen nada: solo cuentan los que tienen texto detrás.
+    let last = blocks.iter().rposition(|block| !is_empty_paragraph(block));
+    for block in blocks.iter_mut().take(last.unwrap_or(0)) {
+        if is_empty_paragraph(block) {
+            *block = Block::Raw(BLANK_LINE.into());
+        }
+    }
+    Ok(blocks)
 }
 
 fn kind(value: &Value) -> Result<&str, PmError> {

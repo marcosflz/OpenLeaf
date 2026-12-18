@@ -129,6 +129,8 @@ function drawPicture(dom: HTMLElement, picture: Picture): void {
     const image = dom.children[i] as HTMLImageElement;
     image.alt = "";
     image.draggable = false;
+    // Las imágenes lejanas no se piden hasta acercarse.
+    image.loading = "lazy";
     image.style.cssText = `left:${left}px;top:${top}px;width:${width}px;height:${height}px`;
     if (image.src !== url) image.src = url;
   });
