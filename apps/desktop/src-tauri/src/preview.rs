@@ -219,6 +219,8 @@ impl Preview {
         let mut request = LatexSettings::default().request(project, main);
         // Instalar paquetes por red requiere que la persona lo pida.
         request.auto_install = install;
+        // Una pasada de pdflatex basta casi siempre; latexmk solo si hace falta más.
+        request.quick = !install;
         for name in ["TEXINPUTS", "BIBINPUTS", "BSTINPUTS"] {
             let inherited = env::var(name).unwrap_or_default();
             // El elemento vacío son las carpetas de la instalación: lo propio va detrás.

@@ -194,7 +194,10 @@ export function DocumentScreen({ opened, onClosed, onOptions }: Props) {
     const scale = (96 / 72) * Math.max(1, zoom / 100) * devicePixelRatio;
     let current = true;
     void document.fonts.ready.then(() => {
-      if (current && !sync.busy) editor.place({ flow, generation, heights, scale });
+      if (!current || sync.busy) return;
+      // Qué compilación dibuja la página: lo usan las pruebas.
+      const placed = editor.place({ flow, generation, heights, scale });
+      if (placed && host.current) host.current.dataset.placed = String(generation);
     });
     return () => {
       current = false;

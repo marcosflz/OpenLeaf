@@ -1,28 +1,14 @@
 // Mide la escritura en un documento largo: tiempo de cada tecla hasta el siguiente fotograma.
-import { mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
 import { launch, sandbox } from "./app.mjs";
+import { longDocument } from "./long.mjs";
 
 const box = sandbox();
-const folder = join(box.documents, "Largo");
-mkdirSync(folder);
-const sentence =
-  "La energía solar cubre una parte creciente de la demanda doméstica, y el método de cálculo empleado depende de la irradiancia $G(t)$ y del rendimiento \\textbf{medio} de cada módulo. ";
-let body = "";
-for (let s = 1; s <= 60; s++) {
-  body += `\\section{Apartado número ${s}}\n`;
-  for (let p = 0; p < 6; p++) body += `${sentence.repeat(4)}\n\n`;
-  body += "\\begin{equation}\nE = \\int_0^T G(t)\\,dt\n\\end{equation}\n\n\\begin{itemize}\n\\item Uno\n\\item Dos\n\\end{itemize}\n\n";
-}
-writeFileSync(
-  join(folder, "main.tex"),
-  `\\documentclass[11pt,a4paper]{article}\n\\usepackage[T1]{fontenc}\n\\usepackage{lmodern}\n\\usepackage[spanish,es-noshorthands]{babel}\n\\usepackage[margin=3cm]{geometry}\n\\begin{document}\n${body}\\end{document}\n`,
-);
+const file = longDocument(box.documents);
 
 const app = await launch(box);
 const { page } = app;
 const opening = Date.now();
-await app.open(join(folder, "main.tex"));
+await app.open(file);
 await page.locator(".page-text h1").first().waitFor();
 console.log("abrir:", Date.now() - opening, "ms");
 await page.getByText("PDF al día").waitFor({ timeout: 90_000 });

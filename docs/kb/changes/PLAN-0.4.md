@@ -23,7 +23,7 @@ verified: false
 disposición y los gestos de Word. Debajo hay LaTeX real, accesible con un botón, pero nadie
 necesita saberlo para escribir, guardar y obtener un PDF.
 
-**Estado.** F0 aprobada por el usuario, F1 construida el 2026-12-17 y F2 el 2026-12-18. Siguiente: F3.
+**Estado.** F0 aprobada por el usuario, F1 construida el 2026-12-17, F2 y F3 el 2026-12-18. Siguiente: F4.
 [ADR-002](../../decisions/ADR-002-interfaz-tauri-fluent.md) cambia GPUI por Tauri.
 
 ## 1. Qué falla hoy
@@ -286,6 +286,15 @@ Límites conocidos:
   impresión sincronizada y bloques protegidos con su aspecto real.
 - **Para cerrar:** en el documento de 57 páginas, página actualizada en menos de un segundo tras
   dejar de escribir con pdfLaTeX; un error de LaTeX nunca bloquea la escritura.
+
+**Resultado (2026-12-18).** Cumple: en 70 páginas la página se recoloca con una mediana de 780 ms
+tras la última tecla (peor caso 952 ms), con pdfLaTeX en una sola pasada cuando basta. Con un
+error de LaTeX se sigue escribiendo a 23 ms por tecla y la página conserva la última composición
+buena (`e2e/live.mjs`). Numeración, saltos de página y bloques protegidos con su aspecto real
+venían de F1. Límites: los documentos con bibliografía o índice nuevos necesitan una segunda
+pasada con `latexmk` y tardan más; XeLaTeX y LuaLaTeX no tienen pasada rápida. Recolocar 70 páginas es una tarea de unos
+110 ms: si se retoma la escritura justo entonces, esa tecla tarda hasta 160 ms (la mediana sigue
+en 17–18 ms, `e2e/typing.mjs`). Colocar solo lo que cambia queda pendiente.
 
 ### F4 — Objetos
 

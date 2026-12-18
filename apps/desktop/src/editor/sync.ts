@@ -7,7 +7,8 @@ export class Sync {
 
   constructor(
     private readonly send: () => Promise<void>,
-    private readonly delay = 300,
+    // Pausa de escritura tras la que se envía y compila: corta para que la página llegue pronto.
+    private readonly delay = 200,
   ) {}
 
   /** Lo que se ve todavía no está en Rust. */

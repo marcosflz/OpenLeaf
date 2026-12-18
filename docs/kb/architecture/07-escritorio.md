@@ -52,6 +52,17 @@ biblioteca es única; por eso solo puede haber un proceso, salvo con `OPENLEAF_D
 La sonda nunca llega al archivo del usuario. Si los bloques no casan con el PDF, la página usa la
 estimación de `Layout::read`.
 
+## Compilación en vivo
+
+- Tras 200 ms sin escribir, `Sync` envía el documento y `preview.rs` compila una copia en
+  `build/`; `CompileController` cancela lo que quede viejo.
+- `CompileRequest.quick`: si ya hay `.aux` y el motor es pdfLaTeX, una sola pasada de `pdflatex`.
+  Si falla o el log pide otra pasada (referencias, índice, citas, `No file`), sigue `latexmk`.
+  Ahorra unos 200 ms del arranque de `latexmk`.
+- Con un error de LaTeX la página conserva la última composición buena y la barra de estado lo
+  dice; escribir no espera a nada.
+- `data-placed` en el contenedor de la página dice qué compilación la colocó (`e2e/live.mjs`).
+
 ## Formato del documento entero
 
 Idioma, letra, cuerpo e interlineado son atributos del nodo raíz de ProseMirror (`language`,

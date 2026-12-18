@@ -17,6 +17,10 @@ verified: true
 > Formato: `CHG-NNNN`. Estado: `planned` · `doing` · `done` · `reverted`.
 > El estado vivo de las tareas está en `PLAN-0.2.md`; aquí queda la historia.
 
+## CHG-0032 — Fase F3: compilación en vivo en menos de un segundo
+
+2026-12-18 · lsx-latex (`engine.rs`), apps/desktop · En el documento largo de prueba (70 páginas) la página tardaba 1,1 s en recolocarse tras la última tecla: 300 ms de espera, 600 ms de `latexmk` y el resto en leer SyncTeX y colocar. La vista en vivo hace ahora una sola pasada de `pdflatex` cuando ya hay auxiliares y solo recurre a `latexmk` si hace falta otra; la espera baja a 200 ms. Un error de LaTeX conserva la última página buena sin frenar la escritura. Evidencia: `e2e/live.mjs` (mediana 780 ms, peor 952 ms; 23 ms por tecla con el PDF roto; impresión en la misma posición), prueba `la_pasada_rapida_sabe_cuando_hace_falta_otra` y los recorridos run, documents, fidelity, page y typing.
+
 ## CHG-0031 — Fase F2: página editable con formato, pegado y ortografía
 
 2026-12-18 · lsx-document (`settings.rs`, `unicode.rs`, `parse.rs`, `emit.rs`, `pm.rs`), lsx-latex (`logparse.rs`), apps/desktop · Completa la fase F2 del plan: letra, tamaño, resaltado, interlineado, idioma y cuerpo del documento, título con o sin número, pegado limpio desde Word y la web, búsqueda con mayúsculas y palabra completa, y ortografía con el corrector de Windows. Los ajustes del documento entero viven en el preámbulo dentro de un bloque marcado; volver atrás deja el archivo igual. `ulem.sty` viaja con la aplicación porque las instalaciones de TeX de este equipo no lo traen. Un paquete o idioma de babel que falta se ofrece descargar; nunca sin pedirlo. Los subrayados de ortografía se pintan con la API de resaltados de CSS: como decoraciones partían el texto y cambiaban los cortes de línea. Evidencia: `cargo test -p lsx-document` (ida y vuelta y ediciones aleatorias sin tocar bytes ajenos, también en archivos rotos), Vitest con un HTML real de Word, `e2e/page.mjs`, `e2e/fidelity.mjs` con 13 documentos (2 nuevos en Times y Helvetica a 1,5) y los recorridos de F0 y F1.

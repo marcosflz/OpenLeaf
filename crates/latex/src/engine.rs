@@ -89,6 +89,9 @@ pub struct CompileRequest {
     pub auto_install: bool,
     /// Variables de entorno extra (p. ej. `TEXINPUTS` al compilar una copia).
     pub env: Vec<(String, String)>,
+    /// Vista en vivo: si ya hay `.aux`, prueba antes una sola pasada de `pdflatex` y solo
+    /// recurre a `latexmk` si falla o pide otra pasada. Ahorra el arranque de `latexmk`.
+    pub quick: bool,
 }
 
 impl CompileRequest {
@@ -103,6 +106,7 @@ impl CompileRequest {
             clean: false,
             auto_install: false,
             env: Vec::new(),
+            quick: false,
         }
     }
 }
@@ -506,12 +510,15 @@ impl TexLiveEngine {
             return Ok(cancelled_outcome());
         }
         std::fs::create_dir_all(out_dir)?;
-        let stem = main_abs.file_stem().unwrap_or("main");
         let main_arg = main_arg(project, main_abs);
 
         if req.clean {
             let mut clean = self.command(project, &clean_args("-C", out_dir, &main_arg));
             let _ = proc::run(&mut clean, CLEAN_TIMEOUT, None, None);
+        }
+
+        if let Some(outcome) = self.quick_pass(req, ctx, &main_arg, cancel)? {
+            return Ok(outcome);
         }
 
         let mut cmd = self.command(project, &build_args(req, out_dir, &main_arg, ctx.force));
@@ -538,7 +545,75 @@ impl TexLiveEngine {
                 }
             })?;
         let duration = started.elapsed();
+        Ok(self.outcome(&out, duration, ctx))
+    }
 
+    /// Una pasada de `pdflatex` con los auxiliares de la vez anterior. `None` si no sirve
+    /// y hay que compilar con `latexmk`.
+    fn quick_pass(
+        &self,
+        req: &CompileRequest,
+        ctx: &CompileCtx<'_>,
+        main_arg: &str,
+        cancel: &CancelToken,
+    ) -> Result<Option<CompileOutcome>, EngineError> {
+        let stem = ctx.main_abs.file_stem().unwrap_or("main");
+        let pdflatex = self.paths.bin.join(if cfg!(windows) {
+            "pdflatex.exe"
+        } else {
+            "pdflatex"
+        });
+        let args = if req.args.is_empty() {
+            DEFAULT_ARGS.iter().map(|s| (*s).to_string()).collect()
+        } else {
+            req.args.clone()
+        };
+        let usable = req.quick
+            && !req.clean
+            && !ctx.force
+            && pdflatex.is_file()
+            && args.first().map(String::as_str) == Some("-pdf")
+            && ctx.out_dir.join(format!("{stem}.aux")).is_file();
+        if !usable {
+            return Ok(None);
+        }
+        let mut cmd = Command::new(pdflatex.as_std_path());
+        cmd.args(args.iter().skip(1))
+            .arg(format!("-output-directory={}", ctx.out_dir))
+            .arg(main_arg)
+            .current_dir(ctx.project.as_std_path())
+            .envs(req.env.iter().map(|(name, value)| (name, value)));
+        let started = Instant::now();
+        let out = proc::run(&mut cmd, req.timeout, Some(cancel), None).map_err(|source| {
+            EngineError::Spawn {
+                program: pdflatex.clone(),
+                source,
+            }
+        })?;
+        let outcome = self.outcome(&out, started.elapsed(), ctx);
+        let log = outcome
+            .log
+            .as_ref()
+            .and_then(|path| std::fs::read(path).ok())
+            .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+            .unwrap_or_default();
+        let done = match outcome.status {
+            CompileStatus::Cancelled | CompileStatus::Timeout => true,
+            CompileStatus::Success => !needs_rerun(&log),
+            CompileStatus::Failed => false,
+        };
+        Ok(done.then_some(outcome))
+    }
+
+    /// Lee el log y el PDF que dejó una pasada.
+    fn outcome(
+        &self,
+        out: &proc::ProcOutput,
+        duration: Duration,
+        ctx: &CompileCtx<'_>,
+    ) -> CompileOutcome {
+        let (project, out_dir) = (ctx.project, ctx.out_dir);
+        let stem = ctx.main_abs.file_stem().unwrap_or("main");
         let log_path = out_dir.join(format!("{stem}.log"));
         let log_text = std::fs::read(&log_path)
             .ok()
@@ -572,7 +647,7 @@ impl TexLiveEngine {
         } else {
             CompileStatus::Failed
         };
-        Ok(CompileOutcome {
+        CompileOutcome {
             status,
             duration,
             pdf,
@@ -581,8 +656,23 @@ impl TexLiveEngine {
             diagnostics,
             package_installs: Vec::new(),
             exit_code: out.code,
-        })
+        }
     }
+}
+
+/// El log pide otra pasada: referencias, índice, citas o bibliografía por resolver.
+fn needs_rerun(log: &str) -> bool {
+    [
+        "Rerun to get",
+        "Label(s) may have changed",
+        "There were undefined references",
+        "There were undefined citations",
+        "Please rerun LaTeX",
+        "Rerun LaTeX",
+        "No file ",
+    ]
+    .iter()
+    .any(|marker| log.contains(marker))
 }
 
 /// Resultado de una cancelación sin llegar a compilar.
@@ -734,6 +824,16 @@ fn tail_lines(text: &str, lines: usize) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn la_pasada_rapida_sabe_cuando_hace_falta_otra() {
+        assert!(!super::needs_rerun("Output written on main.pdf (70 pages)."));
+        assert!(super::needs_rerun(
+            "LaTeX Warning: Label(s) may have changed. Rerun to get cross-references right."
+        ));
+        assert!(super::needs_rerun("LaTeX Warning: There were undefined references."));
+        assert!(super::needs_rerun("No file main.toc."));
+    }
+
     use super::*;
 
     #[test]
