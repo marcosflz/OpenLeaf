@@ -1,5 +1,6 @@
 //! Vista de impresión: compila una copia en la carpeta de trabajo y sirve sus páginas.
 
+use std::collections::HashMap;
 use std::env;
 use std::fs;
 use std::io;
@@ -58,6 +59,9 @@ pub enum PreviewState {
         milliseconds: u64,
         /// Dónde quedó cada parte; falta si LaTeX no dejó los datos.
         flow: Option<Box<Flow>>,
+        /// Número de cada etiqueta (`\ref`) y de cada cita (`\cite`), según el `.aux`.
+        labels: HashMap<String, String>,
+        citations: HashMap<String, String>,
     },
     Failed {
         id: String,
@@ -334,6 +338,8 @@ fn finished(output: &Output, current: &Mutex<Current>, generation: u64, outcome:
             pages,
             milliseconds: outcome.duration.as_millis() as u64,
             flow: flow::read(&build, &stem, &parts).map(Box::new),
+            labels: aux_numbers(&build, &stem, "newlabel"),
+            citations: aux_numbers(&build, &stem, "bibcite"),
         }
     } else {
         let mut problems: Vec<Problem> = outcome
@@ -383,6 +389,33 @@ fn finished(output: &Output, current: &Mutex<Current>, generation: u64, outcome:
     }
 }
 
+/// `\newlabel{clave}{{número}{página}…}` o `\bibcite{clave}{número}` del `.aux`.
+fn aux_numbers(build: &Path, stem: &str, command: &str) -> HashMap<String, String> {
+    let text = fs::read(build.join(format!("{stem}.aux")))
+        .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+        .unwrap_or_default();
+    parse_aux(&text, command)
+}
+
+fn parse_aux(text: &str, command: &str) -> HashMap<String, String> {
+    let prefix = format!("\\{command}{{");
+    text.lines()
+        .filter_map(|line| {
+            let rest = line.strip_prefix(&prefix)?;
+            let (key, rest) = rest.split_once('}')?;
+            // `hyperref` y `cleveref` añaden claves auxiliares con `@`.
+            if key.contains('@') {
+                return None;
+            }
+            let value = rest.strip_prefix('{')?;
+            let value = value.strip_prefix('{').unwrap_or(value);
+            let end = value.find('}')?;
+            let number = value[..end].trim();
+            (!number.is_empty()).then(|| (key.to_string(), number.to_string()))
+        })
+        .collect()
+}
+
 /// BMP de 32 bits sin comprimir: el navegador lo abre sin coste de codificación.
 fn bmp(bitmap: &PageBitmap, columns: Range<u32>, rows: Range<u32>) -> Vec<u8> {
     const HEADER: u32 = 54;
@@ -410,4 +443,17 @@ fn bmp(bitmap: &PageBitmap, columns: Range<u32>, rows: Range<u32>) -> Vec<u8> {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn numeros_de_etiquetas_y_citas_del_aux() {
+        let aux = "\\relax\n\\newlabel{fig:panel}{{2}{3}{Panel}{figure.2}{}}\n\\newlabel{fig:panel@cref}{{[figure][2][]2}{[1][3][]3}}\n\\newlabel{ec:e}{{1}{1}}\n\\bibcite{perez2021}{1}\n";
+        let labels = super::parse_aux(aux, "newlabel");
+        assert_eq!(labels.len(), 2);
+        assert_eq!(labels["fig:panel"], "2");
+        assert_eq!(labels["ec:e"], "1");
+        assert_eq!(super::parse_aux(aux, "bibcite")["perez2021"], "1");
+    }
 }

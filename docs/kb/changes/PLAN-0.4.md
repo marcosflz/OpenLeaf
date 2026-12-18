@@ -23,7 +23,7 @@ verified: false
 disposición y los gestos de Word. Debajo hay LaTeX real, accesible con un botón, pero nadie
 necesita saberlo para escribir, guardar y obtener un PDF.
 
-**Estado.** F0 aprobada por el usuario, F1 construida el 2026-12-17, F2 y F3 el 2026-12-18. Siguiente: F4.
+**Estado.** F0 aprobada por el usuario, F1 construida el 2026-12-17, F2, F3 y F4 el 2026-12-18. Siguiente: F5.
 [ADR-002](../../decisions/ADR-002-interfaz-tauri-fluent.md) cambia GPUI por Tauri.
 
 ## 1. Qué falla hoy
@@ -302,6 +302,18 @@ en 17–18 ms, `e2e/typing.mjs`). Colocar solo lo que cambia queda pendiente.
   ecuaciones con editor visual; notas, enlaces, índice, citas y referencias cruzadas.
 - **Para cerrar:** un informe con tabla, figura, ecuación, índice y bibliografía hecho sin abrir
   el código.
+
+**Resultado (2026-12-18).** Cumple: `e2e/objects.mjs` hace ese informe solo con la cinta y los
+editores visuales, y comprueba que el editor de LaTeX no se abre nunca. Límites:
+
+- Las tablas se editan en un cuadro de diálogo, no celda a celda sobre la página; las celdas
+  combinadas o con formato abren el LaTeX.
+- El editor de ecuaciones es paleta + LaTeX con vista al momento, no edición sobre la fórmula.
+- Imágenes PNG, JPG y PDF. Las de un HTML pegado de Word siguen sin pegarse (apuntan a archivos
+  temporales de Word).
+- Las citas usan BibTeX con `plain`; un documento con `biblatex` necesita su propio
+  `\addbibresource{referencias.bib}`.
+- Encabezado y pie de página (`fancyhdr`) quedan para más adelante.
 
 ### F5 — Código y asistente
 

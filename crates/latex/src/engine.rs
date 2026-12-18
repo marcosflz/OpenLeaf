@@ -826,11 +826,15 @@ fn tail_lines(text: &str, lines: usize) -> String {
 mod tests {
     #[test]
     fn la_pasada_rapida_sabe_cuando_hace_falta_otra() {
-        assert!(!super::needs_rerun("Output written on main.pdf (70 pages)."));
+        assert!(!super::needs_rerun(
+            "Output written on main.pdf (70 pages)."
+        ));
         assert!(super::needs_rerun(
             "LaTeX Warning: Label(s) may have changed. Rerun to get cross-references right."
         ));
-        assert!(super::needs_rerun("LaTeX Warning: There were undefined references."));
+        assert!(super::needs_rerun(
+            "LaTeX Warning: There were undefined references."
+        ));
         assert!(super::needs_rerun("No file main.toc."));
     }
 

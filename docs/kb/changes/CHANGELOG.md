@@ -17,6 +17,10 @@ verified: true
 > Formato: `CHG-NNNN`. Estado: `planned` · `doing` · `done` · `reverted`.
 > El estado vivo de las tareas está en `PLAN-0.2.md`; aquí queda la historia.
 
+## CHG-0033 — Fase F4: objetos sin abrir el código
+
+2026-12-18 · lsx-document (`emit.rs`), apps/desktop · Pestañas Insertar y Referencias con tabla (cuadrícula y editor de celdas, filas, columnas, alineación, bordes y título), imagen (botón, pegar o arrastrar; ancho y título), ecuación (paleta, LaTeX y vista al momento), vínculo (Ctrl+K), símbolo, salto de página, nota al pie, cita con fuente nueva en `referencias.bib`, bibliografía, tabla de contenido y referencia cruzada. Los números de referencias y citas en la página salen del `.aux`. Un `.leaf` guardado no perdía las imágenes añadidas porque se copiaba del zip anterior: ahora se reescribe con la carpeta. Evidencia: `e2e/objects.mjs` 11/11 (informe con tabla, figura, ecuación, índice, cita y bibliografía sin abrir el LaTeX), `objects.test.ts` 8/8, prueba `los_objetos_insertados_cargan_sus_paquetes`, `numeros_de_etiquetas_y_citas_del_aux` y los recorridos anteriores. Incluye el formato pendiente de una prueba de F3 en `engine.rs`.
+
 ## CHG-0032 — Fase F3: compilación en vivo en menos de un segundo
 
 2026-12-18 · lsx-latex (`engine.rs`), apps/desktop · En el documento largo de prueba (70 páginas) la página tardaba 1,1 s en recolocarse tras la última tecla: 300 ms de espera, 600 ms de `latexmk` y el resto en leer SyncTeX y colocar. La vista en vivo hace ahora una sola pasada de `pdflatex` cuando ya hay auxiliares y solo recurre a `latexmk` si hace falta otra; la espera baja a 200 ms. Un error de LaTeX conserva la última página buena sin frenar la escritura. Evidencia: `e2e/live.mjs` (mediana 780 ms, peor 952 ms; 23 ms por tecla con el PDF roto; impresión en la misma posición), prueba `la_pasada_rapida_sabe_cuando_hace_falta_otra` y los recorridos run, documents, fidelity, page y typing.

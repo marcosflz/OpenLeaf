@@ -49,6 +49,7 @@ import { FindBar } from "./FindBar";
 import { LANGUAGES, plural } from "./format";
 import { Logo } from "./icons";
 import { MistakeMenuView } from "./MistakeMenu";
+import { InsertRibbon, ReferencesRibbon, useObjects } from "./Objects";
 import { Group, HomeRibbon, STYLES } from "./Ribbon";
 import { type Mode, MODES, StatusBar } from "./StatusBar";
 import { CodeView, pageStyle, PrintView, type Ready, SheetBacks, sheetHeights } from "./views";
@@ -62,7 +63,7 @@ interface Props {
 }
 
 /** Pestañas de Word que llegan en fases posteriores del plan 0.4. */
-const LATER_TABS = ["Insertar", "Diseño", "Disposición", "Referencias"];
+const LATER_TABS = ["Diseño", "Disposición"];
 const clampZoom = (value: number) => Math.min(200, Math.max(50, value));
 
 export function DocumentScreen({ opened, onClosed, onOptions }: Props) {
@@ -73,7 +74,7 @@ export function DocumentScreen({ opened, onClosed, onOptions }: Props) {
   const [preview, setPreview] = useState<PreviewState | null>(null);
   const [ready, setReady] = useState<Ready | null>(null);
   const [mode, setMode] = useState<Mode>(opened.info.layout.slides ? "print" : "edit");
-  const [tab, setTab] = useState<"home" | "review" | "view">("home");
+  const [tab, setTab] = useState<"home" | "insert" | "references" | "review" | "view">("home");
   const [spelling, setSpelling] = useState<SpellingStatus>("off");
   const [mistake, setMistake] = useState<MistakeMenu | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -94,6 +95,17 @@ export function DocumentScreen({ opened, onClosed, onOptions }: Props) {
   const scroll = useRef(0);
   const id = useRef(opened.info.id);
   const live = useRef<PageEditor | null>(null);
+  const objects = useObjects({
+    editor,
+    id: () => id.current,
+    ready,
+    onError: (e) => fail(e),
+    onNotice: setNotice,
+    onLatex: (pos, latex) => setLatex({ pos, latex }),
+  });
+  // El editor se crea una vez: lee siempre la versión actual.
+  const objectsNow = useRef(objects);
+  objectsNow.current = objects;
   const leave = useRef<(then: () => void) => Promise<void>>(async () => undefined);
   const latest = useRef<PreviewState | null>(null);
   /** `info` sin esperar a que React vuelva a dibujar. */
@@ -146,7 +158,10 @@ export function DocumentScreen({ opened, onClosed, onOptions }: Props) {
           setEditing(true);
           sync.touch();
         },
-        onEditLatex: (pos, source) => setLatex({ pos, latex: source }),
+        onEditLatex: (pos, source) => {
+          if (!objectsNow.current.edit(pos, source)) setLatex({ pos, latex: source });
+        },
+        onImages: (files, pos) => objectsNow.current.onImages(files, pos),
         body: () => {
           const { layout } = known.current;
           return layout.size ?? Math.round(layout.metrics.font * 2) / 2;
@@ -405,6 +420,7 @@ export function DocumentScreen({ opened, onClosed, onOptions }: Props) {
         f: () => mode === "edit" && openFind(false),
         h: () => mode === "edit" && openFind(true),
         p: () => void changeMode("print"),
+        k: () => mode === "edit" && objectsNow.current.actions.link(),
       }[event.key.toLowerCase()];
       if (!action) return;
       event.preventDefault();
@@ -518,7 +534,14 @@ export function DocumentScreen({ opened, onClosed, onOptions }: Props) {
         >
           Inicio
         </button>
-        {LATER_TABS.slice(0, 4).map((name) => (
+        <button
+          type="button"
+          className={tab === "insert" ? "tab on" : "tab"}
+          onClick={() => setTab("insert")}
+        >
+          Insertar
+        </button>
+        {LATER_TABS.map((name) => (
           <button
             type="button"
             key={name}
@@ -529,6 +552,13 @@ export function DocumentScreen({ opened, onClosed, onOptions }: Props) {
             {name}
           </button>
         ))}
+        <button
+          type="button"
+          className={tab === "references" ? "tab on" : "tab"}
+          onClick={() => setTab("references")}
+        >
+          Referencias
+        </button>
         <button
           type="button"
           className={tab === "review" ? "tab on" : "tab"}
@@ -564,6 +594,10 @@ export function DocumentScreen({ opened, onClosed, onOptions }: Props) {
           onFind={openFind}
           onError={fail}
         />
+      )}
+      {tab === "insert" && <InsertRibbon actions={objects.actions} disabled={mode !== "edit"} />}
+      {tab === "references" && (
+        <ReferencesRibbon actions={objects.actions} disabled={mode !== "edit"} />
       )}
       {tab === "review" && (
         <div className="ribbon" role="toolbar" aria-label="Cinta de opciones: Revisar">
@@ -812,6 +846,7 @@ export function DocumentScreen({ opened, onClosed, onOptions }: Props) {
           }}
         />
       )}
+      {objects.dialog}
       {latex && (
         <LatexDialog
           latex={latex.latex}

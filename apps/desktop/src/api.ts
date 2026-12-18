@@ -105,6 +105,9 @@ export type PreviewState =
       pages: [number, number][];
       milliseconds: number;
       flow: Flow | null;
+      /** Número de cada etiqueta y de cada cita en el PDF. */
+      labels: Record<string, string>;
+      citations: Record<string, string>;
     }
   | { state: "failed"; id: string; problems: Problem[] }
   | { state: "unavailable"; id: string };
@@ -163,6 +166,14 @@ export const api = {
   spellSuggest: (language: string, word: string) =>
     invoke<string[]>("spell_suggest", { language, word }),
   spellLearn: (word: string) => invoke<void>("spell_learn", { word }),
+  /** Guarda en el documento una imagen pegada o soltada; devuelve su ruta relativa. */
+  addFile: async (id: string, file: File, folder = "figuras") =>
+    invoke<string>("add_file", new Uint8Array(await file.arrayBuffer()), {
+      headers: { "x-id": encodeURIComponent(id), "x-folder": folder, "x-name": encodeURIComponent(file.name || "imagen.png") },
+    }),
+  /** Elige una imagen del equipo y la copia al documento. */
+  insertImage: (id: string) => invoke<string | null>("insert_image", { id }),
+  writeFile: (id: string, name: string, text: string) => invoke<void>("write_file", { id, name, text }),
   placeMaximize: (rect: [number, number, number, number] | null) =>
     invoke<void>("place_maximize", { rect }),
 };
@@ -170,5 +181,8 @@ export const api = {
 /** Dirección de una página del PDF (la sirve `page_response`). */
 export const pageUrl = (generation: number, page: number, scale: number) =>
   `http://page.localhost/${generation}/${page}/${scale.toFixed(3)}`;
+
+/** Archivo del documento abierto en esta ventana, como una imagen. */
+export const fileUrl = (path: string) => `http://page.localhost/file/${path.split("/").map(encodeURIComponent).join("/")}`;
 
 export const templateUrl = (id: string) => `http://page.localhost/template/${id}`;

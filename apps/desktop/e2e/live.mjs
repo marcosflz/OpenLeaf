@@ -62,6 +62,8 @@ await step("un error de LaTeX no bloquea la escritura ni quita la última págin
   const block = page.locator(".page-text [data-raw]").first();
   await block.scrollIntoViewIfNeeded();
   await block.dblclick();
+  // La ecuación abre su editor; el error se escribe en su LaTeX.
+  await page.getByRole("button", { name: "Editar el LaTeX" }).click();
   const code = page.getByLabel("Código LaTeX");
   const good = await code.inputValue();
   await code.fill("\\begin{equation}\nE = \\frac{1}\n\\end{equation}");
@@ -97,6 +99,7 @@ await step("un error de LaTeX no bloquea la escritura ni quita la última págin
 
   // Al arreglarlo vuelve todo.
   await block.dblclick();
+  await page.getByRole("button", { name: "Editar el LaTeX" }).click();
   await page.getByLabel("Código LaTeX").fill(good);
   await page.getByRole("button", { name: "Aplicar" }).click();
   await page.getByText("PDF al día").waitFor({ timeout: 30_000 });

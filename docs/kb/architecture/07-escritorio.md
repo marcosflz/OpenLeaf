@@ -63,6 +63,21 @@ estimación de `Layout::read`.
   dice; escribir no espera a nada.
 - `data-placed` en el contenedor de la página dice qué compilación la colocó (`e2e/live.mjs`).
 
+## Objetos
+
+- Tablas, figuras, ecuaciones, vínculos, notas, citas y referencias son LaTeX protegido. La
+  página los dibuja con su aspecto del PDF; el doble clic abre su editor visual
+  (`ui/ObjectDialogs.tsx`) si `editor/objects.ts` lo reconoce, y si no el LaTeX.
+- Las imágenes (botón, pegar o arrastrar) se copian a `figuras/` del documento con
+  `Session::add_file`; un `.leaf` ya guardado se reescribe con todos sus archivos al guardar.
+  `page.localhost/file/…` sirve los archivos del documento a la página.
+- Las fuentes citadas van a `referencias.bib` (BibTeX, estilo `plain`). La primera cita añade la
+  bibliografía al final.
+- `preview.rs` lee del `.aux` el número de cada etiqueta y cita: la página muestra lo mismo que
+  el PDF. Las etiquetas nuevas son `tab:`, `fig:` y `ec:` más el título.
+- El modelo añade `graphicx`, `amsmath` y `hyperref` al bloque del editor cuando un objeto
+  los necesita.
+
 ## Formato del documento entero
 
 Idioma, letra, cuerpo e interlineado son atributos del nodo raíz de ProseMirror (`language`,

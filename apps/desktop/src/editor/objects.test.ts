@@ -1,0 +1,119 @@
+import { describe, expect, it } from "vitest";
+import {
+  bibEntry,
+  emptyTable,
+  equationLatex,
+  figureLatex,
+  labelsIn,
+  linkLatex,
+  newKey,
+  newLabel,
+  noteLatex,
+  parseBib,
+  parseCite,
+  parseEquation,
+  parseFigure,
+  parseLink,
+  parseNote,
+  parseRef,
+  parseTable,
+  tableLatex,
+  unescape,
+} from "./objects";
+
+describe("objetos de la página", () => {
+  it("una tabla va y vuelve con sus celdas, título y etiqueta", () => {
+    const table = emptyTable(2, 3);
+    table.rows = [
+      ["Producto", "Unidades", "Precio"],
+      ["Panel 100 %", "3", "120 & más"],
+    ];
+    table.align = ["l", "c", "r"];
+    table.caption = "Costes de la instalación";
+    table.label = "tab:costes";
+    const latex = tableLatex(table);
+    expect(latex).toContain("\\begin{tabular}{|l|c|r|}");
+    expect(latex).toContain("\\textbf{Producto} & \\textbf{Unidades} & \\textbf{Precio} \\\\ \\hline");
+    expect(latex).toContain("Panel 100 \\% & 3 & 120 \\& más");
+    expect(parseTable(latex)).toEqual({ ...table, rows: [table.rows[0], ["Panel 100 %", "3", "120 & más"]] });
+    const plain = { ...table, borders: false, header: false, caption: "", label: "" };
+    expect(parseTable(tableLatex(plain))).toEqual(plain);
+  });
+
+  it("una tabla con celdas combinadas no se abre en el editor de tablas", () => {
+    expect(parseTable("\\begin{tabular}{|l|l|}\n\\multicolumn{2}{c}{A} \\\\\n\\end{tabular}")).toBeNull();
+    expect(parseTable("\\begin{tabular}{p{3cm}l}\na & b\n\\end{tabular}")).toBeNull();
+  });
+
+  it("la tabla pegada de Word se reconoce", () => {
+    const pasted =
+      "\\begin{center}\n\\begin{tabular}{|l|l|}\n\\hline\n\\textbf{A} & \\textbf{B} \\\\\n\\hline\n1 & 2 \\\\\n\\hline\n\\end{tabular}\n\\end{center}";
+    expect(parseTable(pasted)?.rows).toEqual([
+      ["A", "B"],
+      ["1", "2"],
+    ]);
+  });
+
+  it("figura con ancho, título y etiqueta", () => {
+    const figure = { path: "figuras/panel.png", width: 0.6, caption: "Panel en el tejado", label: "fig:panel" };
+    const latex = figureLatex(figure);
+    expect(latex).toContain("\\includegraphics[width=0.6\\linewidth]{figuras/panel.png}");
+    expect(parseFigure(latex)).toEqual(figure);
+    expect(parseFigure("\\includegraphics{a.png}")).toEqual({ path: "a.png", width: 1, caption: "", label: "" });
+  });
+
+  it("ecuaciones en la línea, aparte y numeradas", () => {
+    for (const equation of [
+      { tex: "E = mc^2", numbered: true, inline: false, label: "ec:energia" },
+      { tex: "a^2 + b^2", numbered: false, inline: false, label: "" },
+      { tex: "x_i", numbered: false, inline: true, label: "" },
+    ]) {
+      expect(parseEquation(equationLatex(equation))).toEqual(equation);
+    }
+    expect(parseEquation("\\begin{equation*}\nx\n\\end{equation*}")?.numbered).toBe(false);
+    expect(parseEquation("\\begin{align}x\\end{align}")).toBeNull();
+  });
+
+  it("enlaces, notas, citas y referencias", () => {
+    const link = { url: "https://example.org/a%20b#c", text: "la web" };
+    expect(linkLatex(link)).toBe("\\href{https://example.org/a\\%20b\\#c}{la web}");
+    expect(parseLink(linkLatex(link))).toEqual(link);
+    expect(parseLink("\\url{https://x.org}")).toEqual({ url: "https://x.org", text: "" });
+    expect(parseNote(noteLatex("Nota con 50 %"))).toBe("Nota con 50 %");
+    expect(parseCite("\\cite{a, b}")).toEqual(["a", "b"]);
+    expect(parseRef("\\ref{fig:x}")).toBe("fig:x");
+    expect(unescape("\\foo")).toBeNull();
+  });
+
+  it("etiquetas del documento y etiquetas nuevas sin repetir", () => {
+    const labels = labelsIn([
+      figureLatex({ path: "a.png", width: 1, caption: "Mapa solar", label: "fig:mapa" }),
+      equationLatex({ tex: "E = \\int G", numbered: true, inline: false, label: "ec:energia" }),
+      "\\begin{itemize}\\item x\\end{itemize}",
+    ]);
+    expect(labels).toEqual([
+      { label: "fig:mapa", kind: "figure", text: "Mapa solar" },
+      { label: "ec:energia", kind: "equation", text: "E = \\int G" },
+    ]);
+    expect(newLabel("figure", "Mapa solar de España", ["fig:mapa-solar-de"])).toBe("fig:mapa-solar-de-2");
+    expect(newLabel("table", "", [])).toBe("tab:1");
+  });
+
+  it("bibliografía: entradas nuevas y lectura de un .bib", () => {
+    const source = {
+      key: "",
+      type: "book" as const,
+      author: "Pérez, Ana and Gómez, Luis",
+      title: "Energía solar",
+      year: "2021",
+      where: "Ediciones Sol",
+    };
+    source.key = newKey(source, ["perez2021"]);
+    expect(source.key).toBe("perez2021a");
+    const bib = bibEntry(source) + "\n@article{x, title = \"Otro\", year = 1999, journal = {Revista}}\n";
+    expect(parseBib(bib)).toEqual([
+      source,
+      { key: "x", type: "article", author: "", title: "Otro", year: "1999", where: "Revista" },
+    ]);
+  });
+});

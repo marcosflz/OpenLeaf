@@ -1,0 +1,417 @@
+// Pestañas Insertar y Referencias, y los editores de cada objeto de la página.
+import { Menu, MenuItem, MenuList, MenuPopover, MenuTrigger } from "@fluentui/react-components";
+import {
+  BookAdd24Regular,
+  DocumentBulletList24Regular,
+  DocumentPageBreak24Regular,
+  Image24Regular,
+  Library24Regular,
+  Link24Regular,
+  LinkMultiple24Regular,
+  MathFormula24Regular,
+  Symbols24Regular,
+  Table24Regular,
+  TextFootnote24Regular,
+} from "@fluentui/react-icons";
+import { type JSX, type ReactNode, useEffect, useState } from "react";
+import { api, type PreviewState } from "../api";
+import type { PageEditor } from "../editor/editor";
+import {
+  BIB_FILE,
+  bibEntry,
+  bibliographyLatex,
+  citeLatex,
+  emptyTable,
+  type Equation,
+  equationLatex,
+  type Figure,
+  figureLatex,
+  type Label,
+  labelsIn,
+  type Link,
+  linkLatex,
+  newLabel,
+  noteLatex,
+  parseBib,
+  parseCite,
+  parseEquation,
+  parseFigure,
+  parseLink,
+  parseNote,
+  parseRef,
+  parseTable,
+  refLatex,
+  type Source,
+  type Table,
+  tableLatex,
+} from "../editor/objects";
+import { setNumbers } from "../editor/raw";
+import {
+  CitationDialog,
+  CrossReferenceDialog,
+  EquationDialog,
+  ImageDialog,
+  LinkDialog,
+  NoteDialog,
+  TableDialog,
+  TablePicker,
+} from "./ObjectDialogs";
+import { Group } from "./Ribbon";
+
+/** Qué se está editando. `pos` es el fragmento que se sustituye; `null`, uno nuevo. */
+type Editing =
+  | { kind: "table"; pos: number | null; value: Table }
+  | { kind: "image"; pos: number | null; value: Figure }
+  | { kind: "equation"; pos: number | null; value: Equation }
+  | { kind: "link"; pos: number | null; value: Link }
+  | { kind: "note"; pos: number | null; value: string }
+  | { kind: "cite"; pos: number | null; sources: Source[] }
+  | { kind: "ref"; pos: number | null; labels: Label[] };
+
+const SYMBOLS = ["€", "£", "©", "®", "™", "°", "±", "×", "÷", "≈", "≠", "≤", "≥", "→", "←", "↔", "∞", "µ", "§", "¶", "†", "•", "…", "«", "»"];
+
+interface Options {
+  editor: PageEditor | null;
+  /** Documento de la ventana (cambia al guardar como). */
+  id(): string;
+  ready: Extract<PreviewState, { state: "ready" }> | null;
+  onError(error: unknown): void;
+  onNotice(text: string): void;
+  /** Abre el LaTeX de un fragmento en el editor de código. */
+  onLatex(pos: number, latex: string): void;
+}
+
+export function useObjects({ editor, id, ready, onError, onNotice, onLatex }: Options) {
+  const [editing, setEditing] = useState<Editing | null>(null);
+  const labels = ready?.labels ?? {};
+
+  useEffect(() => {
+    if (ready) setNumbers(ready.labels ?? {}, ready.citations ?? {});
+  }, [ready]);
+
+  const taken = () => labelsIn(editor?.rawLatex() ?? []).map(({ label }) => label);
+  const close = () => {
+    setEditing(null);
+    editor?.view.focus();
+  };
+  /** Pone el LaTeX en su sitio: sustituye el fragmento editado o inserta uno nuevo. */
+  const put = (pos: number | null, latex: string, inline: boolean) => {
+    if (!editor) return;
+    if (pos !== null) editor.replaceRaw(pos, latex, inline);
+    else if (inline) editor.insertInline(latex);
+    else editor.insertBlock(latex);
+  };
+
+  const sources = async (): Promise<Source[]> => {
+    try {
+      return parseBib(await api.fileText(id(), BIB_FILE));
+    } catch {
+      return []; // Aún no hay bibliografía.
+    }
+  };
+
+  const hasBibliography = () => editor?.rawLatex().some((latex) => /\\(bibliography|printbibliography)\b/.test(latex));
+
+  /** Abre el editor que corresponde a un fragmento protegido. `false` si es LaTeX sin más. */
+  const edit = (pos: number, latex: string): boolean => {
+    const table = parseTable(latex);
+    if (table) return setEditing({ kind: "table", pos, value: table }), true;
+    const figure = parseFigure(latex);
+    if (figure) return setEditing({ kind: "image", pos, value: figure }), true;
+    const equation = parseEquation(latex);
+    if (equation) return setEditing({ kind: "equation", pos, value: equation }), true;
+    const link = parseLink(latex);
+    if (link) return setEditing({ kind: "link", pos, value: link }), true;
+    const note = parseNote(latex);
+    if (note !== null) return setEditing({ kind: "note", pos, value: note }), true;
+    if (parseCite(latex)) {
+      void sources().then((list) => setEditing({ kind: "cite", pos, sources: list }));
+      return true;
+    }
+    if (parseRef(latex) !== null) {
+      setEditing({ kind: "ref", pos, labels: labelsIn(editor?.rawLatex() ?? []) });
+      return true;
+    }
+    return false;
+  };
+
+  const insertFigure = (path: string, pos?: number) => {
+    const figure = { path, width: 0.8, caption: "", label: newLabel("figure", path.replace(/^.*\/|\.\w+$/g, ""), taken()) };
+    editor?.insertBlock(figureLatex(figure), pos);
+  };
+
+  /** Imágenes pegadas o soltadas: se copian al documento y se insertan donde caen. */
+  const onImages = (files: File[], pos: number) => {
+    void (async () => {
+      for (const file of files) {
+        try {
+          insertFigure(await api.addFile(id(), file), pos);
+        } catch (e) {
+          onError(e);
+        }
+      }
+    })();
+  };
+
+  const actions = {
+    table: (rows = 3, columns = 3) => setEditing({ kind: "table", pos: null, value: emptyTable(rows, columns) }),
+    image: async () => {
+      try {
+        const path = await api.insertImage(id());
+        if (path) insertFigure(path);
+      } catch (e) {
+        onError(e);
+      }
+    },
+    equation: () =>
+      setEditing({ kind: "equation", pos: null, value: { tex: "", numbered: true, inline: false, label: "" } }),
+    link: () => setEditing({ kind: "link", pos: null, value: { url: "", text: editor?.selectedText() ?? "" } }),
+    note: () => setEditing({ kind: "note", pos: null, value: "" }),
+    cite: async () => setEditing({ kind: "cite", pos: null, sources: await sources() }),
+    reference: () => setEditing({ kind: "ref", pos: null, labels: labelsIn(editor?.rawLatex() ?? []) }),
+    pageBreak: () => editor?.insertBlock("\\newpage"),
+    symbol: (symbol: string) => editor?.view.dispatch(editor.view.state.tr.insertText(symbol).scrollIntoView()),
+    contents: () => {
+      if (editor?.rawLatex().includes("\\tableofcontents")) return onNotice("El documento ya tiene tabla de contenido.");
+      editor?.insertAtStart("\\tableofcontents");
+    },
+    bibliography: () => {
+      if (hasBibliography()) return onNotice("El documento ya tiene bibliografía.");
+      editor?.insertBlock(bibliographyLatex());
+    },
+  };
+
+  const save = {
+    table: (pos: number | null, table: Table) => {
+      const label = table.label || (table.caption.trim() ? newLabel("table", table.caption, taken()) : "");
+      put(pos, tableLatex({ ...table, label }), false);
+      close();
+    },
+    image: (pos: number | null, figure: Figure) => {
+      put(pos, figureLatex(figure), false);
+      close();
+    },
+    equation: (pos: number | null, equation: Equation) => {
+      const label = equation.numbered ? equation.label || newLabel("equation", "", taken()) : "";
+      put(pos, equationLatex({ ...equation, label }), equation.inline);
+      close();
+    },
+    link: (pos: number | null, link: Link) => {
+      put(pos, linkLatex(link), true);
+      close();
+    },
+    note: (pos: number | null, text: string) => {
+      put(pos, noteLatex(text), true);
+      close();
+    },
+    cite: async (pos: number | null, keys: string[], added: Source | null) => {
+      try {
+        if (added) {
+          let old = "";
+          try {
+            old = await api.fileText(id(), BIB_FILE);
+          } catch {
+            // Primera fuente.
+          }
+          await api.writeFile(id(), BIB_FILE, `${old}${old && !old.endsWith("\n") ? "\n" : ""}${old ? "\n" : ""}${bibEntry(added)}`);
+        }
+        put(pos, citeLatex(keys), true);
+        if (!hasBibliography()) {
+          editor?.appendBlock(bibliographyLatex());
+          onNotice("Se ha añadido la bibliografía al final del documento.");
+        }
+      } catch (e) {
+        onError(e);
+      }
+      close();
+    },
+    ref: (pos: number | null, label: string) => {
+      put(pos, refLatex(label), true);
+      close();
+    },
+  };
+
+  let dialog: ReactNode = null;
+  if (editing) {
+    const { pos } = editing;
+    const latex = pos === null ? null : editor?.view.state.doc.nodeAt(pos)?.attrs.latex;
+    const onCode =
+      pos === null || typeof latex !== "string"
+        ? undefined
+        : () => {
+            setEditing(null);
+            onLatex(pos, latex);
+          };
+    switch (editing.kind) {
+      case "table":
+        dialog = <TableDialog initial={editing.value} onSave={(v) => save.table(pos, v)} onClose={close} onCode={onCode} />;
+        break;
+      case "image":
+        dialog = <ImageDialog initial={editing.value} onSave={(v) => save.image(pos, v)} onClose={close} onCode={onCode} />;
+        break;
+      case "equation":
+        dialog = <EquationDialog initial={editing.value} onSave={(v) => save.equation(pos, v)} onClose={close} onCode={onCode} />;
+        break;
+      case "link":
+        dialog = <LinkDialog initial={editing.value} onSave={(v) => save.link(pos, v)} onClose={close} />;
+        break;
+      case "note":
+        dialog = <NoteDialog initial={editing.value} onSave={(v) => save.note(pos, v)} onClose={close} />;
+        break;
+      case "cite":
+        dialog = (
+          <CitationDialog sources={editing.sources} onSave={(keys, added) => void save.cite(pos, keys, added)} onClose={close} />
+        );
+        break;
+      case "ref":
+        dialog = (
+          <CrossReferenceDialog labels={editing.labels} numbers={labels} onSave={(v) => save.ref(pos, v)} onClose={close} />
+        );
+        break;
+    }
+  }
+  return { edit, onImages, actions, dialog };
+}
+
+type Actions = ReturnType<typeof useObjects>["actions"];
+
+function Big({ icon, label, title, disabled, onClick }: { icon: JSX.Element; label: string; title: string; disabled: boolean; onClick(): void }) {
+  return (
+    <button
+      type="button"
+      className="big"
+      title={title}
+      disabled={disabled}
+      onMouseDown={(event) => event.preventDefault()}
+      onClick={onClick}
+    >
+      <span className="accent enlarged">{icon}</span>
+      {label}
+    </button>
+  );
+}
+
+export function InsertRibbon({ actions, disabled }: { actions: Actions; disabled: boolean }) {
+  return (
+    <div className="ribbon" role="toolbar" aria-label="Cinta de opciones: Insertar">
+      <Group name="Páginas">
+        <Big
+          icon={<DocumentPageBreak24Regular />}
+          label="Salto de página"
+          title="Empezar una página nueva"
+          disabled={disabled}
+          onClick={actions.pageBreak}
+        />
+      </Group>
+      <Group name="Tablas">
+        <Menu>
+          <MenuTrigger disableButtonEnhancement>
+            <button type="button" className="big" title="Insertar una tabla" disabled={disabled}>
+              <span className="accent enlarged">
+                <Table24Regular />
+              </span>
+              Tabla
+            </button>
+          </MenuTrigger>
+          <MenuPopover>
+            <TablePicker onPick={(rows, columns) => actions.table(rows, columns)} />
+            <MenuList>
+              <MenuItem onClick={() => actions.table()}>Insertar tabla…</MenuItem>
+            </MenuList>
+          </MenuPopover>
+        </Menu>
+      </Group>
+      <Group name="Ilustraciones">
+        <Big
+          icon={<Image24Regular />}
+          label="Imagen"
+          title="Insertar una imagen de este equipo. También se puede pegar o arrastrar a la página."
+          disabled={disabled}
+          onClick={() => void actions.image()}
+        />
+      </Group>
+      <Group name="Vínculos">
+        <Big icon={<Link24Regular />} label="Vínculo" title="Vínculo a una página web (Ctrl+K)" disabled={disabled} onClick={actions.link} />
+        <Big
+          icon={<LinkMultiple24Regular />}
+          label="Referencia cruzada"
+          title="Número de una figura, tabla o ecuación del documento"
+          disabled={disabled}
+          onClick={actions.reference}
+        />
+      </Group>
+      <Group name="Símbolos">
+        <Big icon={<MathFormula24Regular />} label="Ecuación" title="Insertar una ecuación" disabled={disabled} onClick={actions.equation} />
+        <Menu>
+          <MenuTrigger disableButtonEnhancement>
+            <button type="button" className="big" title="Insertar un símbolo" disabled={disabled}>
+              <span className="accent enlarged">
+                <Symbols24Regular />
+              </span>
+              Símbolo
+            </button>
+          </MenuTrigger>
+          <MenuPopover>
+            <div className="symbol-grid" role="grid" aria-label="Símbolos">
+              {SYMBOLS.map((symbol) => (
+                <MenuItem key={symbol} className="symbol-item" onClick={() => actions.symbol(symbol)}>
+                  {symbol}
+                </MenuItem>
+              ))}
+            </div>
+          </MenuPopover>
+        </Menu>
+      </Group>
+    </div>
+  );
+}
+
+export function ReferencesRibbon({ actions, disabled }: { actions: Actions; disabled: boolean }) {
+  return (
+    <div className="ribbon" role="toolbar" aria-label="Cinta de opciones: Referencias">
+      <Group name="Tabla de contenido">
+        <Big
+          icon={<DocumentBulletList24Regular />}
+          label="Tabla de contenido"
+          title="Índice con los títulos y sus páginas, al principio del documento"
+          disabled={disabled}
+          onClick={actions.contents}
+        />
+      </Group>
+      <Group name="Notas al pie">
+        <Big
+          icon={<TextFootnote24Regular />}
+          label="Insertar nota al pie"
+          title="Nota numerada al pie de la página"
+          disabled={disabled}
+          onClick={actions.note}
+        />
+      </Group>
+      <Group name="Citas y bibliografía">
+        <Big
+          icon={<BookAdd24Regular />}
+          label="Insertar cita"
+          title="Citar una fuente del documento o una nueva"
+          disabled={disabled}
+          onClick={() => void actions.cite()}
+        />
+        <Big
+          icon={<Library24Regular />}
+          label="Bibliografía"
+          title="Lista de las fuentes citadas, en el lugar del cursor"
+          disabled={disabled}
+          onClick={actions.bibliography}
+        />
+      </Group>
+      <Group name="Títulos">
+        <Big
+          icon={<LinkMultiple24Regular />}
+          label="Referencia cruzada"
+          title="Número de una figura, tabla o ecuación del documento"
+          disabled={disabled}
+          onClick={actions.reference}
+        />
+      </Group>
+    </div>
+  );
+}

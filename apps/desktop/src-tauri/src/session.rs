@@ -172,6 +172,8 @@ pub struct Session {
     main: String,
     /// Carpeta con las imágenes y demás archivos.
     files: PathBuf,
+    /// Se han añadido archivos que el `.leaf` guardado aún no tiene.
+    added: bool,
 }
 
 /// Archivo del documento, para «Vista → Archivos del documento».
@@ -223,6 +225,7 @@ impl Session {
             recovered: false,
             main,
             files,
+            added: false,
         })
     }
 
@@ -265,6 +268,7 @@ impl Session {
             recovered,
             main,
             files,
+            added: false,
         };
         session.record(library)?;
         Ok(session)
@@ -285,6 +289,7 @@ impl Session {
             recovered: false,
             main: "main.tex".into(),
             files: library.files(&entry.id),
+            added: false,
         })
     }
 
@@ -325,6 +330,71 @@ impl Session {
         self.disk
             .as_ref()
             .is_some_and(|disk| disk.text == self.source())
+            && !self.added
+    }
+
+    /// Añade un archivo a la carpeta `folder` del documento sin pisar otro. Devuelve su ruta
+    /// relativa, con `/`, para usarla en el LaTeX.
+    pub fn add_file(&mut self, folder: &str, name: &str, bytes: &[u8]) -> Result<String> {
+        let path = Path::new(name);
+        let stem = safe_name(&path.file_stem().unwrap_or_default().to_string_lossy());
+        let stem = if stem.is_empty() {
+            "archivo".to_string()
+        } else {
+            stem
+        };
+        let extension = path
+            .extension()
+            .map(|ext| ext.to_string_lossy().to_ascii_lowercase())
+            .unwrap_or_default();
+        let dir = self.files.join(folder);
+        fs::create_dir_all(&dir).map_err(|error| AppError::io("crear", &dir, &error))?;
+        let file = (1..)
+            .map(|n| {
+                let stem = if n == 1 {
+                    stem.clone()
+                } else {
+                    format!("{stem}-{n}")
+                };
+                if extension.is_empty() {
+                    stem
+                } else {
+                    format!("{stem}.{extension}")
+                }
+            })
+            .find(|file| !dir.join(file).exists())
+            .unwrap_or_default();
+        let target = dir.join(&file);
+        fs::write(&target, bytes).map_err(|error| AppError::io("guardar", &target, &error))?;
+        self.added |= self.packaged();
+        Ok(format!("{folder}/{file}"))
+    }
+
+    /// Escribe un archivo de texto del documento, como la bibliografía.
+    pub fn write_file(&mut self, name: &str, text: &str) -> Result<()> {
+        let target = self
+            .resource(name)
+            .ok_or_else(|| AppError::new("Ese nombre de archivo no es válido."))?;
+        if let Some(parent) = target.parent() {
+            fs::create_dir_all(parent).map_err(|error| AppError::io("crear", parent, &error))?;
+        }
+        write_atomic(&target, text).map_err(|error| AppError::io("guardar", &target, &error))?;
+        self.added |= self.packaged();
+        Ok(())
+    }
+
+    /// Ruta de un archivo del documento, sin salir de su carpeta.
+    pub fn resource(&self, name: &str) -> Option<PathBuf> {
+        let safe = !name.is_empty()
+            && Path::new(name)
+                .components()
+                .all(|part| matches!(part, std::path::Component::Normal(_)));
+        safe.then(|| self.files.join(name))
+    }
+
+    /// Los recursos viajan dentro de un `.leaf` (o del borrador), no en una carpeta ajena.
+    fn packaged(&self) -> bool {
+        self.path.as_deref().is_none_or(package::is_package)
     }
 
     pub fn info(&self) -> DocumentInfo {
@@ -384,7 +454,7 @@ impl Session {
         }
         if package {
             let all;
-            let contents = if exists {
+            let contents = if exists && !self.added {
                 Contents::Package(&path)
             } else {
                 all = package::all_files(&self.files);
@@ -402,6 +472,7 @@ impl Session {
     /// Lo que hay en `path` es lo que muestra la página.
     fn written(&mut self, path: &Path) -> Result<()> {
         self.disk = Some(read_disk(path)?.0);
+        self.added = false;
         self.pristine = None;
         self.recovered = false;
         Ok(())
@@ -481,11 +552,14 @@ impl Session {
             return Ok(self.source().to_string());
         }
         let files = self.contents(&library.folder(&self.id));
-        let (_, path) = files
-            .iter()
+        // La bibliografía no aparece en el registro de LaTeX: se busca también en la carpeta.
+        let path = files
+            .into_iter()
             .find(|(known, _)| known == name)
+            .map(|(_, path)| path)
+            .or_else(|| self.resource(name).filter(|path| path.is_file()))
             .ok_or_else(|| AppError::new("Ese archivo ya no está en el documento."))?;
-        read(path)
+        read(&path)
     }
 
     /// Descarta lo no guardado: borra el borrador o vuelve a lo que hay en el archivo.
@@ -549,6 +623,28 @@ fn parse(text: String) -> Result<Document> {
 }
 
 /// Comprueba que `name` sirva como archivo en Windows.
+/// Nombre de archivo que LaTeX lee sin problemas: ASCII, sin espacios.
+fn safe_name(name: &str) -> String {
+    let mut out = String::new();
+    for c in name.chars() {
+        let c = match c {
+            'á' | 'à' | 'ä' | 'â' | 'Á' | 'À' | 'Ä' | 'Â' => 'a',
+            'é' | 'è' | 'ë' | 'ê' | 'É' | 'È' | 'Ë' | 'Ê' => 'e',
+            'í' | 'ì' | 'ï' | 'î' | 'Í' | 'Ì' | 'Ï' | 'Î' => 'i',
+            'ó' | 'ò' | 'ö' | 'ô' | 'Ó' | 'Ò' | 'Ö' | 'Ô' => 'o',
+            'ú' | 'ù' | 'ü' | 'û' | 'Ú' | 'Ù' | 'Ü' | 'Û' => 'u',
+            'ñ' | 'Ñ' => 'n',
+            'ç' | 'Ç' => 'c',
+            c if c.is_ascii_alphanumeric() => c.to_ascii_lowercase(),
+            _ => '-',
+        };
+        if !(c == '-' && (out.is_empty() || out.ends_with('-'))) {
+            out.push(c);
+        }
+    }
+    out.trim_end_matches('-').chars().take(60).collect()
+}
+
 fn valid_name(name: &str) -> Result<&str> {
     let name = name.trim();
     let device = name

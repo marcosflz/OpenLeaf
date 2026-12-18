@@ -443,6 +443,92 @@ fn file_text(app: State<'_, App>, window: WebviewWindow, id: &str, name: &str) -
     session.file_text(name, library)
 }
 
+/// Guarda en el documento un archivo que llega de la página (imagen pegada o arrastrada).
+/// El cuerpo son los bytes; `x-id`, `x-folder` y `x-name` van en cabeceras.
+#[tauri::command]
+fn add_file(
+    app: State<'_, App>,
+    window: WebviewWindow,
+    request: tauri::ipc::Request<'_>,
+) -> Result<String> {
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+        return Err(AppError::new("No ha llegado el archivo."));
+    };
+    let header = |name: &str| {
+        request
+            .headers()
+            .get(name)
+            .and_then(|value| value.to_str().ok())
+            .map(percent_decode)
+            .unwrap_or_default()
+    };
+    let (id, folder, name) = (header("x-id"), header("x-folder"), header("x-name"));
+    if !matches!(folder.as_str(), "figuras" | "archivos") {
+        return Err(AppError::new("Carpeta no admitida."));
+    }
+    let mut work = app.lock();
+    let (session, _) = work.current(&window, &id)?;
+    session.add_file(&folder, &name, bytes)
+}
+
+/// Elige una imagen del equipo y la copia al documento.
+#[tauri::command(async)]
+fn insert_image(app: State<'_, App>, window: WebviewWindow, id: &str) -> Result<Option<String>> {
+    let picked = window
+        .dialog()
+        .file()
+        .set_parent(&window)
+        .set_title("Insertar imagen")
+        .add_filter("Imágenes", &["png", "jpg", "jpeg", "pdf"])
+        .blocking_pick_file()
+        .and_then(|path| path.into_path().ok());
+    let Some(path) = picked else {
+        return Ok(None);
+    };
+    let bytes = std::fs::read(&path)
+        .map_err(|error| AppError::new(format!("No se pudo leer la imagen: {error}")))?;
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    let mut work = app.lock();
+    let (session, _) = work.current(&window, id)?;
+    session.add_file("figuras", &name, &bytes).map(Some)
+}
+
+/// Escribe un archivo de texto del documento (la bibliografía).
+#[tauri::command]
+fn write_file(
+    app: State<'_, App>,
+    window: WebviewWindow,
+    id: &str,
+    name: &str,
+    text: &str,
+) -> Result<()> {
+    let mut work = app.lock();
+    let (session, _) = work.current(&window, id)?;
+    session.write_file(name, text)?;
+    work.compile(&window);
+    Ok(())
+}
+
+/// `%C3%B1` → `ñ`. Las cabeceras HTTP solo admiten ASCII.
+fn percent_decode(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        let hex = |at: usize| (bytes.get(at).copied().map(char::from)?).to_digit(16);
+        if bytes[i] == b'%'
+            && let (Some(high), Some(low)) = (hex(i + 1), hex(i + 2))
+        {
+            out.push((high * 16 + low) as u8);
+            i += 3;
+        } else {
+            out.push(bytes[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
 /// Carpeta propuesta al guardar: `Documentos/OpenLeaf`.
 #[tauri::command]
 fn default_folder(app: AppHandle) -> Result<PathBuf> {
@@ -584,6 +670,13 @@ fn page_response(app: &AppHandle, label: &str, path: &str) -> Response<Vec<u8>> 
     let mut parts = path.trim_matches('/').split('/');
     let page = (|| {
         let app = app.try_state::<App>()?;
+        // Archivos del documento abierto en esta ventana, como las imágenes.
+        if let Some(name) = path.strip_prefix("/file/") {
+            let work = app.lock();
+            let session = work.windows.get(label)?.session.as_ref()?;
+            let bytes = std::fs::read(session.resource(&percent_decode(name))?).ok()?;
+            return Some(bytes);
+        }
         if let Some(id) = path.strip_prefix("/template/") {
             let folder = templates::folder(&app.lock().library, id)?;
             return std::fs::read(folder.join("thumbnail.bmp")).ok();
@@ -596,13 +689,23 @@ fn page_response(app: &AppHandle, label: &str, path: &str) -> Response<Vec<u8>> 
         preview.page(generation, page, scale, crop.try_into().ok())
     })();
     let mut response = Response::new(Vec::new());
+    let kind = match path
+        .rsplit('.')
+        .next()
+        .map(str::to_ascii_lowercase)
+        .as_deref()
+    {
+        _ if !path.starts_with("/file/") => "image/bmp",
+        Some("png") => "image/png",
+        Some("jpg" | "jpeg") => "image/jpeg",
+        Some("pdf") => "application/pdf",
+        Some("svg") => "image/svg+xml",
+        _ => "application/octet-stream",
+    };
     match page {
         Some(bytes) => {
             let headers = response.headers_mut();
-            headers.insert(
-                header::CONTENT_TYPE,
-                header::HeaderValue::from_static("image/bmp"),
-            );
+            headers.insert(header::CONTENT_TYPE, header::HeaderValue::from_static(kind));
             *response.body_mut() = bytes;
         }
         None => *response.status_mut() = StatusCode::NOT_FOUND,
@@ -661,6 +764,7 @@ fn main() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            add_file,
             apply,
             close_document,
             default_folder,
@@ -668,6 +772,7 @@ fn main() {
             export_zip,
             file_text,
             files,
+            insert_image,
             install_packages,
             new_document,
             open_path,
@@ -692,6 +797,7 @@ fn main() {
             spell_suggest,
             startup,
             templates,
+            write_file,
         ])
         .run(tauri::generate_context!())
         .expect("no se pudo abrir la ventana de OpenLeaf");

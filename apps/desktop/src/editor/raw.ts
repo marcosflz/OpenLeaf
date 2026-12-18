@@ -4,8 +4,20 @@ import type { Node } from "prosemirror-model";
 import type { Decoration, NodeViewConstructor } from "prosemirror-view";
 import { type Picture, pictureOf } from "./flow";
 import { formula } from "./formula";
+import { parseLink } from "./objects";
 
 const TODAY = new Intl.DateTimeFormat("es-ES", { dateStyle: "long" });
+
+/** Números de la última compilación: `\ref` y `\cite` muestran lo mismo que el PDF. */
+const numbers = { labels: {} as Record<string, string>, citations: {} as Record<string, string> };
+
+/** Pone los números de la compilación en las referencias y citas ya dibujadas. */
+export function setNumbers(labels: Record<string, string>, citations: Record<string, string>): void {
+  Object.assign(numbers, { labels, citations });
+  for (const element of document.querySelectorAll<HTMLElement>(".page-text [data-number]")) {
+    element.textContent = replacement(element.dataset.number!) ?? element.textContent;
+  }
+}
 
 /** Texto equivalente de los comandos frecuentes. */
 function replacement(latex: string): string | null {
@@ -23,10 +35,15 @@ function replacement(latex: string): string | null {
     case "\\-":
       return "";
   }
-  const reference = /^\\(?:eq|auto|c|page)?ref\{([^}]*)\}$/.exec(command);
-  if (reference) return `[${reference[1]}]`;
+  const reference = /^\\(eq|auto|c|page)?ref\{([^}]*)\}$/.exec(command);
+  if (reference) {
+    const number = numbers.labels[reference[2]] ?? "??";
+    return reference[1] === "eq" ? `(${number})` : number;
+  }
   const citation = /^\\cite[a-z]*\{([^}]*)\}$/.exec(command);
-  return citation ? `[${citation[1]}]` : null;
+  if (!citation) return null;
+  const keys = citation[1].split(",").map((key) => numbers.citations[key.trim()] ?? "?");
+  return `[${keys.join(", ")}]`;
 }
 
 const BLOCK_NAMES: [RegExp, string][] = [
@@ -58,6 +75,14 @@ function draw(dom: HTMLElement, latex: string, block: boolean): void {
     return;
   }
   if (!block) {
+    const link = parseLink(text);
+    if (link) {
+      dom.className = "link";
+      dom.textContent = link.text || link.url;
+      dom.title = `${link.url}\nDoble clic para editar el vínculo`;
+      delete dom.dataset.number;
+      return;
+    }
     const shown = replacement(text);
     if (text.startsWith("%")) {
       dom.className = "comment";
@@ -66,7 +91,9 @@ function draw(dom: HTMLElement, latex: string, block: boolean): void {
     }
     dom.className = shown === null ? "code-chip" : "replaced";
     dom.textContent = shown ?? text;
-    dom.title = text;
+    dom.title = /^\\(href|url)\{/.test(text) ? "Doble clic para editar el vínculo" : text;
+    if (/^\\[a-z]*(ref|cite[a-z]*)\{/.test(text)) dom.dataset.number = text;
+    else delete dom.dataset.number;
     return;
   }
   if (/^\\(newpage|clearpage|pagebreak)$/.test(text)) {

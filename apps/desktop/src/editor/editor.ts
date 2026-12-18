@@ -81,7 +81,11 @@ export interface EditorEvents {
   onMistake(menu: MistakeMenu): void;
   /** Se pegó contenido que la página no puede guardar. */
   onPasteLost(lost: Lost): void;
+  /** Imágenes pegadas o soltadas sobre la página, con la posición donde van. */
+  onImages?(files: File[], pos: number): void;
 }
+
+const isImage = (file: File) => /^image\/(png|jpe?g)$/.test(file.type) || /\.(png|jpe?g|pdf)$/i.test(file.name);
 
 const MARK_NAMES: MarkName[] = ["strong", "em", "underline", "strike", "sub", "sup", "code"];
 
@@ -228,6 +232,19 @@ export class PageEditor {
           this.hold();
         }
         this.publish();
+      },
+      handlePaste: (view, event) => {
+        const images = [...(event.clipboardData?.files ?? [])].filter(isImage);
+        if (!images.length || !events.onImages) return false;
+        events.onImages(images, view.state.selection.from);
+        return true;
+      },
+      handleDrop: (view, event) => {
+        const images = [...(event.dataTransfer?.files ?? [])].filter(isImage);
+        if (!images.length || !events.onImages) return false;
+        const at = view.posAtCoords({ left: event.clientX, top: event.clientY });
+        events.onImages(images, at?.pos ?? view.state.selection.from);
+        return true;
       },
       handleDOMEvents: {
         contextmenu: (view, event) => {
@@ -405,6 +422,79 @@ export class PageEditor {
       EditorState.create({ doc: read(page), plugins: this.view.state.plugins }),
     );
     this.publish();
+  }
+
+  /** Bloque nuevo tras el párrafo de `pos` (o en su lugar si está vacío), con el cursor detrás. */
+  insertBlock(latex: string, pos = this.view.state.selection.from): void {
+    const { state } = this.view;
+    const $pos = state.doc.resolve(Math.min(pos, state.doc.content.size));
+    const block = nodes.raw_block.create({ latex });
+    const { tr } = state;
+    let at: number;
+    const top = $pos.depth > 0 ? $pos.node(1) : null;
+    if (top && top.type === nodes.paragraph && top.content.size === 0) {
+      at = $pos.before(1);
+      tr.replaceWith(at, at + top.nodeSize, block);
+    } else {
+      at = $pos.depth > 0 ? $pos.after(1) : $pos.pos;
+      tr.insert(at, block);
+    }
+    // Siempre queda un párrafo detrás para seguir escribiendo.
+    const after = at + block.nodeSize;
+    if (tr.doc.nodeAt(after)?.type !== nodes.paragraph) tr.insert(after, nodes.paragraph.create());
+    tr.setSelection(TextSelection.create(tr.doc, after + 1));
+    this.view.dispatch(tr.scrollIntoView());
+    this.view.focus();
+  }
+
+  /** Bloque al principio, tras la portada y el resumen (índice). */
+  insertAtStart(latex: string): void {
+    let pos = 0;
+    this.view.state.doc.forEach((node, offset) => {
+      if (pos === offset && (node.type === nodes.title_block || node.type === nodes.abstract)) pos = offset + node.nodeSize;
+    });
+    const { tr } = this.view.state;
+    tr.insert(pos, nodes.raw_block.create({ latex }));
+    this.view.dispatch(tr.scrollIntoView());
+  }
+
+  /** Bloque al final del documento (bibliografía). */
+  appendBlock(latex: string): void {
+    const { tr, doc } = this.view.state;
+    tr.insert(doc.content.size, nodes.raw_block.create({ latex }));
+    this.view.dispatch(tr.scrollIntoView());
+  }
+
+  /** Fragmento protegido en la línea, en el lugar de la selección. */
+  insertInline(latex: string): void {
+    const { tr } = this.view.state;
+    this.view.dispatch(tr.replaceSelectionWith(nodes.raw_inline.create({ latex }), true).scrollIntoView());
+    this.view.focus();
+  }
+
+  /** LaTeX de todo lo protegido, en orden. */
+  rawLatex(): string[] {
+    const out: string[] = [];
+    this.view.state.doc.descendants((node) => {
+      if (node.type === nodes.raw_block || node.type === nodes.raw_inline) out.push(node.attrs.latex);
+    });
+    return out;
+  }
+
+  /** Texto seleccionado, para proponerlo en un enlace. */
+  selectedText(): string {
+    const { from, to } = this.view.state.selection;
+    return this.view.state.doc.textBetween(from, to, " ");
+  }
+
+  /** Sustituye un fragmento protegido, aunque pase de estar en la línea a ir aparte o al revés. */
+  replaceRaw(pos: number, latex: string, inline: boolean): void {
+    const node = this.view.state.doc.nodeAt(pos);
+    if (!node) return;
+    if ((node.type === nodes.raw_inline) === inline) return this.setLatex(pos, latex);
+    this.view.dispatch(this.view.state.tr.delete(pos, pos + node.nodeSize));
+    if (inline) this.insertInline(latex);
+    else this.insertBlock(latex, pos);
   }
 
   /** Cambia el LaTeX de un fragmento protegido; vacío lo elimina. */

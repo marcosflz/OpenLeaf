@@ -29,6 +29,8 @@ cargo build -p openleaf-desktop --features custom-protocol
 npm run e2e              # recorrido completo y capturas en shots/f0
 node e2e/documents.mjs   # inicio, plantillas, ventanas y .leaf; capturas en shots/f1
 node e2e/page.mjs        # formato, pegado de Word, ortografía, búsqueda e idioma; shots/f2
+node e2e/live.mjs        # compilación en vivo en 70 páginas: menos de 1 s y errores sin bloqueo
+node e2e/objects.mjs     # informe con tabla, figura, ecuación, índice y bibliografía; shots/f4
 node e2e/fidelity.mjs    # la página de edición coincide con el PDF
 node e2e/typing.mjs      # fluidez en un documento de 70 páginas
 node e2e/thumbnails.mjs  # regenera las miniaturas de las plantillas

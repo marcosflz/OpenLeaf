@@ -656,3 +656,27 @@ fn indices_dentro_de_subrayado_o_resaltado_van_en_una_caja() {
     );
     assert_eq!(crate::parse::inlines(&latex), content);
 }
+
+#[test]
+fn los_objetos_insertados_cargan_sus_paquetes() {
+    let mut doc = open(
+        "\\documentclass{article}\n\\usepackage{graphicx}\n\\begin{document}\nHola\n\\end{document}\n",
+    );
+    let link = Inline {
+        kind: InlineKind::Raw("\\href{https://example.org}{web}".into()),
+        marks: Marks::default(),
+    };
+    doc.apply(vec![
+        Block::paragraph(vec![link]),
+        Block::Raw("\\begin{figure}[htbp]\n\\centering\n\\includegraphics[width=0.8\\linewidth]{figuras/a.png}\n\\end{figure}".into()),
+        Block::Raw("\\begin{equation}\nA = \\begin{pmatrix} 1 & 0 \\\\ 0 & 1 \\end{pmatrix}\n\\end{equation}".into()),
+    ]);
+    let source = doc.source();
+    assert!(source.contains("\\usepackage{amsmath}"), "{source}");
+    assert!(
+        source.contains("\\usepackage[hidelinks]{hyperref}"),
+        "{source}"
+    );
+    // Ya lo carga el documento: no se repite.
+    assert_eq!(source.matches("graphicx").count(), 1, "{source}");
+}

@@ -309,6 +309,8 @@ pub(crate) fn requirements(
     let (mut color, mut lines, mut highlight, mut size, mut quote) =
         (false, false, false, false, false);
     let mut characters = BTreeSet::new();
+    // Lo protegido junto, para saber qué paquetes piden los objetos insertados.
+    let mut raw = String::new();
     visit(blocks, &mut |Inline { kind, marks }| {
         highlight |= marks.highlight.is_some();
         color |= marks.color.is_some();
@@ -324,6 +326,7 @@ pub(crate) fn requirements(
             }
             InlineKind::Raw(latex) if !latex.starts_with('%') => {
                 characters.extend(latex.chars().filter(|c| !c.is_ascii()));
+                raw.push_str(latex);
             }
             _ => {}
         }
@@ -342,6 +345,23 @@ pub(crate) fn requirements(
         &["ulem"],
         r"\usepackage[normalem]{ulem}",
     );
+    let uses = |commands: &[&str]| commands.iter().any(|command| raw.contains(command));
+    package(
+        uses(&[r"\includegraphics"]),
+        &["graphicx", "graphics"],
+        r"\usepackage{graphicx}",
+    );
+    package(
+        uses(AMSMATH),
+        &["amsmath", "mathtools"],
+        r"\usepackage{amsmath}",
+    );
+    // `hyperref` va al final: el bloque del editor cierra el preámbulo.
+    package(
+        uses(&[r"\href{", r"\url{"]),
+        &["hyperref"],
+        r"\usepackage[hidelinks]{hyperref}",
+    );
     if highlight && !preamble.contains(r"\resaltado") {
         out.push(HIGHLIGHT.to_string());
     }
@@ -353,6 +373,30 @@ pub(crate) fn requirements(
     );
     out
 }
+
+/// Órdenes de fórmulas que no existen sin `amsmath`.
+const AMSMATH: &[&str] = &[
+    r"\begin{align",
+    r"\begin{gather",
+    r"\begin{multline",
+    r"\begin{cases}",
+    r"\begin{matrix}",
+    r"\begin{smallmatrix}",
+    r"\begin{Bmatrix}",
+    r"\begin{Vmatrix}",
+    r"\begin{pmatrix}",
+    r"\begin{bmatrix}",
+    r"\begin{vmatrix}",
+    r"\text{",
+    r"\dfrac",
+    r"\tfrac",
+    r"\binom",
+    r"\operatorname",
+    r"\boxed",
+    r"\iint",
+    r"\iiint",
+    r"\eqref",
+];
 
 /// Fondo de color que se parte entre líneas, al contrario que `\colorbox`.
 const HIGHLIGHT: &str = r"\newcommand{\resaltado}[2]{\bgroup\markoverwith{\textcolor{#1}{\rule[-0.55ex]{2pt}{2.4ex}}}\ULon{#2}}";
