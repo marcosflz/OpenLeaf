@@ -252,6 +252,43 @@ export function parseImage(latex: string): Image | null {
   };
 }
 
+/** Recuadro con un rótulo (`\\fcolorbox…{\\parbox[c][5cm][c]{…}{FOTO}}`), como el hueco de una foto. */
+export interface Frame {
+  width: string;
+  height: string | null;
+  text: string;
+  centered: boolean;
+  /** El rótulo dice que ahí va una imagen. */
+  photo: boolean;
+}
+
+export function parseFrame(latex: string): Frame | null {
+  const box =
+    /^(\\begin\{center\})?\s*\\(?:fcolorbox\{[^{}]*\}\{[^{}]*\}|fbox)\s*\{\\parbox((?:\[[^\]]*\])*)\{([^{}]*)\}\{([^]*)\}\}\s*(?:\\end\{center\})?$/.exec(
+      latex.trim(),
+    );
+  if (!box) return null;
+  const text = box[4]
+    .replace(/\\textcolor\{[^{}]*\}|\\color\{[^{}]*\}|\\vspace\*?\{[^{}]*\}/g, "")
+    .replace(/\\(centering|bfseries|itshape|tiny|scriptsize|footnotesize|small|large|Large|vfill|par)(?![a-zA-Z])/g, "")
+    .replace(/[{}]/g, "")
+    .trim();
+  if (/[\\$&]/.test(text)) return null;
+  return {
+    width: box[3].trim(),
+    height: /^\[[^\]]*\]\[([^\]]*)\]/.exec(box[2])?.[1] ?? null,
+    text,
+    centered: !!box[1],
+    photo: /^(tu |your |la )?(foto|fotograf[ií]a|imagen|photo|picture|image)\b/i.test(text),
+  };
+}
+
+/** Foto en el hueco de un recuadro, con su mismo ancho. */
+export function photoLatex(frame: Frame, path: string): string {
+  const image = `\\includegraphics[width=${frame.width}]{${path}}`;
+  return frame.centered ? `\\begin{center}\n${image}\n\\end{center}` : image;
+}
+
 export function parseFigure(latex: string): Figure | null {
   const text = latex.trim();
   const image = IMAGE.exec(text);

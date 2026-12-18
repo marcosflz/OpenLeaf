@@ -17,6 +17,18 @@ verified: true
 > Formato: `CHG-NNNN`. Estado: `planned` · `doing` · `done` · `reverted`.
 > El estado vivo de las tareas está en `PLAN-0.2.md`; aquí queda la historia.
 
+## CHG-0045 — Filas de columnas como en el PDF
+
+2026-12-19 · lsx-document (`model.rs`, `parse.rs`, `emit.rs`, `pm.rs`, `lib.rs`, `settings/design.rs`), apps/desktop (`editor/raw.ts`, `editor/objects.ts`, `ui/Objects.tsx`, `ui/views.tsx`, `styles.css`) · El usuario abrió un CV creado con una versión anterior y la página lo dibujaba desplazado y fuera de la hoja.
+
+- Una línea en blanco entre dos `minipage` empieza otra fila (`Block::Box::breaks`). Antes todas iban en la misma y sus anchos sumaban más que el texto.
+- Si los anchos de una fila suman más que el texto, la caja baja de línea en vez de salirse.
+- `\MakeUppercase` solo pone los títulos en mayúsculas cuando en el PDF también lo hace.
+- `\textcolor{rojo}{\bfseries …}` conserva la negrita, y las viñetas toman el símbolo y el color de `\setlist`.
+- El hueco de una foto (`\fcolorbox` con «FOTO») se dibuja como recuadro; el doble clic pide la imagen y la pone en su sitio.
+
+Evidencia: `lsx-document` 41/41; Vitest 58/58; workspace fmt, clippy y tests; las 15 suites de `apps/desktop/e2e`; el documento del usuario, en una copia, comparado con su PDF. El doble clic en el hueco de la foto solo está probado por partes, sin el selector de archivos de Windows.
+
 ## CHG-0044 — La prueba del CV, arreglada y repetida
 
 2026-12-18 · lsx-document (`parse.rs`, `model.rs`, `emit.rs`, `pm.rs`, `lib.rs`, `settings/design.rs`), lsx-latex (`logparse.rs`), lsx-chat (`sidecar.rs`, `service.rs`, `conversation.rs`), apps/desktop (`assistant.rs`, `preview.rs`, `session.rs`, `editor/*`, `ui/*`), python (`latex.py`, `tools.py`, `vision.py`, `server.py`, `prompts.py`) · Petición del usuario: arreglar todo lo que falló al pasar un CV real al diseño de otro PDF, y repetir la prueba.

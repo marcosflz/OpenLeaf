@@ -104,6 +104,8 @@ pub(super) fn read_headings(preamble: &str) -> Option<String> {
     Some(color.unwrap_or_default())
 }
 
+const UPPERCASE: [&str; 3] = ["MakeUppercase", "uppercase", "MakeTextUppercase"];
+
 /// Aspecto de un nivel de título, para que la página lo muestre como el PDF.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct HeadingStyle {
@@ -151,6 +153,7 @@ pub(crate) fn heading_styles(preamble: &str, colors: &Map<String, Value>) -> Vec
         // Con asterisco solo hay formato; sin él: [forma]{formato}{rótulo}{separación}{antes}[después].
         let mut code = String::new();
         let mut unnumbered = false;
+        let mut uppercase = false;
         for index in 0..if star { 1 } else { 4 } {
             let (shape, after) = super::options(&text, skip(at));
             if index == 0 && shape.is_some() {
@@ -159,6 +162,9 @@ pub(crate) fn heading_styles(preamble: &str, colors: &Map<String, Value>) -> Vec
             let Some((argument, after)) = scan::argument(&text, skip(at)) else {
                 break;
             };
+            // `\\MakeUppercase` toma lo que tiene detrás: solo alcanza al título si va en lo último.
+            uppercase |= (star || index == 3)
+                && commands(&text[argument.clone()]).any(|(name, _)| UPPERCASE.contains(&name));
             if index == 0 || index == 3 {
                 code.push_str(&text[argument.clone()]);
                 code.push(' ');
@@ -170,6 +176,7 @@ pub(crate) fn heading_styles(preamble: &str, colors: &Map<String, Value>) -> Vec
         let mut style = HeadingStyle {
             level: level as u8 + 1,
             unnumbered,
+            uppercase,
             rule: after.is_some_and(|range| {
                 commands(&text[range])
                     .any(|(name, _)| matches!(name, "titlerule" | "hrule" | "rule"))
@@ -180,7 +187,6 @@ pub(crate) fn heading_styles(preamble: &str, colors: &Map<String, Value>) -> Vec
             match name {
                 "bfseries" | "bf" | "textbf" => style.bold = true,
                 "itshape" | "it" | "textit" => style.italic = true,
-                "MakeUppercase" | "uppercase" | "MakeTextUppercase" => style.uppercase = true,
                 "centering" | "filcenter" => style.align = Some("center".into()),
                 "raggedleft" | "filleft" => style.align = Some("right".into()),
                 "color" => {
@@ -214,17 +220,20 @@ pub(crate) fn heading_styles(preamble: &str, colors: &Map<String, Value>) -> Vec
 }
 
 /// Sangría y espacios de las listas que fija `\setlist`, en puntos.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct ListStyle {
     pub left: Option<f32>,
     /// Entre elementos.
     pub item: Option<f32>,
     /// Antes y después de la lista.
     pub top: Option<f32>,
+    /// Viñeta de primer nivel y su color en CSS, si `label` los fija.
+    pub marker: Option<String>,
+    pub color: Option<String>,
 }
 
 /// Aspecto de las listas según `enumitem`. `None` si el documento no lo cambia.
-pub(crate) fn list_style(preamble: &str) -> Option<ListStyle> {
+pub(crate) fn list_style(preamble: &str, colors: &Map<String, Value>) -> Option<ListStyle> {
     let points = |value: &str| {
         let value = value.trim();
         let at = value.find(|c: char| c.is_ascii_alphabetic())?;
@@ -244,7 +253,8 @@ pub(crate) fn list_style(preamble: &str) -> Option<ListStyle> {
         if name != "setlist" {
             continue;
         }
-        let (_, at) = super::options(preamble, at);
+        let (target, at) = super::options(preamble, at);
+        let bullets = target.is_none_or(|range| preamble[range].contains("itemize"));
         let Some((options, _)) = scan::argument(preamble, at) else {
             continue;
         };
@@ -257,6 +267,22 @@ pub(crate) fn list_style(preamble: &str) -> Option<ListStyle> {
                 "itemsep" => style.item = points(value).or(style.item),
                 "topsep" => style.top = points(value).or(style.top),
                 // `*`: lo que ocupa la viñeta con su separación.
+                "label" if bullets => {
+                    style.marker = [
+                        ("\\textbullet", "•"),
+                        ("\\bullet", "•"),
+                        ("\\textendash", "–"),
+                        ("--", "–"),
+                    ]
+                    .into_iter()
+                    .find(|(latex, _)| value.contains(latex))
+                    .map(|(_, marker)| marker.to_string());
+                    style.color = value
+                        .split_once("color{")
+                        .and_then(|(_, rest)| rest.split('}').next())
+                        .and_then(|name| colors.get(name)?.as_str())
+                        .map(Into::into);
+                }
                 "leftmargin" if value.trim() == "*" => style.left = Some(13.0),
                 "leftmargin" => style.left = points(value).or(style.left),
                 _ => {}

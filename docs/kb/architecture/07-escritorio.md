@@ -116,6 +116,8 @@ estimación de `Layout::read`.
 - `\hfill` llena la línea (`fills.ts`): se mide tras cada cambio, porque CSS no lo hace.
 - El estilo de los títulos, de las listas y el fondo de la hoja salen de `heading_styles`,
   `list_style` y de una franja del PDF (`preview.rs`, `bands`).
+- Una línea en blanco entre dos cajas empieza otra fila (`Block::Box::breaks`), como en TeX. En
+  la página cada fila es un nodo `columns`, y de ahí se recupera la marca al volver.
 - Entre las partes de una fila no se escribe nunca una línea en blanco (`model::in_row`):
   pondría las columnas una debajo de otra.
 - Las instrucciones del agente (`prompts.EDITABLE`) le piden plantillas que se puedan editar

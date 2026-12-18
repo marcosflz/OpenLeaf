@@ -1,5 +1,7 @@
 //! Modelo del documento y su forma canónica.
 
+use crate::scan;
+
 /// Alineación explícita de un párrafo (sin valor: justificado, como LaTeX).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Align {
@@ -116,6 +118,8 @@ pub enum Block {
         /// Lo que sigue a `\begin{env}`: posición y ancho (`[t]{0.3\textwidth}`).
         args: String,
         blocks: Vec<Block>,
+        /// Una línea en blanco la separa de la columna anterior: empieza otra fila.
+        breaks: bool,
     },
     /// Bloque protegido con su LaTeX literal.
     Raw(String),
@@ -167,10 +171,16 @@ impl Block {
                 author: canonical_inlines(author),
                 date: canonical_inlines(date),
             },
-            Self::Box { env, args, blocks } => Self::Box {
+            Self::Box {
+                env,
+                args,
+                blocks,
+                breaks,
+            } => Self::Box {
                 env,
                 args: args.trim().to_string(),
                 blocks: canonical_blocks(blocks),
+                breaks,
             },
             Self::Raw(latex) => Self::Raw(latex.trim().to_string()),
         }
@@ -219,6 +229,58 @@ pub(crate) fn in_row(block: &Block) -> bool {
     is_column(block) || is_spacer(block)
 }
 
+/// El bloque sin la separación con el anterior: si dos columnas son la misma.
+pub(crate) fn itself(block: &Block) -> Block {
+    let mut block = block.clone();
+    if let Block::Box { breaks, .. } = &mut block {
+        *breaks = false;
+    }
+    block
+}
+
+/// Separación que se escribe entre dos bloques.
+pub(crate) fn separator(before: &Block, block: &Block) -> &'static str {
+    let breaks = matches!(block, Block::Box { breaks: true, .. });
+    if in_row(before) && in_row(block) && !breaks {
+        "\n"
+    } else {
+        "\n\n"
+    }
+}
+
+/// Deja `breaks` solo donde separa dos filas: con otra columna antes en el mismo tramo.
+fn settle_breaks(blocks: &mut [Block]) {
+    let mut column = false;
+    for block in blocks {
+        if is_column(block) {
+            if let Block::Box { breaks, .. } = block {
+                *breaks &= column;
+            }
+            column = true;
+        } else if !is_spacer(block) {
+            column = false;
+        }
+    }
+}
+
+/// Marca las columnas que una línea en blanco o `\par` separa de la anterior. `gaps[i]` es lo
+/// escrito antes del bloque `i`.
+pub(crate) fn mark_breaks<'a>(blocks: impl Iterator<Item = (&'a mut Block, &'a str)>) {
+    let mut column = false;
+    let mut blank = false;
+    for (block, gap) in blocks {
+        blank |= scan::has_blank_line(gap) || gap.contains("\\par");
+        if is_column(block) {
+            if let Block::Box { breaks, .. } = block {
+                *breaks = column && blank;
+            }
+            (column, blank) = (true, false);
+        } else if !is_spacer(block) {
+            (column, blank) = (false, false);
+        }
+    }
+}
+
 /// Filas de columnas: tramos de cajas y separadores con al menos una caja. Los separadores
 /// del final no son de la fila.
 pub(crate) fn rows(blocks: &[Block]) -> Vec<std::ops::Range<usize>> {
@@ -229,6 +291,9 @@ pub(crate) fn rows(blocks: &[Block]) -> Vec<std::ops::Range<usize>> {
         let mut last_box = None;
         while i < blocks.len() && in_row(&blocks[i]) {
             if is_column(&blocks[i]) {
+                if last_box.is_some() && matches!(blocks[i], Block::Box { breaks: true, .. }) {
+                    break;
+                }
                 last_box = Some(i);
             }
             i += 1;
@@ -255,7 +320,7 @@ fn canonical_item(blocks: Vec<Block>) -> Vec<Block> {
 
 /// Canonicaliza y descarta los bloques sin equivalente en LaTeX (párrafos vacíos).
 pub(crate) fn canonical_blocks(blocks: Vec<Block>) -> Vec<Block> {
-    blocks
+    let mut blocks: Vec<Block> = blocks
         .into_iter()
         .map(Block::canonical)
         .filter(|block| match block {
@@ -263,7 +328,9 @@ pub(crate) fn canonical_blocks(blocks: Vec<Block>) -> Vec<Block> {
             Block::Quote(inner) | Block::Abstract(inner) => !inner.is_empty(),
             other => !other.is_empty(),
         })
-        .collect()
+        .collect();
+    settle_breaks(&mut blocks);
+    blocks
 }
 
 /// Une textos contiguos, colapsa espacios y recorta los extremos.

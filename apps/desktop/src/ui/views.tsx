@@ -58,8 +58,11 @@ function ownStyle(layout: Layout): Record<string, string> {
     if (rule) set("rule", "linear-gradient(currentColor, currentColor)");
     if (align) set("align", align);
   }
-  for (const [name, value] of Object.entries(layout.lists ?? {})) {
-    if (value !== null) out[`--list-${name}`] = `${layoutUnit(value * PX)}px`;
+  const { marker, color: bullet, ...spaces } = layout.lists ?? {};
+  if (marker) out["--marker"] = JSON.stringify(marker);
+  if (bullet) out["--marker-color"] = cssColor(bullet);
+  for (const [name, value] of Object.entries(spaces)) {
+    if (value != null) out[`--list-${name}`] = `${layoutUnit(value * PX)}px`;
   }
   return out;
 }

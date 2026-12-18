@@ -265,8 +265,9 @@ kbd { font: 12px "Segoe UI Variable Text", "Segoe UI"; color: var(--muted); }
 .page-text li:first-child { margin-top: 0; }
 .page-text :is(ul, ol) { counter-reset: item; }
 .page-text li::before { position: absolute; right: 100%; margin-right: 6.64px; white-space: nowrap; content: "•"; }
+.page-text ul > li::before { content: var(--marker, "•"); color: var(--marker-color, inherit); }
 .page-text ul ul > li::before { content: "–"; }
-.spanish .page-text ul > li::before { content: "▪"; }
+.spanish .page-text ul > li::before { content: var(--marker, "▪"); }
 .spanish .page-text ul ul > li::before { content: "•"; }
 .page-text ol > li::before, .spanish .page-text ol > li::before { content: counter(item) "."; }
 .page-text ol ol > li::before { content: "(" counter(item, lower-alpha) ")"; }
@@ -513,10 +514,13 @@ kbd { font: 12px "Segoe UI Variable Text", "Segoe UI"; color: var(--muted); }
 .big:has(.big-label) { width: auto; padding: 5px 8px 0; }
 
 /* Columnas (minipage seguidas): cajas en fila, como en el PDF. Los separadores no se ven. */
-.page-text .columns { display: flex; justify-content: space-between; align-items: flex-start; gap: 0; }
+/* Si los anchos suman más que el texto, la caja baja de línea, como en TeX. */
+.page-text .columns { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; align-content: flex-start; gap: 0; }
 .page-text .columns > [data-spacer] { display: none; }
 .page-text :is(.box, .review-added-block) [data-spacer] { height: var(--space, 0); margin: 0; }
 .page-text :is(.box, .review-added-block) [data-spacer] > * { display: none; }
+.latex-frame { display: flex; align-items: center; justify-content: center; box-sizing: border-box; border: 1px solid currentColor; color: var(--muted, #777); font-size: .9em; text-align: center; cursor: pointer; }
+.latex-frame.centered { margin-inline: auto; }
 .real-image { line-height: 0; }
 .real-image.centered { text-align: center; }
 .real-image img { max-width: 100%; }

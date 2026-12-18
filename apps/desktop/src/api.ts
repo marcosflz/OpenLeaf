@@ -31,7 +31,7 @@ export interface Layout {
     align: string | null;
   }[];
   /** Sangría y espacios de las listas, en puntos, si los fija el documento. */
-  lists: { left: number | null; item: number | null; top: number | null } | null;
+  lists: { left: number | null; item: number | null; top: number | null; marker: string | null; color: string | null } | null;
   /** Letra: `modern`, `sans`, `times`, `helvetica` u `other`; `null` si no se puede cambiar. */
   font: string | null;
   size: number | null;

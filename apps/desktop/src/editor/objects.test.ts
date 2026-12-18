@@ -12,7 +12,7 @@ import {
   parseBib,
   parseCite,
   parseEquation,
-  parseFigure,
+  parseFigure, parseFrame, photoLatex,
   parseImage,
   parseLink,
   parseNote,
@@ -148,5 +148,19 @@ describe("fotos en columnas", () => {
       "\\begin{tikzpicture}\n\\clip (0,0) circle (1.6cm);\n\\node at (0,0) {\\includegraphics[width=3.4cm]{a.png}};\n\\end{tikzpicture}";
     expect(parseImage(round)?.round).toBe("3.2cm");
     expect(parseFigure(round)).toBeNull();
+  });
+});
+
+describe("recuadro para una foto", () => {
+  it("lee su tamaño y su rótulo, y la foto ocupa su sitio", () => {
+    const latex =
+      "\\begin{center}\n\\fcolorbox{gris}{white}{\\parbox[c][5cm][c]{0.85\\linewidth}{\\centering\\textcolor{gris}{\\small FOTO}}}\n\\end{center}";
+    const frame = parseFrame(latex)!;
+    expect(frame).toEqual({ width: "0.85\\linewidth", height: "5cm", text: "FOTO", centered: true, photo: true });
+    expect(photoLatex(frame, "img/yo.jpg")).toBe(
+      "\\begin{center}\n\\includegraphics[width=0.85\\linewidth]{img/yo.jpg}\n\\end{center}",
+    );
+    expect(parseFrame("\\fbox{\\parbox{3cm}{Aviso}}")?.photo).toBe(false);
+    expect(parseFrame("\\fbox{\\parbox{3cm}{$x$}}")).toBeNull();
   });
 });

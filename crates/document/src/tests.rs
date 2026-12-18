@@ -1166,6 +1166,7 @@ fn una_fila_de_columnas_nueva_no_lleva_lineas_en_blanco() {
         env: "minipage".into(),
         args: "[t]{0.48\\textwidth}".into(),
         blocks: vec![Block::paragraph(vec![crate::model::Inline::text(text)])],
+        breaks: false,
     };
     blocks.extend([column("Uno."), Block::Raw("\\hfill".into()), column("Dos.")]);
     assert!(document.apply(blocks));
@@ -1232,4 +1233,64 @@ fn un_grupo_que_acaba_en_par_cierra_el_parrafo() {
     assert!(document.apply_pm(&page).expect("página"));
     assert_eq!(open(document.source()).to_pm(), document.to_pm());
     assert_eq!(kinds(&document.to_pm()).len(), 7, "{}", document.source());
+}
+
+#[test]
+fn una_linea_en_blanco_separa_filas_de_columnas() {
+    let source = "\\documentclass{article}\n\\begin{document}\n\\noindent\n\n\\begin{minipage}[t]{0.28\\textwidth}\n\n\\end{minipage}\n\n\\begin{minipage}[t]{0.28\\textwidth}\nUno.\n\\end{minipage}\\hfill\\begin{minipage}[t]{0.66\\textwidth}\nDos.\n\\end{minipage}\n\\end{document}\n";
+    let mut document = open(source);
+    let mut page = document.to_pm();
+    let rows = page["content"].as_array().expect("bloques");
+    let sizes: Vec<_> = rows
+        .iter()
+        .map(|row| row["content"].as_array().map_or(0, Vec::len))
+        .collect();
+    assert_eq!((rows.len(), sizes), (2, vec![2, 3]));
+    assert_eq!(document.leaves().len(), 2);
+    assert!(!document.apply_pm(&page).expect("página"));
+    // Editar una columna no toca lo demás.
+    page["content"][1]["content"][2]["content"][0]["content"][0]["text"] = "Tres.".into();
+    assert!(document.apply_pm(&page).expect("página"));
+    assert_eq!(document.source(), source.replace("Dos.", "Tres."));
+    // Quitar la fila vacía deja las dos columnas como estaban.
+    page["content"].as_array_mut().expect("bloques").remove(0);
+    assert!(document.apply_pm(&page).expect("página"));
+    assert!(
+        document
+            .source()
+            .contains("\\end{minipage}\\hfill\\begin{minipage}")
+    );
+    assert_eq!(
+        document.to_pm()["content"].as_array().map(Vec::len),
+        Some(1)
+    );
+    // Una fila nueva detrás de otra lleva su línea en blanco.
+    let row = page["content"][0].clone();
+    page["content"].as_array_mut().expect("bloques").push(row);
+    assert!(document.apply_pm(&page).expect("página"));
+    assert_eq!(
+        document.to_pm()["content"].as_array().map(Vec::len),
+        Some(2),
+        "{}",
+        document.source()
+    );
+}
+
+#[test]
+fn el_estilo_solo_cuenta_si_llega_al_pdf() {
+    let document = open(
+        "\\documentclass{article}\n\\usepackage{xcolor}\n\\definecolor{rojo}{HTML}{B5121B}\n\\titleformat{\\section}[block]{\\color{rojo}\\bfseries\\MakeUppercase}{}{0pt}{}\n\\setlist[itemize]{label=\\textcolor{rojo}{\\textbullet},leftmargin=*}\n\\begin{document}\n\\textcolor{rojo}{\\bfseries Cargo}\n\\end{document}\n",
+    );
+    let style = &document.heading_styles()[0];
+    assert!(style.bold && !style.uppercase);
+    let list = document.list_style().expect("listas");
+    assert_eq!(
+        (list.marker.as_deref(), list.color.as_deref()),
+        (Some("•"), Some("#B5121B"))
+    );
+    let marks = document.to_pm()["content"][0]["content"][0]["marks"].to_string();
+    assert!(
+        marks.contains("bold") || marks.contains("strong"),
+        "{marks}"
+    );
 }

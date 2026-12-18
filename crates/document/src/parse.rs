@@ -129,6 +129,16 @@ impl Parser<'_> {
                 pos = end;
             }
         }
+        let mut from = range.start;
+        let gaps: Vec<&str> = out
+            .iter()
+            .map(|(_, range): &(Block, Range<usize>)| {
+                let gap = &s[from..range.start];
+                from = range.end;
+                gap
+            })
+            .collect();
+        crate::model::mark_breaks(out.iter_mut().map(|(block, _)| block).zip(gaps));
         (out, comments)
     }
 
@@ -229,6 +239,7 @@ impl Parser<'_> {
                 env: String::new(),
                 args: s[at + 1..inner.start].trim().to_string(),
                 blocks: without_ranges(blocks),
+                breaks: false,
             };
             return (block, end);
         }
@@ -340,6 +351,7 @@ impl Parser<'_> {
                     env: name.to_string(),
                     args: s[inner.start..after].to_string(),
                     blocks,
+                    breaks: false,
                 })
             }
             "itemize" | "enumerate" => {
@@ -709,7 +721,11 @@ fn inline_command(s: &str, pos: usize, marks: &Marks, out: &mut Vec<Inline>) -> 
         && !has_comment(&s[inner.clone()])
         && !s[inner.clone()].trim().is_empty()
     {
-        inline(&s[inner], &nested, out);
+        // `\textcolor{rojo}{\bfseries …}`: el cambio de letra vale hasta el final del argumento.
+        match switches(&s[inner.start - 1..inner.end + 1], &nested) {
+            Some((nested, inner)) => inline(inner, &nested, out),
+            None => inline(&s[inner], &nested, out),
+        }
         return after;
     }
     // Desconocido: se protege con los argumentos pegados a él.

@@ -143,6 +143,7 @@ fn block(source: &Block) -> Value {
             env,
             args,
             blocks: inner,
+            ..
         } => {
             let mut content = blocks(inner);
             if content.is_empty() {
@@ -301,7 +302,14 @@ fn read_blocks(value: &Value) -> Result<Vec<Block>, PmError> {
     let mut out = Vec::new();
     for child in children(value) {
         if kind(child)? == "columns" {
-            out.extend(read_blocks(child)?);
+            // Cada nodo `columns` es una fila: su primera caja no sigue a las de la anterior.
+            let mut row = read_blocks(child)?;
+            if let Some(Block::Box { breaks, .. }) =
+                row.iter_mut().find(|b| matches!(b, Block::Box { .. }))
+            {
+                *breaks = true;
+            }
+            out.extend(row);
         } else {
             out.push(read_block(child)?);
         }
@@ -354,6 +362,7 @@ fn read_block(value: &Value) -> Result<Block, PmError> {
             env: attribute(attrs, "env").unwrap_or_else(|| "minipage".into()),
             args: attribute(attrs, "args").unwrap_or_default(),
             blocks: read_blocks(value)?,
+            breaks: false,
         },
         "raw_block" => Block::Raw(attribute(attrs, "latex").unwrap_or_default()),
         other => return Err(PmError(other.to_string())),

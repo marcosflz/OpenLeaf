@@ -36,6 +36,8 @@ import {
   parseCite,
   parseEquation,
   parseFigure,
+  parseFrame,
+  photoLatex,
   parseLink,
   parseNote,
   parseRef,
@@ -118,6 +120,13 @@ export function useObjects({ editor, id, ready, onError, onNotice, onLatex }: Op
     if (table) return setEditing({ kind: "table", pos, value: table }), true;
     const figure = parseFigure(latex);
     if (figure) return setEditing({ kind: "image", pos, value: figure }), true;
+    const frame = parseFrame(latex);
+    if (frame?.photo) {
+      void api.insertImage(id()).then((path) => {
+        if (path) editor?.setLatex(pos, photoLatex(frame, path));
+      }, onError);
+      return true;
+    }
     const equation = parseEquation(latex);
     if (equation) return setEditing({ kind: "equation", pos, value: equation }), true;
     const link = parseLink(latex);

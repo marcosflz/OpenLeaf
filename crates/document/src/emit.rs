@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use crate::model::{Block, Inline, InlineKind, Marks, in_row};
+use crate::model::{Block, Inline, InlineKind, Marks, separator};
 use crate::parse::HEADINGS;
 use crate::unicode;
 
@@ -56,11 +56,13 @@ pub(crate) fn block(block: &Block) -> String {
             env,
             args,
             blocks: inner,
+            ..
         } if env.is_empty() => format!("{{{args}\n{}\n}}", blocks(inner)),
         Block::Box {
             env,
             args,
             blocks: inner,
+            ..
         } => {
             format!("\\begin{{{env}}}{args}\n{}\n\\end{{{env}}}", blocks(inner))
         }
@@ -88,8 +90,7 @@ fn blocks(inner: &[Block]) -> String {
     let mut out = String::new();
     for (i, item) in inner.iter().enumerate() {
         if i > 0 {
-            let row = in_row(&inner[i - 1]) && in_row(item);
-            out.push_str(if row { "\n" } else { "\n\n" });
+            out.push_str(separator(&inner[i - 1], item));
         }
         out.push_str(&block(item));
     }

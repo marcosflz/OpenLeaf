@@ -107,7 +107,8 @@ impl Document {
 
     /// Sangría y espacios de las listas que fija el documento con `enumitem`.
     pub fn list_style(&self) -> Option<ListStyle> {
-        settings::list_style(&self.source[scan::preamble(&self.source, self.body.start)])
+        let preamble = &self.source[scan::preamble(&self.source, self.body.start)];
+        settings::list_style(preamble, &pm::defined_colors(preamble))
     }
 
     /// Cambia los ajustes que difieran. Devuelve `true` si cambió el texto.
@@ -309,6 +310,7 @@ impl Document {
                 env: new_env,
                 args: new_args,
                 blocks,
+                ..
             },
         ) = (old, new)
         else {
@@ -348,9 +350,15 @@ impl Document {
         strict: bool,
         reference: Option<&Document>,
     ) -> String {
+        let old: Vec<Block> = old.iter().map(model::itself).collect();
+        let bare: Vec<Block> = new.iter().map(model::itself).collect();
         // Bloques de la referencia ya usados y el que se usó en el bloque anterior.
         let reference_blocks: Vec<Block> = reference
-            .map(|r| r.blocks().map(|b| b.clone().canonical()).collect())
+            .map(|r| {
+                r.blocks()
+                    .map(|b| model::itself(&b.clone().canonical()))
+                    .collect()
+            })
             .unwrap_or_default();
         let mut reference_next = 0;
         let mut reference_previous: Option<usize> = None;
@@ -369,18 +377,18 @@ impl Document {
         let mut out = String::new();
         let mut used = 0; // separaciones ya escritas
         let mut previous: Option<(&Block, Option<usize>)> = None;
-        for (block, origin) in new.iter().zip(Self::origins(old, new)) {
+        for ((block, same), origin) in new.iter().zip(&bare).zip(Self::origins(&old, &bare)) {
             let target = origin.map_or(usize::from(previous.is_none()), |o| o + 1);
             let mut gap = merge_gaps(gaps.get(used..target.max(used)).unwrap_or(&[]));
             used = used.max(target);
             let found = reference_blocks[reference_next.min(reference_blocks.len())..]
                 .iter()
-                .position(|candidate| candidate == block)
+                .position(|candidate| candidate == same)
                 .map(|offset| reference_next + offset);
             if let Some(j) = found {
                 reference_next = j + 1;
             }
-            let unchanged = origin.is_some_and(|o| old[o] == *block);
+            let unchanged = origin.is_some_and(|o| old[o] == *same);
             // Escrito como en la referencia y justo detrás de su vecino de allí.
             let copied = found.filter(|_| !unchanged);
             let joined = copied.is_some_and(|j| j > 0 && reference_previous == Some(j - 1));
@@ -406,11 +414,10 @@ impl Document {
                 }
                 if !adjacent && !gap.contains('\n') || origin.is_none() {
                     // Una línea en blanco pondría las columnas una debajo de otra.
-                    let row = model::in_row(before) && model::in_row(block);
-                    gap.push_str(&self.eol(if row { "\n" } else { "\n\n" }));
+                    gap.push_str(&self.eol(model::separator(before, block)));
                 } else if (strict || !adjacent)
-                    && flows(before)
-                    && flows(block)
+                    && (flows(before) && flows(block)
+                        || matches!(block, Block::Box { breaks: true, .. }))
                     && !scan::has_blank_line(&gap)
                 {
                     gap.push_str(&self.eol(if gap.ends_with('\n') { "\n" } else { "\n\n" }));
@@ -418,7 +425,7 @@ impl Document {
             }
             out.push_str(&gap);
             match origin {
-                Some(o) if old[o] == *block => out.push_str(&self.source[self.blocks[o].1.clone()]),
+                Some(o) if old[o] == *same => out.push_str(&self.source[self.blocks[o].1.clone()]),
                 _ if copied.is_some() => {
                     let reference = reference.expect("hay referencia");
                     let range = reference.blocks[copied.expect("hay bloque")].1.clone();

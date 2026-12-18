@@ -6,7 +6,7 @@ import { type Picture, pictureOf } from "./flow";
 import { PX } from "./sizes";
 import { formula } from "./formula";
 import { fileUrl } from "../api";
-import { parseImage, parseLink } from "./objects";
+import { parseFrame, parseImage, parseLink } from "./objects";
 
 const TODAY = new Intl.DateTimeFormat("es-ES", { dateStyle: "long" });
 
@@ -100,6 +100,27 @@ function space(dom: HTMLElement, latex: string): void {
   dom.style.setProperty("--space", `${verticalSpace(latex) * PX}px`);
 }
 
+/** Medida de LaTeX en CSS; vacía si no se conoce. */
+function size(value: string | null): string {
+  if (!value) return "";
+  const relative = /^\s*([\d.]*)\s*\\(linewidth|textwidth|columnwidth|hsize)/.exec(value);
+  if (relative) return `${Number(relative[1] || 1) * 100}%`;
+  const points = length(value);
+  return points === null ? "" : `${points * PX}px`;
+}
+
+/** Dibuja un recuadro con rótulo: el hueco de una foto. */
+function drawFrame(dom: HTMLElement, latex: string): boolean {
+  const frame = parseFrame(latex);
+  if (!frame) return false;
+  dom.className = `latex-frame${frame.centered ? " centered" : ""}`;
+  dom.style.width = size(frame.width);
+  dom.style.height = size(frame.height);
+  dom.title = frame.photo ? "Doble clic para poner una foto" : "Doble clic para editar el LaTeX";
+  dom.textContent = frame.text;
+  return true;
+}
+
 /** Dibuja la imagen del documento en lugar de su código. `false` si no es solo una imagen. */
 function drawImage(dom: HTMLElement, latex: string, block: boolean): boolean {
   const image = parseImage(latex);
@@ -107,13 +128,6 @@ function drawImage(dom: HTMLElement, latex: string, block: boolean): boolean {
   const picture = document.createElement("img");
   picture.alt = "";
   picture.draggable = false;
-  const size = (value: string | null) => {
-    if (!value) return "";
-    const relative = /^\s*([\d.]*)\s*\\(linewidth|textwidth|columnwidth|hsize)/.exec(value);
-    if (relative) return `${Number(relative[1] || 1) * 100}%`;
-    const points = length(value);
-    return points === null ? "" : `${points * PX}px`;
-  };
   picture.style.width = size(image.width);
   picture.style.height = size(image.height);
   if (image.round) {
@@ -163,6 +177,7 @@ export function paintRaw(root: ParentNode): void {
 
 function draw(dom: HTMLElement, latex: string, block: boolean): void {
   dom.replaceChildren();
+  dom.removeAttribute("style");
   dom.title = "";
   const math = formula(latex);
   if (math) {
@@ -223,7 +238,7 @@ function draw(dom: HTMLElement, latex: string, block: boolean): void {
     note.textContent = "Se completa en la vista de impresión";
     return;
   }
-  if (!drawImage(dom, text, true)) drawCode(dom, text, true);
+  if (!drawImage(dom, text, true) && !drawFrame(dom, text)) drawCode(dom, text, true);
 }
 
 /** Aspecto real: el trozo del PDF que ocupa el bloque. */
