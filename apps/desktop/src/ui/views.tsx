@@ -1,7 +1,7 @@
 // Vistas de solo lectura: impresión (PDF real) y código.
-import { Button, Spinner } from "@fluentui/react-components";
-import { type CSSProperties, useEffect, useState } from "react";
-import { api, type DocumentInfo, type FileInfo, type Layout, pageUrl, type PreviewState } from "../api";
+import { Spinner } from "@fluentui/react-components";
+import type { CSSProperties } from "react";
+import { type Layout, pageUrl, type PreviewState } from "../api";
 import { layoutUnit, PX, SHEET_GAP, sheetTops } from "../editor/flow";
 import { sizeVariables } from "../editor/sizes";
 
@@ -168,89 +168,5 @@ export function PrintView({ preview, ready, zoom }: PrintProps) {
         />
       ))}
     </div>
-  );
-}
-
-interface CodeProps {
-  info: DocumentInfo;
-  onError(error: unknown): void;
-}
-
-const size = (bytes: number) =>
-  bytes < 1024 * 1024
-    ? `${Math.max(1, Math.round(bytes / 1024))} KB`
-    : `${(bytes / 1024 / 1024).toLocaleString("es-ES", { maximumFractionDigits: 1 })} MB`;
-
-/** LaTeX del documento y los archivos que lo acompañan, solo lectura en esta fase. */
-export function CodeView({ info, onError }: CodeProps) {
-  const [source, setSource] = useState("");
-  const [files, setFiles] = useState<FileInfo[]>([]);
-  const [chosen, setChosen] = useState<string | null>(null);
-  useEffect(() => {
-    let current = true;
-    void (async () => {
-      const files = await api.files(info.id);
-      const text = await api.fileText(info.id, chosen ?? files[0].name);
-      if (!current) return;
-      setFiles(files);
-      setSource(text);
-    })().catch(onError);
-    return () => {
-      current = false;
-    };
-  }, [info, chosen]);
-  const shown = chosen ?? files[0]?.name;
-  return (
-    <div className="code-pane">
-      <nav className="files" aria-label="Archivos del documento">
-        <strong>Archivos</strong>
-        {files.map((file) => (
-          <button
-            type="button"
-            key={file.name}
-            className={file.name === shown ? "on" : ""}
-            aria-current={file.name === shown}
-            disabled={!file.text}
-            title={file.name}
-            onClick={() => setChosen(file.name)}
-          >
-            <span>{file.name}</span>
-            <small>{size(file.size)}</small>
-          </button>
-        ))}
-      </nav>
-      <div className="scroller code-view">
-      <div className="code-head">
-        <strong>Código LaTeX</strong>
-        <span className="muted">
-          {shown} · solo lectura por ahora
-        </span>
-        <span className="spacer" />
-        <Button
-          size="small"
-          onClick={() => void navigator.clipboard.writeText(source).catch(onError)}
-        >
-          Copiar
-        </Button>
-      </div>
-      <ol tabIndex={0} aria-label="Código LaTeX">
-        {source.split("\n").map((text, i) => (
-          <li key={i}>{highlight(text)}</li>
-        ))}
-      </ol>
-      </div>
-    </div>
-  );
-}
-
-function highlight(text: string) {
-  return text.split(/(\\(?:[A-Za-z@]+|.)|(?<!\\)%.*$)/).map((part, i) =>
-    i % 2 === 0 ? (
-      part
-    ) : (
-      <span key={i} className={part.startsWith("%") ? "tok-comment" : "tok-command"}>
-        {part}
-      </span>
-    ),
   );
 }

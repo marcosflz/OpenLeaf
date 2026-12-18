@@ -680,3 +680,29 @@ fn los_objetos_insertados_cargan_sus_paquetes() {
     // Ya lo carga el documento: no se repite.
     assert_eq!(source.matches("graphicx").count(), 1, "{source}");
 }
+
+#[test]
+fn escribir_en_un_documento_vacio_deja_cada_cosa_en_su_linea() {
+    let mut doc = open("\\documentclass{article}\n\\begin{document}\n\n\\end{document}\n");
+    let text = |text: &str| Inline {
+        kind: InlineKind::Text(text.into()),
+        marks: Marks::default(),
+    };
+    doc.apply(vec![Block::paragraph(vec![text("Primer párrafo.")])]);
+    assert!(
+        doc.source()
+            .contains("\\begin{document}\nPrimer párrafo.\n\\end{document}"),
+        "{}",
+        doc.source()
+    );
+    doc.apply(vec![
+        Block::paragraph(vec![text("Primer párrafo.")]),
+        Block::paragraph(vec![text("Segundo.")]),
+    ]);
+    assert!(
+        doc.source()
+            .contains("Primer párrafo.\n\nSegundo.\n\\end{document}"),
+        "{}",
+        doc.source()
+    );
+}

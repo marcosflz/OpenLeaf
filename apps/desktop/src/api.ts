@@ -87,6 +87,8 @@ export interface FileInfo {
 export interface Problem {
   message: string;
   line: number | null;
+  /** Archivo del documento donde está, si no es el principal. */
+  file: string | null;
   /** Paquete de LaTeX que falta y se puede descargar. */
   package: string | null;
 }
@@ -147,6 +149,15 @@ export const api = {
   saveAs: (id: string, parent: string, name: string) =>
     invoke<DocumentInfo>("save_as", { id, parent, name }),
   reload: (id: string) => invoke<Opened>("reload", { id }),
+  /** Texto entero desde la vista de código; devuelve la página que le corresponde. */
+  setSource: (id: string, text: string, autosave: boolean) =>
+    invoke<Opened>("set_source", { id, text, autosave }),
+  source: (id: string) => invoke<string>("source", { id }),
+  assistantOpen: (id: string) => invoke<Assistant>("assistant_open", { id }),
+  assistantPrompt: (id: string, text: string) => invoke<void>("assistant_prompt", { id, text }),
+  assistantDo: (id: string, action: "abort" | "new" | "settle" | "model" | "allow" | "deny", value?: string) =>
+    invoke<void>("assistant_do", { id, action, value }),
+  openTerminal: (id: string) => invoke<void>("open_terminal", { id }),
   previewState: () => invoke<PreviewState | null>("preview_state"),
   files: (id: string) => invoke<FileInfo[]>("files", { id }),
   fileText: (id: string, name: string) => invoke<string>("file_text", { id, name }),
@@ -186,3 +197,15 @@ export const pageUrl = (generation: number, page: number, scale: number) =>
 export const fileUrl = (path: string) => `http://page.localhost/file/${path.split("/").map(encodeURIComponent).join("/")}`;
 
 export const templateUrl = (id: string) => `http://page.localhost/template/${id}`;
+
+/** Estado del asistente de IA (evento `assistant`). */
+export interface Assistant {
+  state: "missing" | "starting" | "ready" | "busy" | "error";
+  error: string | null;
+  model: string | null;
+  models: { id: string; name: string }[];
+  messages: { user: boolean; text: string; tools: string[]; error: string | null }[];
+  permissions: { id: string; permission: string; file: string }[];
+  /** Cambios del agente pendientes de revisar. */
+  proposal: { name: string; before: string; after: string }[];
+}

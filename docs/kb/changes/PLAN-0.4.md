@@ -23,7 +23,7 @@ verified: false
 disposición y los gestos de Word. Debajo hay LaTeX real, accesible con un botón, pero nadie
 necesita saberlo para escribir, guardar y obtener un PDF.
 
-**Estado.** F0 aprobada por el usuario, F1 construida el 2026-12-17, F2, F3 y F4 el 2026-12-18. Siguiente: F5.
+**Estado.** F0 aprobada por el usuario, F1 construida el 2026-12-17, F2, F3, F4 y F5 (pendiente de acordar retiradas) el 2026-12-18. Siguiente: F6.
 [ADR-002](../../decisions/ADR-002-interfaz-tauri-fluent.md) cambia GPUI por Tauri.
 
 ## 1. Qué falla hoy
@@ -322,6 +322,29 @@ editores visuales, y comprueba que el editor de LaTeX no se abre nunca. Límites
   archivos pasan a herramientas avanzadas.
 - **Para cerrar:** todo lo que hoy hace la aplicación para LaTeX está disponible o su retirada
   está acordada con el usuario.
+
+**Resultado (2026-12-18).** Construida; `e2e/code.mjs` 7/7. Inventario frente a 0.3 (`crates/ui`):
+
+| 0.3 | 0.4 |
+|---|---|
+| Editor de código con resaltado, errores y deshacer | Vista «Código» y «Página y código» |
+| Panel PDF y SyncTeX | La página editable es el PDF; «Vista de impresión» |
+| Problemas | Marcas en las líneas del código y aviso en la barra de estado |
+| Árbol de archivos (crear, renombrar, borrar) | Lista de archivos en «Código» y «Abrir la carpeta». **Sin crear, renombrar ni borrar dentro de la app** |
+| Terminal integrado (ConPTY) | Terminal externo en la carpeta del documento. **Retirada por acordar** |
+| Chat IA: sesiones, modos, permisos, revertir | Panel «Asistente» con conversación nueva, modelo, permisos y revisión. **Sin lista de sesiones antiguas ni selector de modo** |
+| Ajustes › Claves de API y Suscripciones | Se usan las claves guardadas por 0.3. **Gestionarlas desde 0.4 queda para F6** |
+| Paleta de comandos y apertura rápida (Ctrl+P) | Barra «Buscar texto y comandos» de la ventana |
+| Paleta de símbolos | Insertar › Símbolos y la paleta del editor de ecuaciones |
+| Asistente «Nuevo proyecto» | Inicio con plantillas (F1) |
+| Actualizador | Pendiente en F6 |
+
+Límites:
+
+- La revisión de los cambios del asistente es una diferencia en el panel, no marcas sobre la
+  página.
+- El asistente solo se ha probado con el agente simulado: con un proveedor real falta la prueba
+  del usuario.
 
 ### F6 — Sustitución
 

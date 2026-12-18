@@ -28,6 +28,8 @@ const CACHE_BYTES: usize = 192 * 1024 * 1024;
 pub struct Problem {
     message: String,
     line: Option<u32>,
+    /// Archivo del documento donde está, si no es el principal.
+    file: Option<String>,
     /// Paquete de LaTeX que falta y se puede instalar.
     package: Option<String>,
 }
@@ -37,6 +39,7 @@ impl Problem {
         Self {
             message: message.into(),
             line: None,
+            file: None,
             package: None,
         }
     }
@@ -117,6 +120,11 @@ fn publish(output: &Output, current: &mut Current, state: PreviewState) {
         &state,
     );
     current.state = Some(state);
+}
+
+/// Carpeta de los programas de TeX que usa la compilación.
+pub fn tex_bin() -> Option<PathBuf> {
+    find_tex().map(|paths| paths.bin.into_std_path_buf())
 }
 
 /// TeX portable de OpenLeaf o, en su defecto, el que esté en `PATH`.
@@ -350,11 +358,19 @@ fn finished(output: &Output, current: &Mutex<Current>, generation: u64, outcome:
                 DiagnosticKind::MissingPackage { package } => Problem {
                     message: format!("Falta el paquete «{package}» en LaTeX."),
                     line: None,
+                    file: None,
                     package: Some(package.clone()),
                 },
                 _ => Problem {
                     message: diagnostic.message.clone(),
                     line: diagnostic.line,
+                    file: diagnostic
+                        .file
+                        .as_ref()
+                        .map(|file| file.as_str().replace('\\', "/"))
+                        .filter(|file| {
+                            !file.ends_with(&format!("{stem}.tex")) && !file.ends_with(&stem)
+                        }),
                     package: None,
                 },
             })

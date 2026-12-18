@@ -3,6 +3,7 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod assistant;
 mod flow;
 mod library;
 mod package;
@@ -19,6 +20,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
+use assistant::{Assistant, Snapshot};
 use library::{Entry, Library};
 use preview::{Preview, PreviewState};
 use serde::Serialize;
@@ -35,6 +37,8 @@ struct Window {
     preview: Option<Arc<Preview>>,
     /// Archivo que debe abrir al arrancar.
     start: Option<PathBuf>,
+    /// Asistente del documento abierto (se arranca al abrir su panel).
+    assistant: Option<(String, Assistant)>,
 }
 
 struct Work {
@@ -359,6 +363,94 @@ fn apply(
     applied.map(|_| info)
 }
 
+/// Texto entero desde la vista de código. Devuelve la página que le corresponde.
+#[tauri::command]
+fn set_source(
+    app: State<'_, App>,
+    window: WebviewWindow,
+    id: &str,
+    text: &str,
+    autosave: bool,
+) -> Result<Opened> {
+    let mut work = app.lock();
+    let (session, library) = work.current(&window, id)?;
+    let changed = session.set_source(text, autosave, library);
+    let opened = Opened::new(session);
+    if matches!(changed, Ok(true)) {
+        work.compile(&window);
+    }
+    changed.map(|_| opened)
+}
+
+/// Asistente del documento: lo arranca la primera vez.
+fn assistant<'a>(work: &'a mut Work, window: &WebviewWindow, id: &str) -> Result<&'a Assistant> {
+    let (session, library) = work.current(window, id)?;
+    let folder = library.folder(id).join("assistant");
+    let name = session.name().to_string();
+    let open = work.window(window);
+    if open.assistant.as_ref().is_none_or(|(known, _)| known != id) {
+        let started = Assistant::start(
+            window.app_handle().clone(),
+            window.label().into(),
+            folder,
+            &name,
+        );
+        open.assistant = Some((id.to_string(), started));
+    }
+    Ok(&open.assistant.as_ref().expect("recién creado").1)
+}
+
+#[tauri::command]
+fn assistant_open(app: State<'_, App>, window: WebviewWindow, id: &str) -> Result<Snapshot> {
+    let mut work = app.lock();
+    Ok(assistant(&mut work, &window, id)?.snapshot())
+}
+
+#[tauri::command]
+fn assistant_prompt(
+    app: State<'_, App>,
+    window: WebviewWindow,
+    id: &str,
+    text: &str,
+) -> Result<()> {
+    let mut work = app.lock();
+    let (session, library) = work.current(&window, id)?;
+    let files = session.all_files(library);
+    assistant(&mut work, &window, id)?.prompt(text, files)
+}
+
+/// `action`: `abort`, `new`, `settle`, `model` (con `value`), `allow` o `deny` (con la petición).
+#[tauri::command]
+fn assistant_do(
+    app: State<'_, App>,
+    window: WebviewWindow,
+    id: &str,
+    action: &str,
+    value: Option<String>,
+) -> Result<()> {
+    let mut work = app.lock();
+    let assistant = assistant(&mut work, &window, id)?;
+    let value = value.unwrap_or_default();
+    match action {
+        "abort" => assistant.abort(),
+        "new" => assistant.new_conversation(),
+        "settle" => assistant.settle(),
+        "model" => assistant.set_model(&value),
+        "allow" => assistant.permission(&value, true),
+        "deny" => assistant.permission(&value, false),
+        _ => return Err(AppError::new("Orden del asistente desconocida.")),
+    }
+    Ok(())
+}
+
+/// Texto LaTeX actual del documento.
+#[tauri::command]
+fn source(app: State<'_, App>, window: WebviewWindow, id: &str) -> Result<String> {
+    let mut work = app.lock();
+    let (session, _) = work.current(&window, id)?;
+    Ok(session.source().to_string())
+}
+
 #[tauri::command(async)]
 fn save(app: State<'_, App>, window: WebviewWindow, id: &str, force: bool) -> Result<DocumentInfo> {
     let mut work = app.lock();
@@ -634,6 +726,51 @@ fn reveal(app: State<'_, App>, window: WebviewWindow, id: &str) -> Result<()> {
         .map_err(|error| AppError::new(error.to_string()))
 }
 
+/// Terminal en la carpeta del documento, con TeX en el `PATH` (herramienta avanzada).
+#[tauri::command]
+fn open_terminal(app: State<'_, App>, window: WebviewWindow, id: &str) -> Result<()> {
+    let mut work = app.lock();
+    let session = work.current(&window, id)?.0;
+    // Un .leaf se trabaja en su carpeta desempaquetada; un .tex, junto a él.
+    let folder = match session.path() {
+        Some(path) if !package::is_package(path) => path.parent().unwrap_or(path).to_path_buf(),
+        _ => session.files().to_path_buf(),
+    };
+    let mut path = env::var_os("PATH").unwrap_or_default();
+    if let Some(bin) = preview::tex_bin() {
+        let mut list = vec![bin];
+        list.extend(env::split_paths(&path));
+        path = env::join_paths(list).unwrap_or(path);
+    }
+    let terminal = env::var_os("LOCALAPPDATA")
+        .map(|dir| PathBuf::from(dir).join("Microsoft/WindowsApps/wt.exe"))
+        .filter(|wt| wt.is_file());
+    let mut command = match terminal {
+        Some(wt) => {
+            let mut command = std::process::Command::new(wt);
+            command.arg("-d").arg(&folder);
+            command
+        }
+        None => {
+            let mut command = std::process::Command::new("cmd.exe");
+            #[cfg(windows)]
+            {
+                use std::os::windows::process::CommandExt;
+                const CREATE_NEW_CONSOLE: u32 = 0x10;
+                command.creation_flags(CREATE_NEW_CONSOLE);
+            }
+            command.arg("/K");
+            command
+        }
+    };
+    command
+        .current_dir(&folder)
+        .env("PATH", path)
+        .spawn()
+        .map(|_| ())
+        .map_err(|error| AppError::new(format!("No se pudo abrir el terminal: {error}")))
+}
+
 /// Posición del botón de maximizar, en píxeles CSS. `None` cuando no se dibuja.
 #[tauri::command]
 fn place_maximize(window: WebviewWindow, rect: Option<(f64, f64, f64, f64)>) {
@@ -788,10 +925,16 @@ fn main() {
             remove_recent,
             remove_template,
             reveal,
+            open_terminal,
             save,
             save_as,
             save_template,
+            assistant_do,
+            assistant_open,
+            assistant_prompt,
             set_favorite,
+            set_source,
+            source,
             spell_check,
             spell_learn,
             spell_suggest,

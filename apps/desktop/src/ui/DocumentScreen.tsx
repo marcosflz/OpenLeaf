@@ -17,7 +17,9 @@ import {
   ArrowExportLtr16Regular,
   ArrowRedo20Regular,
   ArrowUndo20Regular,
+  Folder16Regular,
   FolderOpen16Regular,
+  WindowConsole20Regular,
   LocalLanguage24Regular,
   Save20Regular,
   TextGrammarCheckmark24Regular,
@@ -52,7 +54,9 @@ import { MistakeMenuView } from "./MistakeMenu";
 import { InsertRibbon, ReferencesRibbon, useObjects } from "./Objects";
 import { Group, HomeRibbon, STYLES } from "./Ribbon";
 import { type Mode, MODES, StatusBar } from "./StatusBar";
-import { CodeView, pageStyle, PrintView, type Ready, SheetBacks, sheetHeights } from "./views";
+import { AssistantPane } from "./AssistantPane";
+import { CodeEditor } from "./CodeEditor";
+import { pageStyle, PrintView, type Ready, SheetBacks, sheetHeights } from "./views";
 import { WindowButtons } from "./WindowButtons";
 
 interface Props {
@@ -74,10 +78,13 @@ export function DocumentScreen({ opened, onClosed, onOptions }: Props) {
   const [preview, setPreview] = useState<PreviewState | null>(null);
   const [ready, setReady] = useState<Ready | null>(null);
   const [mode, setMode] = useState<Mode>(opened.info.layout.slides ? "print" : "edit");
+  /** La página se ve y se edita: sola o junto al código. */
+  const paged = mode === "edit" || mode === "split";
   const [tab, setTab] = useState<"home" | "insert" | "references" | "review" | "view">("home");
   const [spelling, setSpelling] = useState<SpellingStatus>("off");
   const [mistake, setMistake] = useState<MistakeMenu | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [assistantOpen, setAssistantOpen] = useState(false);
   const [marking, setMarking] = useState(true);
   const [zoom, setZoom] = useState(100);
   const [words, setWords] = useState(0);
@@ -203,7 +210,7 @@ export function DocumentScreen({ opened, onClosed, onOptions }: Props) {
 
   // Cada compilación recoloca la página, salvo que ya se haya escrito algo más.
   useLayoutEffect(() => {
-    if (!editor || !ready?.flow || mode !== "edit" || preview !== ready || sync.busy) return;
+    if (!editor || !ready?.flow || !paged || preview !== ready || sync.busy) return;
     const { flow, generation } = ready;
     const heights = sheetHeights(ready);
     const scale = (96 / 72) * Math.max(1, zoom / 100) * devicePixelRatio;
@@ -326,14 +333,14 @@ export function DocumentScreen({ opened, onClosed, onOptions }: Props) {
   };
 
   const changeMode = async (next: Mode) => {
-    if (next !== "edit") {
+    if (next !== "edit" && next !== "split") {
       setFind(null);
       await sync.flush();
     }
     const scroller = canvas.current?.querySelector(".scroller:not([hidden])");
     if (scroller && mode !== "code") scroll.current = scroller.scrollTop;
     setMode(next);
-    if (next === "edit") setTimeout(() => live.current?.view.focus());
+    if (next === "edit" || next === "split") setTimeout(() => live.current?.view.focus());
   };
 
   const openFind = (replace: boolean, text?: string) => {
@@ -354,7 +361,7 @@ export function DocumentScreen({ opened, onClosed, onOptions }: Props) {
 
   /** Siguiente falta de ortografía (F7). */
   const nextMistake = () => {
-    if (mode !== "edit") void changeMode("edit");
+    if (!paged) void changeMode("edit");
     const current = live.current;
     if (!current) return;
     if (spelling === "unsupported") {
@@ -412,15 +419,17 @@ export function DocumentScreen({ opened, onClosed, onOptions }: Props) {
         return;
       }
       if (!event.ctrlKey || event.altKey || event.shiftKey) return;
+      // En el código, Ctrl+F y compañía son los de CodeMirror.
+      if ((event.target as Element | null)?.closest?.(".cm-editor") && "fhk".includes(event.key.toLowerCase())) return;
       const action = {
         s: () => void save(),
         n: () => void api.openWindow(null).catch(fail),
         o: () => void openAnother(),
         w: () => void leave.current(onClosed),
-        f: () => mode === "edit" && openFind(false),
-        h: () => mode === "edit" && openFind(true),
+        f: () => paged && openFind(false),
+        h: () => paged && openFind(true),
         p: () => void changeMode("print"),
-        k: () => mode === "edit" && objectsNow.current.actions.link(),
+        k: () => paged && objectsNow.current.actions.link(),
       }[event.key.toLowerCase()];
       if (!action) return;
       event.preventDefault();
@@ -464,7 +473,7 @@ export function DocumentScreen({ opened, onClosed, onOptions }: Props) {
         <Tooltip content="Guardar (Ctrl+S)" relationship="label">
           <Button appearance="subtle" icon={<Save20Regular />} onClick={() => void save()} />
         </Tooltip>
-        {editor && <HistoryButtons editor={editor} disabled={mode !== "edit"} />}
+        {editor && <HistoryButtons editor={editor} disabled={!paged} />}
         <span className="document-name" data-tauri-drag-region>
           {info.name}
         </span>
@@ -588,16 +597,18 @@ export function DocumentScreen({ opened, onClosed, onOptions }: Props) {
         <HomeRibbon
           editor={editor}
           chapters={chapters}
-          disabled={mode !== "edit"}
+          disabled={!paged}
           marksVisible={marksVisible}
           onMarks={() => setMarksVisible(!marksVisible)}
           onFind={openFind}
           onError={fail}
+          assistantOpen={assistantOpen}
+          onAssistant={() => setAssistantOpen(!assistantOpen)}
         />
       )}
-      {tab === "insert" && <InsertRibbon actions={objects.actions} disabled={mode !== "edit"} />}
+      {tab === "insert" && <InsertRibbon actions={objects.actions} disabled={!paged} />}
       {tab === "references" && (
-        <ReferencesRibbon actions={objects.actions} disabled={mode !== "edit"} />
+        <ReferencesRibbon actions={objects.actions} disabled={!paged} />
       )}
       {tab === "review" && (
         <div className="ribbon" role="toolbar" aria-label="Cinta de opciones: Revisar">
@@ -606,7 +617,7 @@ export function DocumentScreen({ opened, onClosed, onOptions }: Props) {
               type="button"
               className="big"
               title="Ir a la siguiente falta de ortografía (F7)"
-              disabled={mode !== "edit"}
+              disabled={!paged}
               onMouseDown={(event) => event.preventDefault()}
               onClick={nextMistake}
             >
@@ -654,7 +665,7 @@ export function DocumentScreen({ opened, onClosed, onOptions }: Props) {
                   type="button"
                   className="big"
                   title="Idioma del documento: ortografía, división de palabras y textos como «Capítulo»"
-                  disabled={mode !== "edit"}
+                  disabled={!paged}
                 >
                   <span className="accent enlarged">
                     <LocalLanguage24Regular />
@@ -697,6 +708,20 @@ export function DocumentScreen({ opened, onClosed, onOptions }: Props) {
                 <FolderOpen16Regular />
               </span>
               Archivos del documento
+            </button>
+          </Group>
+          <Group name="Herramientas avanzadas">
+            <button type="button" className="big" onClick={() => void api.reveal(id.current).catch(fail)}>
+              <span className="accent enlarged">
+                <Folder16Regular />
+              </span>
+              Abrir la carpeta
+            </button>
+            <button type="button" className="big" title="Terminal en la carpeta del documento, con LaTeX disponible" onClick={() => void api.openTerminal(id.current).catch(fail)}>
+              <span className="accent enlarged">
+                <WindowConsole20Regular />
+              </span>
+              Terminal
             </button>
           </Group>
         </div>
@@ -744,7 +769,7 @@ export function DocumentScreen({ opened, onClosed, onOptions }: Props) {
       )}
 
       <div className="canvas" ref={canvas}>
-        {find && editor && mode === "edit" && (
+        {find && editor && paged && (
           <FindBar
             key={find.key}
             editor={editor}
@@ -753,7 +778,7 @@ export function DocumentScreen({ opened, onClosed, onOptions }: Props) {
             onClose={() => setFind(null)}
           />
         )}
-        <div className="scroller" hidden={mode !== "edit"}>
+        <div className={`scroller ${mode === "split" ? "half" : ""}`} hidden={!paged}>
           <div
             style={pageStyle({ ...info.layout, language, font: bar?.settings.font ?? info.layout.font }, ready, zoom / 100)}
             className={`page ${chapters ? "chapters" : ""} ${marksVisible ? "show-marks" : ""} ${
@@ -771,7 +796,30 @@ export function DocumentScreen({ opened, onClosed, onOptions }: Props) {
           </div>
         </div>
         {mode === "print" && <PrintView preview={preview} ready={ready} zoom={zoom / 100} />}
-        {mode === "code" && <CodeView info={info} onError={fail} />}
+        {editor && (mode === "code" || mode === "split") && (
+          <CodeEditor
+            key={mode}
+            info={info}
+            editor={editor}
+            preview={preview}
+            compact={mode === "split"}
+            autosave={getPrefs().autosave}
+            onApplied={(opened) => update(opened.info)}
+            onError={fail}
+          />
+        )}
+        {assistantOpen && editor && (
+          <AssistantPane
+            info={info}
+            editor={editor}
+            preview={preview}
+            autosave={getPrefs().autosave}
+            onApplied={(opened) => update(opened.info)}
+            onNotice={setNotice}
+            onClose={() => setAssistantOpen(false)}
+            onError={fail}
+          />
+        )}
       </div>
 
       <StatusBar
@@ -783,7 +831,7 @@ export function DocumentScreen({ opened, onClosed, onOptions }: Props) {
             : preview
         }
         language={language}
-        canChangeLanguage={mode === "edit"}
+        canChangeLanguage={paged}
         spelling={spelling}
         mistakes={mistakes}
         onLanguage={changeLanguage}

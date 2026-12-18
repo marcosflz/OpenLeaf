@@ -487,6 +487,27 @@ export class PageEditor {
     return this.view.state.doc.textBetween(from, to, " ");
   }
 
+  /** Cambios hechos en el código: solo se sustituye lo distinto y queda en el mismo historial. */
+  replaceDocument(page: object): void {
+    const next = read(page);
+    const { state } = this.view;
+    const { tr } = state;
+    const start = state.doc.content.findDiffStart(next.content);
+    if (start !== null) {
+      let { a, b } = state.doc.content.findDiffEnd(next.content)!;
+      const overlap = start - Math.min(a, b);
+      if (overlap > 0) {
+        a += overlap;
+        b += overlap;
+      }
+      tr.replace(start, a, next.slice(start, b));
+    }
+    for (const [name, value] of Object.entries(next.attrs)) {
+      if (state.doc.attrs[name] !== value) tr.setDocAttribute(name, value);
+    }
+    if (tr.docChanged) this.view.dispatch(tr.setMeta("code", true));
+  }
+
   /** Sustituye un fragmento protegido, aunque pase de estar en la línea a ir aparte o al revés. */
   replaceRaw(pos: number, latex: string, inline: boolean): void {
     const node = this.view.state.doc.nodeAt(pos);

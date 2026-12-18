@@ -314,13 +314,22 @@ kbd { font: 12px "Segoe UI Variable Text", "Segoe UI"; color: var(--muted); }
 .files button:not(:disabled):hover { background: var(--hover); }
 .files .on { background: var(--sel); }
 .files small { color: var(--muted); white-space: nowrap; }
-.code-view { background: var(--code); margin: 10px 8px; padding: 0; border-radius: 8px; box-shadow: 0 1px 4px #00000029; user-select: text; }
-.code-head { position: sticky; top: 0; display: flex; align-items: center; gap: 8px; padding: 9px 14px; background: var(--code); border-bottom: 1px solid var(--line); }
-.code-view ol { margin: 0; padding: 6px 12px 20px 56px; font: 13px/20px "Cascadia Code", Consolas, monospace; outline: 0; }
-.code-view li { white-space: pre-wrap; padding-left: 8px; min-height: 20px; }
-.code-view li::marker { color: var(--muted); font-size: 12px; }
-.tok-command { color: var(--acc); }
-.tok-comment { color: var(--green); }
+.code-view { flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--code); margin: 10px 8px; padding: 0; border-radius: 8px; box-shadow: 0 1px 4px #00000029; overflow: hidden; }
+.code-head { display: flex; align-items: center; gap: 8px; padding: 9px 14px; background: var(--code); border-bottom: 1px solid var(--line); }
+.code-host { flex: 1; min-height: 0; }
+.code-host .cm-editor { height: 100%; font: 13px/20px "Cascadia Code", Consolas, monospace; color: var(--fg); background: var(--code); }
+.code-host .cm-editor.cm-focused { outline: 0; }
+.code-host .cm-scroller { font-family: inherit; line-height: 20px; }
+.code-host .cm-gutters { background: var(--code); color: var(--muted); border-right: 1px solid var(--line); }
+.code-host .cm-activeLine, .code-host .cm-activeLineGutter { background: var(--hover); }
+.code-host .cm-cursor { border-left-color: var(--fg); }
+.code-host .cm-selectionBackground, .code-host .cm-focused .cm-selectionBackground { background: var(--sel) !important; }
+.code-host .cm-tooltip { background: var(--card); color: var(--fg); border: 1px solid var(--line); }
+.code-host .cm-panels { background: var(--status); color: var(--fg); }
+.code-pane.compact { flex: 1 1 0; }
+.scroller.half { flex: 1 1 0; }
+:root { --code-command: #0f6cbd; --code-comment: #1a7f4b; --code-math: #9a3f00; }
+.dark { --code-command: #6cb0f5; --code-comment: #6ccb93; --code-math: #f2a25c; }
 
 /* Estado */
 .status-bar { height: 26px; flex: none; display: flex; align-items: center; gap: 16px; padding: 0 12px; font-size: 12px; background: var(--status); border-top: 1px solid var(--line); }
@@ -397,3 +406,27 @@ kbd { font: 12px "Segoe UI Variable Text", "Segoe UI"; color: var(--muted); }
 .font-modern { font-family: LM, serif; }
 .find-option { min-width: 28px; padding: 0 4px; font-size: 12px; }
 .find-option.whole { text-decoration: underline; }
+
+/* Asistente */
+.assistant { width: 360px; flex: none; display: flex; flex-direction: column; gap: 8px; padding: 12px; background: var(--status); border-left: 1px solid var(--line); min-height: 0; }
+.assistant header { display: flex; align-items: center; gap: 4px; }
+.assistant-messages { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 10px; padding-right: 2px; }
+.assistant-message { align-self: flex-start; max-width: 92%; padding: 8px 10px; border-radius: 8px; background: var(--card); border: 1px solid var(--line); }
+.assistant-message.user { align-self: flex-end; background: var(--sel); border-color: transparent; }
+.assistant-text { white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.assistant-tools { margin: 6px 0 0; padding-left: 16px; color: var(--muted); font-size: 12px; }
+.assistant-error { color: #c50f1f; margin: 4px 0; }
+.assistant-suggestions { display: flex; flex-direction: column; gap: 6px; align-items: stretch; }
+.assistant-suggestions .fui-Button { justify-content: flex-start; text-align: left; }
+.assistant-card { display: flex; flex-direction: column; gap: 8px; padding: 10px; border-radius: 8px; background: var(--card); border: 1px solid var(--line); }
+.assistant-card p { margin: 0; }
+.assistant-actions { display: flex; gap: 6px; }
+.assistant-diff small { color: var(--muted); }
+.assistant-diff pre { margin: 4px 0 0; max-height: 320px; overflow: auto; font: 12px/18px "Cascadia Code", Consolas, monospace; background: var(--code); border-radius: 6px; padding: 6px 0; }
+.assistant-diff pre span { display: block; padding: 0 8px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.assistant-diff .add { background: #1a7f4b22; color: var(--green); }
+.assistant-diff .remove { background: #c50f1f1c; color: #c50f1f; text-decoration: line-through; }
+.assistant-diff .gap { color: var(--muted); text-align: center; }
+.assistant-input { display: flex; flex-direction: column; gap: 6px; }
+.assistant-input .fui-Button { align-self: flex-end; }
+.ribbon .big.on { background: var(--sel); }

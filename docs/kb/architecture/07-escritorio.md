@@ -11,6 +11,8 @@ source:
   - apps/desktop/src/editor/flow.ts
   - apps/desktop/src-tauri/src/spell.rs
   - apps/desktop/src/editor/paste.ts
+  - apps/desktop/src/ui/CodeEditor.tsx
+  - apps/desktop/src-tauri/src/assistant.rs
   - crates/document/src/lib.rs
   - crates/document/src/settings.rs
 tags: [arquitectura, tauri, documentos, leaf]
@@ -77,6 +79,31 @@ estimación de `Layout::read`.
   el PDF. Las etiquetas nuevas son `tab:`, `fig:` y `ec:` más el título.
 - El modelo añade `graphicx`, `amsmath` y `hyperref` al bloque del editor cuando un objeto
   los necesita.
+
+## Código y asistente
+
+- La vista «Código» (CodeMirror 6, `ui/CodeEditor.tsx`) edita el LaTeX. 400 ms después de la
+  última tecla, `set_source` vuelve a leer el texto entero y la página recibe solo lo distinto
+  en una transacción (`PageEditor.replaceDocument`). Así un Ctrl+Z en la página deshace lo
+  escrito en el código. «Página y código» muestra las dos a la vez; lo escrito en la página
+  llega al código si este no tiene cambios pendientes.
+- Los errores de compilación se marcan en su línea: `Problem.file` dice en qué archivo están,
+  vacío si es el principal. Los números de línea coinciden porque la sonda de `flow.rs` va en
+  la misma línea que el comienzo del texto.
+- El autocompletado ofrece órdenes, entornos, las etiquetas del documento en `\ref` y las
+  claves de `referencias.bib` en `\cite`.
+- El asistente (`assistant.rs`) arranca el agente de 0.3 (`lsx_chat::service`) con la misma
+  raíz, las mismas claves y el mismo modelo. Busca primero la raíz portable o `python/.venv` y
+  después `%LOCALAPPDATA%\OpenLeaf`. Trabaja sobre una copia en
+  `<datos>/documents/<id>/assistant`, nunca sobre el documento.
+- Las ediciones dentro de esa copia se aprueban solas; cualquier otro permiso se pregunta en el
+  panel. Al acabar el turno, los archivos de texto cambiados se ofrecen como diferencias para
+  aceptar, que entra en el historial de deshacer, o descartar.
+- `OPENLEAF_ASSISTANT_FAKE` sustituye el agente por uno que añade un párrafo: así las pruebas
+  no usan red ni claves.
+- Herramientas avanzadas (Vista): lista de archivos en «Código», abrir la carpeta y un terminal
+  externo (Windows Terminal o `cmd`) en la carpeta del documento, con TeX en el `PATH`. Con
+  un `.leaf`, ese terminal abre la carpeta de trabajo desempaquetada.
 
 ## Formato del documento entero
 

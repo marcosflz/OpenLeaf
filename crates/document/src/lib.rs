@@ -303,7 +303,9 @@ impl Document {
             previous = Some((block, origin));
         }
         let tail = merge_gaps(gaps.get(used..).unwrap_or(&[]));
-        let untouched = previous.is_some_and(|(_, origin)| origin == old.len().checked_sub(1));
+        // Con el cuerpo vacío no hay último bloque original: `None == None` no cuenta.
+        let untouched = previous
+            .is_some_and(|(_, origin)| origin.is_some() && origin == old.len().checked_sub(1));
         if (strict || !untouched) && !tail.contains('\n') && !out.ends_with('\n') {
             out.push_str(&self.eol("\n"));
         }

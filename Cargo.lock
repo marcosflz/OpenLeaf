@@ -6082,6 +6082,8 @@ dependencies = [
  "async-channel",
  "camino",
  "flate2",
+ "lsx-chat",
+ "lsx-core",
  "lsx-document",
  "lsx-latex",
  "lsx-pdf",

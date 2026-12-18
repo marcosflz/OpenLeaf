@@ -190,9 +190,10 @@ export interface RibbonProps {
   onMarks(): void;
   onFind(replace: boolean): void;
   onError(error: unknown): void;
+  assistantOpen: boolean;
+  onAssistant(): void;
 }
 
-const LATER = "Llegará en una fase posterior del plan";
 
 export function HomeRibbon(props: RibbonProps) {
   const { editor, chapters, disabled } = props;
@@ -306,7 +307,13 @@ export function HomeRibbon(props: RibbonProps) {
       </Group>
 
       <Group name="Asistente">
-        <button type="button" className="big" disabled title={`Asistente de escritura. ${LATER}`}>
+        <button
+          type="button"
+          className={`big ${props.assistantOpen ? "on" : ""}`}
+          aria-pressed={props.assistantOpen}
+          title="Asistente de escritura con IA"
+          onClick={props.onAssistant}
+        >
           <Sparkle28Regular className="accent" />
           Asistente
         </button>

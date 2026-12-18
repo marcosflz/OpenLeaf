@@ -17,6 +17,10 @@ verified: true
 > Formato: `CHG-NNNN`. Estado: `planned` · `doing` · `done` · `reverted`.
 > El estado vivo de las tareas está en `PLAN-0.2.md`; aquí queda la historia.
 
+## CHG-0034 — Fase F5: código y asistente
+
+2026-12-18 · lsx-document (`lib.rs`), apps/desktop · Vista de código editable (CodeMirror 6, MIT) con errores en su línea, autocompletado de órdenes, entornos, etiquetas y citas, y deshacer compartido con la página. Nueva vista «Página y código». Asistente de IA en panel lateral: usa el agente de 0.3 sobre una copia del documento y ofrece los cambios como diferencias para aceptar o descartar. Abrir carpeta y terminal externo como herramientas avanzadas. Corrige un fallo del modelo: lo escrito en un cuerpo vacío quedaba en la misma línea que `\end{document}`. Evidencia: `e2e/code.mjs` 7/7 (asistente simulado), pruebas `escribir_en_un_documento_vacio_deja_cada_cosa_en_su_linea` y `la_propuesta_son_los_archivos_que_el_agente_cambio_en_la_copia`, `diff.test.ts`, y los recorridos objects, live, page, run y documents.
+
 ## CHG-0033 — Fase F4: objetos sin abrir el código
 
 2026-12-18 · lsx-document (`emit.rs`), apps/desktop · Pestañas Insertar y Referencias con tabla (cuadrícula y editor de celdas, filas, columnas, alineación, bordes y título), imagen (botón, pegar o arrastrar; ancho y título), ecuación (paleta, LaTeX y vista al momento), vínculo (Ctrl+K), símbolo, salto de página, nota al pie, cita con fuente nueva en `referencias.bib`, bibliografía, tabla de contenido y referencia cruzada. Los números de referencias y citas en la página salen del `.aux`. Un `.leaf` guardado no perdía las imágenes añadidas porque se copiaba del zip anterior: ahora se reescribe con la carpeta. Evidencia: `e2e/objects.mjs` 11/11 (informe con tabla, figura, ecuación, índice, cita y bibliografía sin abrir el LaTeX), `objects.test.ts` 8/8, prueba `los_objetos_insertados_cargan_sus_paquetes`, `numeros_de_etiquetas_y_citas_del_aux` y los recorridos anteriores. Incluye el formato pendiente de una prueba de F3 en `engine.rs`.

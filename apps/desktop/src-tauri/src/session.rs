@@ -431,6 +431,27 @@ impl Session {
         Ok(changed)
     }
 
+    /// Sustituye el texto entero (vista de código o asistente). Devuelve si cambió.
+    pub fn set_source(
+        &mut self,
+        text: &str,
+        autosave: bool,
+        library: &mut Library,
+    ) -> Result<bool> {
+        if text == self.source() {
+            return Ok(false);
+        }
+        self.document = parse(text.to_string())?;
+        library
+            .write_recovery(&self.id, self.source())
+            .map_err(|error| AppError::new(format!("No se pudo proteger el texto: {error}")))?;
+        self.record(library)?;
+        if autosave && self.path.is_some() && !self.is_saved() {
+            self.save(false, library)?;
+        }
+        Ok(true)
+    }
+
     /// Escribe en `path`. Sin `force` se niega si otro programa cambió el archivo.
     pub fn save(&mut self, force: bool, library: &mut Library) -> Result<()> {
         let path = self
@@ -544,6 +565,19 @@ impl Session {
                 name,
             });
         std::iter::once(main).chain(others).collect()
+    }
+
+    /// Todos los archivos del documento con su contenido de ahora (copia para el asistente).
+    pub fn all_files(&self, library: &Library) -> Vec<(String, Vec<u8>)> {
+        let mut files = vec![(self.main.clone(), self.source().as_bytes().to_vec())];
+        for (name, path) in self.contents(&library.folder(&self.id)) {
+            if name != self.main
+                && let Ok(bytes) = fs::read(&path)
+            {
+                files.push((name, bytes));
+            }
+        }
+        files
     }
 
     /// Texto de uno de los archivos que lista [`Self::list_files`].
