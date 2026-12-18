@@ -493,7 +493,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "anthropic", marker = "extra == 'anthropic'", specifier = ">=2,<3" },
-    { name = "nas-adk", url = "https://github.com/marcosflz/nas-adk/releases/download/v0.5.0/nas_adk-0.5.0-py3-none-any.whl" },
+    { name = "nas-adk", url = "https://github.com/marcosflz/nas-adk/releases/download/v0.6.0/nas_adk-0.6.0-py3-none-any.whl" },
 ]
 provides-extras = ["anthropic"]
 
@@ -552,8 +552,8 @@ wheels = [
 
 [[package]]
 name = "nas-adk"
-version = "0.5.0"
-source = { url = "https://github.com/marcosflz/nas-adk/releases/download/v0.5.0/nas_adk-0.5.0-py3-none-any.whl" }
+version = "0.6.0"
+source = { url = "https://github.com/marcosflz/nas-adk/releases/download/v0.6.0/nas_adk-0.6.0-py3-none-any.whl" }
 dependencies = [
     { name = "click" },
     { name = "httpx" },
@@ -566,7 +566,7 @@ dependencies = [
     { name = "typing-extensions" },
 ]
 wheels = [
-    { url = "https://github.com/marcosflz/nas-adk/releases/download/v0.5.0/nas_adk-0.5.0-py3-none-any.whl", hash = "sha256:bb48729b4c4bb781a7d73774e6ad75ba788a1d646a0e8abb0945c47a1ddcba09" },
+    { url = "https://github.com/marcosflz/nas-adk/releases/download/v0.6.0/nas_adk-0.6.0-py3-none-any.whl", hash = "sha256:11929b3057995baee4f6420a37f979dfba39a2ad9a6d8abc7c1d4b97455e8ec0" },
 ]
 
 [package.metadata]

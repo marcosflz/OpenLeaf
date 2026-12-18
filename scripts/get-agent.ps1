@@ -21,8 +21,8 @@
 param(
     [string]$PythonVersion = '3.12.10',
     [string]$PythonSha256 = '4acbed6dd1c744b0376e3b1cf57ce906f9dc9e95e68824584c8099a63025a3c3',
-    [string]$NasAdkVersion = '0.5.0',
-    [string]$NasAdkSha256 = 'bb48729b4c4bb781a7d73774e6ad75ba788a1d646a0e8abb0945c47a1ddcba09',
+    [string]$NasAdkVersion = '0.6.0',
+    [string]$NasAdkSha256 = '11929b3057995baee4f6420a37f979dfba39a2ad9a6d8abc7c1d4b97455e8ec0',
     [string]$Destination,
     [switch]$Force
 )

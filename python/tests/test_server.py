@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import json
 from pathlib import Path
 
@@ -199,3 +200,39 @@ async def test_probe_reports_unconfigured_provider(tmp_path, monkeypatch) -> Non
     monkeypatch.delenv("OPENCODE_API_KEY", raising=False)
     result = await probe("opencode/glm-5.3-flash", Secrets(tmp_path / "nada.json"))
     assert result["ok"] is False and "no está configurado" in result["error"]
+
+
+async def test_attached_images_reach_the_model(harness: Harness) -> None:
+    """Las imágenes adjuntas van en el mensaje del turno; las que salen de la carpeta, no."""
+    (harness.project / "adjuntos").mkdir()
+    (harness.project / "adjuntos" / "captura.png").write_bytes(b"\x89PNG fake")
+    (harness.project / "adjuntos" / "datos.csv").write_text("a,b\n", encoding="utf-8")
+    outside = harness.project.parent / "fuera.png"
+    outside.write_bytes(b"\x89PNG fuera")
+    sid = await harness.session()
+    harness.model.requests.clear()
+    harness.model.script = [say("Veo una captura.")]
+    await harness.rpc(
+        "session.prompt",
+        id=sid,
+        text="¿Qué ves?",
+        agent="build",
+        model={"providerID": "fake", "modelID": "fake"},
+        images=["adjuntos/captura.png", "adjuntos/datos.csv", "../fuera.png"],
+    )
+    await harness.finish(sid)
+    user = [m for m in harness.model.requests[0].messages if m.get("role") == "user"][-1]
+    assert user["content"] == "¿Qué ves?"
+    assert user["images"] == [
+        {"media_type": "image/png", "data": base64.b64encode(b"\x89PNG fake").decode()}
+    ]
+
+
+async def test_prompt_without_images_sends_only_text(harness: Harness) -> None:
+    sid = await harness.session()
+    harness.model.requests.clear()
+    harness.model.script = [say("Hola.")]
+    await harness.prompt(sid, "Hola")
+    await harness.finish(sid)
+    user = [m for m in harness.model.requests[0].messages if m.get("role") == "user"][-1]
+    assert "images" not in user

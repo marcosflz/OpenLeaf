@@ -17,6 +17,10 @@ verified: true
 > Formato: `CHG-NNNN`. Estado: `planned` · `doing` · `done` · `reverted`.
 > El estado vivo de las tareas está en `PLAN-0.2.md`; aquí queda la historia.
 
+## CHG-0041 — El asistente ve las imágenes adjuntas
+
+2026-12-18 · python (`lsx_agent/server.py`, nas-adk 0.5.0 → 0.6.0), lsx-chat (`service.rs`, `sidecar.rs`), apps/desktop (`assistant.rs`), `scripts/get-agent.ps1` · Petición del usuario: volver a apoyarse en nas-adk para que el agente vea las imágenes. nas-adk 0.6.0 trae `UserImages`, que las añade al mensaje del turno y avisa al modelo si no tiene visión. `session.prompt` acepta `images` (rutas en la carpeta de la sesión); un agente anterior que no lo conoce recibe solo el texto. Hay que volver a montar `agent/` (`get-agent.ps1 -Force`) para que la instalación use 0.6.0. Evidencia: `uv run pytest` 49/49 con dos pruebas nuevas; `crates/chat/tests/agent_images.rs` con el proceso Python real y un proveedor local falso: la petición HTTP lleva `data:image/png;base64,…`, y sin la imagen la prueba falla; workspace fmt, clippy y tests correctos.
+
 ## CHG-0040 — Adjuntos para el asistente
 
 2026-12-18 · apps/desktop (`assistant.rs`, `main.rs`, `ui/AssistantPane.tsx`) · Petición del usuario: pasar archivos al asistente con un botón «+», arrastrándolos o pegándolos con Ctrl+V. Se copian en `adjuntos/` de la copia del agente y el mensaje los nombra; si la propuesta aceptada los usa, pasan al documento. Límite conocido: el agente no ve las imágenes (su parte en Python solo recibe texto); las coloca en el documento. Evidencia: `e2e/attach.mjs` 6/6 (selector, pegado, arrastre, nota oculta, imagen adoptada que compila, conversación nueva); pruebas de `assistant.rs`; code, documents y objects correctos.

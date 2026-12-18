@@ -27,10 +27,10 @@ verified: true
 
 `lsx-chat` lanza `agent\python\python.exe -P -s -m lsx_agent` y le habla en NDJSON por
 stdin/stdout. El agente (`python/lsx_agent`) usa [nas-adk](https://github.com/marcosflz/nas-adk)
-0.5.0 para el bucle modelo ↔ herramientas, las sesiones y los proveedores. Sustituye a
+0.6.0 para el bucle modelo ↔ herramientas, las sesiones y los proveedores. Sustituye a
 opencode desde 0.3 ([ADR-001](../../decisions/ADR-001-agente-nas-adk.md)).
 
-> **Windows y nas-adk 0.5.0**: `claude_code/login.py` importa `fcntl` y `termios` (solo POSIX)
+> **Windows y nas-adk (0.5.0 y 0.6.0)**: `claude_code/login.py` importa `fcntl` y `termios` (solo POSIX)
 > al cargar `nas.adk.models`. `lsx_agent/__init__.py` registra módulos falsos solo durante ese
 > import y los retira después. Por eso `lsx_agent` debe importarse **antes** que `nas` (también
 > en `tests/conftest.py`). Quitar cuando nas-adk importe esos módulos de forma perezosa.
@@ -135,12 +135,24 @@ Cada escritura guarda un checkpoint (antes y después).
 - Un prompt nuevo sobre una sesión revertida descarta lo revertido, también en el historial
   del modelo.
 
+## Imágenes adjuntas
+
+`session.prompt` admite `images`: rutas, dentro de la carpeta de la sesión, de imágenes que
+adjuntó la persona (PNG, JPEG, GIF o WebP; como mucho 5 MB cada una). `load_images` descarta
+lo que sale de la carpeta o no es imagen, y el modelo del turno se envuelve en `UserImages` de
+nas-adk 0.6.0, que añade las imágenes al mensaje de la persona en cada llamada. Si el modelo no
+tiene visión, o el proveedor las rechaza, repite sin ellas y el modelo lo dice en vez de
+inventar. `lsx-chat` solo manda el parámetro si hay imágenes; un agente anterior que no lo
+conoce responde con error y se reenvía solo el texto. Prueba de extremo a extremo:
+`crates/chat/tests/agent_images.rs` (proceso real contra un servidor local compatible con
+OpenAI que guarda lo que recibe).
+
 ## Distribución
 
 `scripts/get-agent.ps1` (`make agent`) monta:
 
 - `agent/python`: embeddable 3.12.10 con `._pth` → `..\lib`, `..`;
-- `agent/lib`: nas-adk 0.5.0 con el extra `anthropic`, wheels win_amd64 instaladas con `uv pip`
+- `agent/lib`: nas-adk 0.6.0 con el extra `anthropic`, wheels win_amd64 instaladas con `uv pip`
   (al cambiar de versión, `get-agent.ps1 -Force`: si `agent/lib/nas` existe, no lo reinstala);
 - `agent/lsx_agent`.
 

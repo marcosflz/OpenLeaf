@@ -9,6 +9,7 @@ y ``session.*`` mientras avanzan.
 from __future__ import annotations
 
 import asyncio
+import base64
 import json
 import logging
 import sys
@@ -22,6 +23,7 @@ from nas.adk import Agent, Runner
 from nas.adk.core.callbacks import BaseCallback
 from nas.adk.core.events.event import Event
 from nas.adk.core.interrupts import ResumeEntry, ToolDecision
+from nas.adk.models import UserImages
 from nas.adk.models.base_llm import BaseLlm
 from nas.adk.sessions.sqlite_session_service import SQLiteSessionService
 from nas.adk.version import __version__ as nas_version
@@ -45,6 +47,35 @@ def new_id(prefix: str) -> str:
     return f"{prefix}_{uuid.uuid4().hex[:20]}"
 
 
+# Imágenes que se pasan al modelo y su tipo. Los proveedores rechazan las de más de 5 MB.
+IMAGE_TYPES = {
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".gif": "image/gif",
+    ".webp": "image/webp",
+}
+MAX_IMAGE_BYTES = 5 * 1024 * 1024
+
+
+def load_images(root: Path, paths: list[str]) -> list[dict[str, str]]:
+    """Lee las imágenes adjuntas; descarta las que salen de ``root``, no son imágenes o pesan
+    demasiado."""
+    base = root.resolve()
+    images: list[dict[str, str]] = []
+    for relative in paths:
+        path = (base / relative).resolve()
+        media_type = IMAGE_TYPES.get(path.suffix.lower())
+        if media_type is None or not path.is_relative_to(base) or not path.is_file():
+            continue
+        data = path.read_bytes()
+        if len(data) > MAX_IMAGE_BYTES:
+            log.warning("imagen adjunta demasiado grande: %s", relative)
+            continue
+        images.append({"media_type": media_type, "data": base64.b64encode(data).decode()})
+    return images
+
+
 @dataclass
 class Turn:
     """Estado de un turno en curso (de un prompt hasta ``session.idle``)."""
@@ -60,6 +91,8 @@ class Turn:
     diffs: dict[str, str] = field(default_factory=dict)
     pending: dict[str, asyncio.Future[str]] = field(default_factory=dict)
     task: asyncio.Task[None] | None = None
+    # Imágenes adjuntas al mensaje: {"media_type", "data" en base64}.
+    images: list[dict[str, str]] = field(default_factory=list)
 
 
 class PermissionPolicy(BaseCallback):
@@ -224,7 +257,10 @@ class AgentServer:
         text: str,
         model: dict[str, str] | None = None,
         agent: str = "build",
+        images: list[str] | None = None,
     ) -> bool:
+        """``images``: rutas, dentro de la carpeta de la sesión, de las imágenes que adjuntó la
+        persona. El modelo las ve junto al mensaje si tiene visión."""
         session = self._session(id)
         self._ensure_idle(id)
         if not model or not model.get("providerID") or not model.get("modelID"):
@@ -242,6 +278,7 @@ class AgentServer:
             workspace=workspace,
             provider_id=model["providerID"],
             model_id=model["modelID"],
+            images=load_images(Path(session.directory), images or []),
         )
         self.turns[id] = turn
         turn.task = asyncio.create_task(self._run_turn(turn, text, agent))
@@ -304,6 +341,9 @@ class AgentServer:
         error: str | None = None
         try:
             model = self._model(turn.provider_id, turn.model_id)
+            if turn.images:
+                # nas-adk añade las imágenes al mensaje del turno; sin visión, el modelo lo dice.
+                model = UserImages(inner=model, text=text, images=turn.images)
             project_notes = turn.workspace.root / "AGENTS.md"
             agent = Agent(
                 name="latex",

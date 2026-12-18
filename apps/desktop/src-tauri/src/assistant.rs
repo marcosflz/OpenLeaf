@@ -77,8 +77,10 @@ pub struct Change {
 /// Carpeta de la copia con los adjuntos.
 const ATTACHMENTS: &str = "adjuntos";
 /// Nota que se añade al mensaje: la persona no la ve, el agente sí.
-const NOTE: &str = "[Adjuntos en la carpeta del documento (las imágenes no se pueden leer, \
-    solo incluir con \\includegraphics): ";
+const NOTE: &str = "[Adjuntos en la carpeta del documento (las imágenes van también con este \
+    mensaje; en el documento se incluyen con \\includegraphics): ";
+/// Imágenes que el modelo puede ver.
+const IMAGES: [&str; 5] = ["png", "jpg", "jpeg", "gif", "webp"];
 /// Límites por adjunto y por conversación.
 const MAX_SIZE: usize = 25 * 1024 * 1024;
 const MAX_COUNT: usize = 20;
@@ -309,12 +311,22 @@ impl Assistant {
             format!("{text}\n\n{NOTE}{}]", names.join(", "))
         };
         let text = text.as_str();
+        let images = attached
+            .iter()
+            .filter(|name| {
+                Path::new(name.as_str())
+                    .extension()
+                    .is_some_and(|ext| IMAGES.iter().any(|known| ext.eq_ignore_ascii_case(known)))
+            })
+            .map(|name| format!("{ATTACHMENTS}/{name}"))
+            .collect();
         if let Some(service) = &self.service {
             service
                 .cmd
                 .try_send(ChatCmd::Prompt {
                     text: text.to_string(),
                     agent: None,
+                    images,
                 })
                 .map_err(|_| AppError::new("El asistente se ha detenido."))?;
         } else {

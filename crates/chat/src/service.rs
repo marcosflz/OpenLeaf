@@ -121,8 +121,13 @@ pub enum ChatCmd {
     /// Fija el modo (`build`, `latex-fix`, `ask`).
     SetAgent { name: String },
     /// Envía un prompt a la sesión activa (la crea si no existe).
-    /// `agent` (opcional) fuerza un modo distinto al vigente (`latex-fix`).
-    Prompt { text: String, agent: Option<String> },
+    /// `agent` (opcional) fuerza un modo distinto al vigente (`latex-fix`). `images`: rutas,
+    /// relativas a la carpeta del proyecto, de imágenes adjuntas que el modelo ve con el texto.
+    Prompt {
+        text: String,
+        agent: Option<String>,
+        images: Vec<String>,
+    },
     /// Cancela el turno en curso.
     Abort,
     /// Responde un permiso pendiente.
@@ -349,14 +354,19 @@ impl Worker {
                 }
                 self.emit_selection(out).await;
             }
-            ChatCmd::Prompt { text, agent } => {
+            ChatCmd::Prompt {
+                text,
+                agent,
+                images,
+            } => {
                 if !self.started {
                     self.start(out).await;
                 }
                 if self.session.is_none() {
                     self.create_session(out).await;
                 }
-                self.send_prompt(&text, agent.as_deref(), out).await;
+                self.send_prompt(&text, agent.as_deref(), &images, out)
+                    .await;
             }
             ChatCmd::Abort => self.abort(out).await,
             ChatCmd::Permission { request_id, reply } => {
@@ -648,16 +658,27 @@ impl Worker {
         &mut self,
         text: &str,
         agent_override: Option<&str>,
+        images: &[String],
         out: &Sender<ChatEvent>,
     ) {
         let (Some(client), Some(session)) = (self.client.clone(), self.session.clone()) else {
             return;
         };
         let agent = agent_override.unwrap_or(self.agent.as_str());
-        if let Err(error) = client
-            .prompt(&session.id, self.model.as_ref(), agent, text)
-            .await
+        let mut sent = client
+            .prompt(&session.id, self.model.as_ref(), agent, text, images)
+            .await;
+        // Un agente anterior no conoce `images`: se manda el texto, que ya las nombra.
+        if !images.is_empty()
+            && sent
+                .as_ref()
+                .is_err_and(|error| error.to_string().contains("'images'"))
         {
+            sent = client
+                .prompt(&session.id, self.model.as_ref(), agent, text, &[])
+                .await;
+        }
+        if let Err(error) = sent {
             self.emit_error(out, format!("no se pudo enviar el prompt: {error}"))
                 .await;
         }

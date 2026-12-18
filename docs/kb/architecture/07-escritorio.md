@@ -129,8 +129,9 @@ estimación de `Layout::read`.
   uno viaja en bruto (`assistant_attach`, cabeceras `x-id` y `x-name`) y se guarda en
   `adjuntos/` de la copia, con nombre sin tildes ni espacios; las capturas pegadas se llaman
   `captura-AAAAMMDD-HHMMSS.png`. El mensaje lleva al final una nota con sus rutas, que el panel
-  no enseña. El agente solo recibe texto: lee los adjuntos de texto con sus herramientas y usa
-  las imágenes con `\includegraphics`, pero no las ve. Al aceptar, los adjuntos que nombra la
+  no enseña. Las imágenes (PNG, JPEG, GIF, WebP) van además al modelo con el mensaje
+  (`ChatCmd::Prompt { images }`, ver [04-chat-agente](04-chat-agente.md)): si tiene visión, las
+  ve; los adjuntos de texto los lee con sus herramientas. Al aceptar, los adjuntos que nombra la
   propuesta pasan al documento con la misma ruta (`assistant_adopt`). Como mucho 25 MB por
   archivo y 20 por conversación; una conversación nueva los olvida. La ventana admite `blob:`
   en `img-src` para las miniaturas.

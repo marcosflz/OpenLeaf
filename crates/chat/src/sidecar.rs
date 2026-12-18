@@ -193,13 +193,14 @@ impl AgentClient {
         model: Option<&ModelRef>,
         agent: &str,
         text: &str,
+        images: &[String],
     ) -> Result<()> {
-        self.call(
-            "session.prompt",
-            json!({"id": id, "model": model, "agent": agent, "text": text}),
-        )
-        .await
-        .map(|_| ())
+        let mut params = json!({"id": id, "model": model, "agent": agent, "text": text});
+        // Solo si hay: un agente anterior no conoce el parámetro.
+        if !images.is_empty() {
+            params["images"] = json!(images);
+        }
+        self.call("session.prompt", params).await.map(|_| ())
     }
 
     pub async fn abort(&self, id: &str) -> Result<()> {
