@@ -362,21 +362,46 @@ export function AssistantPane({ info, editor, preview, autosave, onApplied, onNo
           </div>
         ))}
         {busy && <Spinner size="extra-tiny" label="Trabajando…" labelPosition="after" />}
-        {state?.permissions.map((ask) => (
-          <div key={ask.id} className="assistant-card" role="alertdialog" aria-label="Permiso del asistente">
-            <p>
-              El asistente pide permiso para <strong>{ask.permission}</strong>: {ask.file}
-            </p>
-            <div className="assistant-actions">
-              <Button size="small" appearance="primary" onClick={() => void api.assistantDo(id, "allow", ask.id).catch(onError)}>
-                Permitir
-              </Button>
-              <Button size="small" onClick={() => void api.assistantDo(id, "deny", ask.id).catch(onError)}>
-                Denegar
-              </Button>
+        {state?.permissions.map((ask) =>
+          ask.permission === "python" ? (
+            <div key={ask.id} className="assistant-card" role="alertdialog" aria-label="Ejecutar Python">
+              <p>
+                El asistente quiere ejecutar este script de Python en la copia del documento (
+                {ask.file.replace(/^script de Python \(|\)$/g, "")}).
+              </p>
+              <pre className="assistant-script">{ask.detail}</pre>
+              <p className="muted">
+                Se ejecuta con tus permisos y puede usar internet. Lo que genere lo revisas después, como los demás
+                cambios.
+              </p>
+              <div className="assistant-actions">
+                <Button size="small" appearance="primary" onClick={() => void api.assistantDo(id, "allow", ask.id).catch(onError)}>
+                  Ejecutar
+                </Button>
+                <Button size="small" onClick={() => void api.assistantDo(id, "always", ask.id).catch(onError)}>
+                  Permitir en esta conversación
+                </Button>
+                <Button size="small" onClick={() => void api.assistantDo(id, "deny", ask.id).catch(onError)}>
+                  No ejecutar
+                </Button>
+              </div>
             </div>
-          </div>
-        ))}
+          ) : (
+            <div key={ask.id} className="assistant-card" role="alertdialog" aria-label="Permiso del asistente">
+              <p>
+                El asistente pide permiso para <strong>{ask.permission}</strong>: {ask.file}
+              </p>
+              <div className="assistant-actions">
+                <Button size="small" appearance="primary" onClick={() => void api.assistantDo(id, "allow", ask.id).catch(onError)}>
+                  Permitir
+                </Button>
+                <Button size="small" onClick={() => void api.assistantDo(id, "deny", ask.id).catch(onError)}>
+                  Denegar
+                </Button>
+              </div>
+            </div>
+          ),
+        )}
         {state && state.proposal.length > 0 && !busy && (
           <section className="assistant-card" aria-label="Cambios propuestos">
             <strong>Cambios propuestos</strong>

@@ -2,7 +2,9 @@
 
 No hay shell genérico. El agente lee, busca, edita, compila y consulta la
 distribución TeX solo con estas funciones. Las rutas se validan siempre
-contra la raíz del proyecto.
+contra la raíz del proyecto. `python` ejecuta scripts con uv (ver `pyrun`): cada
+ejecución la aprueba la persona. `view_page` y `view_pdf` le enseñan al modelo páginas
+como imágenes (ver `vision`).
 
 Las ediciones se calculan dos veces. La primera, en ``preview()``, la usa el
 callback de permisos para enseñar el diff antes de escribir. La segunda, en la
@@ -21,7 +23,7 @@ from typing import Any
 
 from nas.adk.tools import FunctionTool
 
-from . import latex
+from . import latex, pyrun, vision
 from .store import Store
 
 MAX_FILE_BYTES = 512 * 1024
@@ -63,7 +65,11 @@ SECRET_SUFFIXES = {".pem", ".key", ".pfx", ".p12", ".jks"}
 
 # Tools que escriben en el proyecto: siempre pasan por el callback de permisos.
 WRITE_TOOLS = {"edit", "write"}
-READ_ONLY_TOOLS = {"list", "read", "search", "log", "kpsewhich", "skill"}
+READ_ONLY_TOOLS = {"list", "read", "search", "log", "kpsewhich", "skill", "view_pdf"}
+# Tools que siempre pide permiso a la persona (salvo «permitir en esta conversación»).
+ASK_TOOLS = {"python"}
+# Páginas que se ven de una vez.
+MAX_VIEW_PAGES = 3
 TOOL_NAMES = {"list_files": "list"}
 
 
@@ -225,7 +231,15 @@ class Workspace:
         self.edited.append(self.rel(target))
 
 
-def build_tools(ws: Workspace, read_only: bool = False) -> list[FunctionTool]:
+def build_tools(
+    ws: Workspace,
+    read_only: bool = False,
+    show: Callable[[list[dict[str, str]]], str] | None = None,
+    python_dir: Path | None = None,
+) -> list[FunctionTool]:
+    """``show``: registra imágenes para el modelo y devuelve la marca que las sitúa en el
+    resultado. ``python_dir``: datos de uv; sin él no hay herramienta ``python``."""
+
     def list_files(path: str = ".", offset: int = 0, limit: int = 200) -> str:
         """Lista archivos del proyecto (recursivo, paginado). Omite .git y credenciales."""
         if offset < 0 or not 1 <= limit <= 500:
@@ -241,9 +255,20 @@ def build_tools(ws: Workspace, read_only: bool = False) -> list[FunctionTool]:
         return _bounded("\n".join(out) or "Sin archivos")
 
     def read(path: str, start_line: int = 1, limit: int = 400) -> str:
-        """Lee líneas numeradas de un archivo de texto del proyecto (máx. 1000 por llamada)."""
+        """Lee líneas numeradas de un archivo de texto del proyecto (máx. 1000 por llamada).
+        Con un PDF devuelve su texto por páginas desde la página start_line."""
         if start_line < 1 or not 1 <= limit <= 1000:
             raise ValueError("start_line >= 1 y limit entre 1 y 1000")
+        target = ws.resolve(path)
+        if target.suffix.lower() == ".pdf":
+            text, total = vision.pdf_text(target, start_line)
+            more = start_line - 1 + 20 < total
+            hint = (
+                f"\n[El PDF tiene {total} páginas; usa start_line={start_line + 20}]"
+                if more
+                else ""
+            )
+            return _bounded(f"{text}{hint}\n[Para ver el diseño usa view_pdf]")
         lines = ws.read_text(ws.resolve(path)).splitlines()
         end = start_line - 1 + limit
         body = "\n".join(
@@ -327,8 +352,59 @@ def build_tools(ws: Workspace, read_only: bool = False) -> list[FunctionTool]:
             raise ValueError(f"skill desconocida; disponibles: {', '.join(available)}")
         return _bounded((base / name / "SKILL.md").read_text(encoding="utf-8"))
 
-    readers: list[Callable[..., Any]] = [list_files, read, search, log, kpsewhich, skill]
-    writers: list[Callable[..., Any]] = [edit, write, compile, tlmgr_install]
+    def shown(images: list[dict[str, str]], what: str) -> str:
+        if show is None:
+            return f"{what}: no hay forma de enseñarte imágenes en esta conversación"
+        return f"{what} {show(images)} (la imagen va adjunta a este resultado)"
+
+    def view_pdf(path: str, page: int = 1, count: int = 1) -> str:
+        """Muestra páginas de un PDF del proyecto como imágenes (p. ej. un adjunto que hay que
+        imitar). Máx. 3 páginas por llamada."""
+        if page < 1 or not 1 <= count <= MAX_VIEW_PAGES:
+            raise ValueError(f"page >= 1 y count entre 1 y {MAX_VIEW_PAGES}")
+        target = ws.resolve(path)
+        if target.suffix.lower() != ".pdf" or not target.is_file():
+            raise ValueError("indica un PDF del proyecto")
+        images, total = vision.pdf_pages(target, page, count)
+        if not images:
+            return f"{ws.rel(target)} tiene {total} páginas; no hay página {page}"
+        last = page + len(images) - 1
+        pages = f"página {page}" if last == page else f"páginas {page}–{last}"
+        return shown(images, f"{ws.rel(target)}, {pages} de {total}:")
+
+    async def view_page(page: int = 1, count: int = 1, file: str = "") -> str:
+        """Compila el documento y te muestra cómo quedan sus páginas, como imágenes. Úsalo para
+        comprobar el diseño tras cambiarlo y compararlo con un modelo. Máx. 3 páginas."""
+        if page < 1 or not 1 <= count <= MAX_VIEW_PAGES:
+            raise ValueError(f"page >= 1 y count entre 1 y {MAX_VIEW_PAGES}")
+        result = await latex.compile_project(ws.root, file or None)
+        if not result.get("pdf"):
+            errors = "\n".join(str(e) for e in (result.get("errors") or [])[:5])
+            return _bounded(
+                f"No compila, no hay PDF que ver.\n{errors}\n{result.get('log_tail', '')}"
+            )
+        images, total = vision.pdf_pages(ws.root / result["pdf"], page, count)
+        if not images:
+            return f"El documento tiene {total} páginas; no hay página {page}"
+        last = page + len(images) - 1
+        pages = f"Página {page}" if last == page else f"Páginas {page}–{last}"
+        state = "" if result.get("ok") else " (compila con errores; revisa compile)"
+        return shown(images, f"{pages} de {total}{state}:")
+
+    async def python(script: str, packages: list[str] | None = None) -> str:
+        """Ejecuta un script de Python 3.12 en la carpeta del proyecto (con uv). Para gráficas
+        (matplotlib → guarda .pdf o .png y luego \\includegraphics), tablas desde CSV o Excel,
+        cálculos o convertir imágenes. `packages`: paquetes de PyPI que necesita (p. ej.
+        ["matplotlib", "pandas", "openpyxl"]). La persona aprueba cada ejecución viendo el
+        script. Guarda los archivos con rutas relativas; no abras ventanas."""
+        if python_dir is None:
+            raise RuntimeError("Python no está disponible")
+        return _bounded(await pyrun.run_script(ws.root, script, packages or [], python_dir))
+
+    readers: list[Callable[..., Any]] = [list_files, read, search, log, kpsewhich, skill, view_pdf]
+    writers: list[Callable[..., Any]] = [edit, write, compile, view_page, tlmgr_install]
+    if python_dir is not None:
+        writers.append(python)
     selected = readers if read_only else readers + writers
     # Lecturas en paralelo; escrituras y compilación siempre en serie.
     return [

@@ -5,6 +5,8 @@ description = "Agente LaTeX de OpenLeaf (sidecar NDJSON sobre nas-adk)"
 requires-python = ">=3.12"
 dependencies = [
   "nas-adk @ https://github.com/marcosflz/nas-adk/releases/download/v0.6.0/nas_adk-0.6.0-py3-none-any.whl",
+  "pypdfium2==5.6.0",
+  "pillow==12.1.0",
 ]
 
 [project.optional-dependencies]

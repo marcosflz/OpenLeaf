@@ -540,8 +540,9 @@ fn assistant_do(
         "new" => assistant.new_conversation(),
         "settle" => assistant.settle(),
         "model" => assistant.set_model(&value),
-        "allow" => assistant.permission(&value, true),
-        "deny" => assistant.permission(&value, false),
+        "allow" => assistant.permission(&value, "once"),
+        "always" => assistant.permission(&value, "always"),
+        "deny" => assistant.permission(&value, "reject"),
         _ => return Err(AppError::new("Orden del asistente desconocida.")),
     }
     Ok(())

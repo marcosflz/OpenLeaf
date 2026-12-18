@@ -52,7 +52,7 @@ def test_edit_rejects_ambiguous_match(ws: Workspace) -> None:
 
 def test_read_only_tools(ws: Workspace) -> None:
     names = {t.name for t in build_tools(ws, read_only=True)}
-    assert names == {"list", "read", "search", "log", "kpsewhich", "skill"}
+    assert names == {"list", "read", "search", "log", "kpsewhich", "skill", "view_pdf"}
 
 
 LOG = r"""

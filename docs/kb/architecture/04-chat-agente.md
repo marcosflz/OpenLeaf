@@ -14,6 +14,8 @@ source:
   - python/lsx_agent/server.py
   - python/lsx_agent/tools.py
   - python/lsx_agent/providers.py
+  - python/lsx_agent/vision.py
+  - python/lsx_agent/pyrun.py
   - scripts/get-agent.ps1
   - docs/decisions/ADR-001-agente-nas-adk.md
 tags: [arquitectura, chat, agente, nas-adk, ia]
@@ -71,8 +73,8 @@ Métodos:
 
 ## Herramientas y permisos
 
-- **Lectura** (`list`, `read`, `search`, `log`, `kpsewhich`, `skill`): libres; se ejecutan en
-  paralelo.
+- **Lectura** (`list`, `read`, `search`, `log`, `kpsewhich`, `skill`, `view_pdf`): libres; se
+  ejecutan en paralelo. `read` de un PDF devuelve su texto por páginas (pypdfium2).
 - **Escritura** (`edit`, `write`): el callback `before_tool_call` calcula el diff y lanza
   `ToolDecision.interrupt`. El turno se pausa y el agente emite `permission.asked` con
   `metadata.diff`. La UI responde `once|always|reject`, y el agente sigue con
@@ -84,6 +86,18 @@ Métodos:
   - los `.sty` que faltan;
   - las referencias sin definir;
   - la cola del log.
+- **`view_page`** compila y enseña al modelo hasta tres páginas del documento como imágenes;
+  **`view_pdf`**, las de otro PDF del proyecto (p. ej. un CV adjunto que imitar). Ver
+  «Imágenes».
+- **`python`** ejecuta un script con `uv run --no-project --python 3.12 --with <paquete>` en la
+  carpeta del proyecto (`pyrun.py`). uv instala su propio Python y los paquetes en
+  `<datos del agente>/python` la primera vez. No es un sandbox: tiene los permisos de la
+  persona y red. Por eso **siempre pide permiso** (`ASK_TOOLS`): `permission.asked` con
+  `permission: "python"`, los paquetes en `patterns` y el script en `metadata.diff`; con
+  `always`, no vuelve a preguntar en esa sesión. El proceso no hereda las variables del agente
+  (solo las del sistema: nada de claves), tiene 300 s y se mata con su árbol. El resultado
+  devuelve la salida y los archivos nuevos o cambiados. uv: `LSX_UV`, `agent/uv/uv.exe` o el
+  del PATH.
 - **`tlmgr_install`** no pide permiso. Es lo mismo que en 0.2, donde `tlmgr *` estaba
   permitido.
 - **No hay shell genérico.** Las rutas absolutas, `..`, `.git` y los nombres de credenciales
@@ -135,14 +149,23 @@ Cada escritura guarda un checkpoint (antes y después).
 - Un prompt nuevo sobre una sesión revertida descarta lo revertido, también en el historial
   del modelo.
 
-## Imágenes adjuntas
+## Imágenes
 
-`session.prompt` admite `images`: rutas, dentro de la carpeta de la sesión, de imágenes que
-adjuntó la persona (PNG, JPEG, GIF o WebP; como mucho 5 MB cada una). `load_images` descarta
-lo que sale de la carpeta o no es imagen, y el modelo del turno se envuelve en `UserImages` de
-nas-adk 0.6.0, que añade las imágenes al mensaje de la persona en cada llamada. Si el modelo no
-tiene visión, o el proveedor las rechaza, repite sin ellas y el modelo lo dice en vez de
-inventar. `lsx-chat` solo manda el parámetro si hay imágenes; un agente anterior que no lo
+`session.prompt` admite `images`: rutas, dentro de la carpeta de la sesión, de imágenes (PNG,
+JPEG, GIF, WebP) o PDF que adjuntó la persona. `vision.load_attachments` descarta lo que sale
+de la carpeta, reduce las imágenes a 1568 px de lado y dibuja las cuatro primeras páginas de
+cada PDF.
+
+El historial del Runner de nas-adk solo guarda texto, así que el modelo de cada turno va
+envuelto en `vision.TurnImages`. En cada llamada añade las imágenes adjuntas al mensaje de la
+persona, y las de `view_page`/`view_pdf` al resultado de esa herramienta. La herramienta
+deja en su texto una marca `[imagen:…]` que dice dónde van. Los adaptadores de nas-adk para
+Anthropic y los compatibles con OpenAI ya mandan `images` en mensajes de usuario y de
+herramienta. Claude por suscripción usa `ClaudeCodeVision`: con imágenes, la entrada de la
+CLI pasa a `--input-format stream-json` con bloques de imagen tras el texto (probado con la
+CLI 2.1.352). Si el modelo no tiene visión, o el proveedor rechaza la imagen, se repite sin
+ella y el modelo lo dice en vez de inventar. El envoltorio no cierra el modelo de dentro, que
+se comparte entre turnos. `lsx-chat` solo manda el parámetro si hay imágenes; un agente anterior que no lo
 conoce responde con error y se reenvía solo el texto. Prueba de extremo a extremo:
 `crates/chat/tests/agent_images.rs` (proceso real contra un servidor local compatible con
 OpenAI que guarda lo que recibe). Con `LSX_AGENT_DIR=<carpeta agent>` usa el agente
@@ -155,9 +178,12 @@ empaquetado por `get-agent.ps1` en vez de `python/.venv`.
 - `agent/python`: embeddable 3.12.10 con `._pth` → `..\lib`, `..`;
 - `agent/lib`: nas-adk 0.6.0 con el extra `anthropic`, wheels win_amd64 instaladas con `uv pip`
   (al cambiar de versión, `get-agent.ps1 -Force`: si `agent/lib/nas` existe, no lo reinstala);
+- `agent/lib` lleva además pypdfium2 5.6.0 y Pillow 12.1.0 (leer y dibujar PDF e imágenes);
+- `agent/uv`: uv 0.9.18 portable para la herramienta `python`;
 - `agent/lsx_agent`.
 
-Versiones y SHA256 fijados. Unos 74 MB, frente a los ~180 MB de opencode.
+Versiones y SHA256 fijados. Unos 160 MB (uv.exe es más de la mitad). El Python de uv y los
+paquetes de los scripts se descargan la primera vez que se usan.
 
 ## Pruebas
 
@@ -167,3 +193,6 @@ Versiones y SHA256 fijados. Unos 74 MB, frente a los ~180 MB de opencode.
   `fixtures/agent/events/agent-fix-edit.jsonl`, generada con `python/tools/record_fixture.py`.
 - `crates/chat/tests/agent_process.rs`: lanza el proceso Python real desde el servicio. Se
   salta si no existe `python/.venv`.
+- `crates/chat/tests/agent_tools.rs`: con un proveedor local falso, `python` pide permiso con el
+  script, uv lo ejecuta tras aprobarlo y el resultado vuelve al modelo; un PDF adjunto llega
+  como cuatro imágenes. `LSX_AGENT_DIR` lo prueba con el agente empaquetado.

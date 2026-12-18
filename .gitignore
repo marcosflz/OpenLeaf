@@ -19,6 +19,7 @@
 /agent/python/
 /agent/lib/
 /agent/lsx_agent/
+/agent/uv/
 # restos de 0.2 (opencode)
 /agent/opencode.exe
 /agent/auth*.json

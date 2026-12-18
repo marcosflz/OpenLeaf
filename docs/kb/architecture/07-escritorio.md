@@ -129,10 +129,17 @@ estimación de `Layout::read`.
   uno viaja en bruto (`assistant_attach`, cabeceras `x-id` y `x-name`) y se guarda en
   `adjuntos/` de la copia, con nombre sin tildes ni espacios; las capturas pegadas se llaman
   `captura-AAAAMMDD-HHMMSS.png`. El mensaje lleva al final una nota con sus rutas, que el panel
-  no enseña. Las imágenes (PNG, JPEG, GIF, WebP) van además al modelo con el mensaje
-  (`ChatCmd::Prompt { images }`, ver [04-chat-agente](04-chat-agente.md)): si tiene visión, las
-  ve; los adjuntos de texto los lee con sus herramientas. Al aceptar, los adjuntos que nombra la
-  propuesta pasan al documento con la misma ruta (`assistant_adopt`). Como mucho 25 MB por
+  no enseña. Las imágenes (PNG, JPEG, GIF, WebP) y las primeras páginas de los PDF van además
+  al modelo con el mensaje (`ChatCmd::Prompt { images }`, ver [04-chat-agente](04-chat-agente.md)):
+  si tiene visión, las ve; los adjuntos de texto los lee con sus herramientas. Al aceptar, los
+  archivos que no son de texto, nuevos o cambiados en la copia (adjuntos, figuras que generó
+  con Python) y que la propuesta nombra, con extensión o sin ella, pasan al documento con la
+  misma ruta (`assistant_adopt`). Los archivos de texto nuevos en subcarpetas también se
+  proponen (salvo los de `adjuntos/`).
+- Ejecutar Python pide permiso en una tarjeta que enseña el script y los paquetes: «Ejecutar»,
+  «Permitir en esta conversación» o «No ejecutar». Editar la copia no pregunta. Las
+  herramientas que usó cada respuesta se enseñan en una línea discreta y en palabras («Ha leído
+  main.tex»). Como mucho 25 MB por
   archivo y 20 por conversación; una conversación nueva los olvida. La ventana admite `blob:`
   en `img-src` para las miniaturas.
 - `OPENLEAF_ASSISTANT_FAKE` sustituye el agente por uno que añade un párrafo (o la imagen

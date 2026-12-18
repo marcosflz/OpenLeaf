@@ -5,18 +5,23 @@
 //! página como propuesta; la persona la acepta (entra en el historial de deshacer) o la descarta.
 //!
 //! Los adjuntos de la persona se copian en `adjuntos/` dentro de esa copia y el mensaje los
-//! nombra: el agente lee los de texto y puede usar las imágenes en el documento. Si la propuesta
-//! aceptada los usa, pasan a ser archivos del documento (`adopt`).
+//! nombra: el agente lee los de texto, ve las imágenes y las primeras páginas de los PDF, y
+//! puede usarlos en el documento. Lo que la propuesta aceptada usa (adjuntos o figuras que
+//! generó el agente, p. ej. con Python) pasa a ser archivo del documento (`adopt`).
+//!
+//! Editar la copia no pide permiso (se revisa después en la página); ejecutar Python, sí: la
+//! tarjeta enseña el script.
 
 use std::collections::BTreeMap;
 use std::env;
 use std::fs;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use lsx_chat::conversation::{Conversation, Part, Role};
-use lsx_chat::events::SpikeEvent;
+use lsx_chat::events::{SpikeEvent, SpikeToolState};
 use lsx_chat::protocol::{PermissionReply, ProviderCatalog};
 use lsx_chat::service::{ChatCmd, ChatConfig, ChatEvent, ChatService, spawn};
 use lsx_chat::sidecar::ServerState;
@@ -65,6 +70,8 @@ pub struct Ask {
     pub id: String,
     pub permission: String,
     pub file: String,
+    /// Lo que se aprueba: el script de Python o el diff.
+    pub detail: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -77,10 +84,10 @@ pub struct Change {
 /// Carpeta de la copia con los adjuntos.
 const ATTACHMENTS: &str = "adjuntos";
 /// Nota que se añade al mensaje: la persona no la ve, el agente sí.
-const NOTE: &str = "[Adjuntos en la carpeta del documento (las imágenes van también con este \
-    mensaje; en el documento se incluyen con \\includegraphics): ";
-/// Imágenes que el modelo puede ver.
-const IMAGES: [&str; 5] = ["png", "jpg", "jpeg", "gif", "webp"];
+const NOTE: &str = "[Adjuntos en la carpeta del documento (las imágenes y las primeras páginas \
+    de los PDF van también con este mensaje; en el documento se incluyen con \\includegraphics): ";
+/// Adjuntos que el modelo ve: imágenes y PDF.
+const VISIBLE: [&str; 6] = ["png", "jpg", "jpeg", "gif", "webp", "pdf"];
 /// Límites por adjunto y por conversación.
 const MAX_SIZE: usize = 25 * 1024 * 1024;
 const MAX_COUNT: usize = 20;
@@ -96,6 +103,8 @@ struct State {
     work: PathBuf,
     /// Adjuntos de la conversación, por nombre dentro de `adjuntos/`.
     attachments: BTreeMap<String, Vec<u8>>,
+    /// Huella de cada archivo de la copia al prepararla: lo distinto lo creó el agente.
+    originals: BTreeMap<String, u64>,
 }
 
 /// Asistente de una ventana.
@@ -162,6 +171,7 @@ impl Assistant {
             base: BTreeMap::new(),
             work: work.clone(),
             attachments: BTreeMap::new(),
+            originals: BTreeMap::new(),
         }));
         if fake() {
             lock(&state).snapshot.state = "ready".into();
@@ -259,23 +269,11 @@ impl Assistant {
         }
     }
 
-    /// Adjuntos que usa la propuesta: ruta dentro del documento y contenido.
+    /// Archivos que usa la propuesta y no son del documento (adjuntos, figuras que generó el
+    /// agente): ruta dentro del documento y contenido.
     pub fn adopt(&self) -> Vec<(String, Vec<u8>)> {
         let state = lock(&self.state);
-        state
-            .attachments
-            .iter()
-            .filter(|(name, _)| {
-                let stem = Path::new(name.as_str())
-                    .file_stem()
-                    .map_or(String::new(), |stem| stem.to_string_lossy().into_owned());
-                state.snapshot.proposal.iter().any(|change| {
-                    change.after.contains(&format!("{ATTACHMENTS}/{name}"))
-                        || change.after.contains(&format!("{ATTACHMENTS}/{stem}}}"))
-                })
-            })
-            .map(|(name, bytes)| (format!("{ATTACHMENTS}/{name}"), bytes.clone()))
-            .collect()
+        adoptable(&state)
     }
 
     /// Envía una petición. `files`: texto actual de cada archivo del documento; `attached`:
@@ -316,7 +314,7 @@ impl Assistant {
             .filter(|name| {
                 Path::new(name.as_str())
                     .extension()
-                    .is_some_and(|ext| IMAGES.iter().any(|known| ext.eq_ignore_ascii_case(known)))
+                    .is_some_and(|ext| VISIBLE.iter().any(|known| ext.eq_ignore_ascii_case(known)))
             })
             .map(|name| format!("{ATTACHMENTS}/{name}"))
             .collect();
@@ -356,14 +354,15 @@ impl Assistant {
         }
     }
 
-    pub fn permission(&self, request_id: &str, allow: bool) {
+    /// `reply`: `once`, `always` (el resto de la conversación) o `reject`.
+    pub fn permission(&self, request_id: &str, reply: &str) {
         if let Some(service) = &self.service {
             let _ = service.cmd.try_send(ChatCmd::Permission {
                 request_id: request_id.to_string(),
-                reply: if allow {
-                    PermissionReply::Once
-                } else {
-                    PermissionReply::Reject
+                reply: match reply {
+                    "once" => PermissionReply::Once,
+                    "always" => PermissionReply::Always,
+                    _ => PermissionReply::Reject,
                 },
             });
         }
@@ -428,7 +427,9 @@ fn refresh(state: &mut State, files: Vec<(String, Vec<u8>)>) -> Result<()> {
     let _ = fs::remove_dir_all(&state.work);
     fs::create_dir_all(&state.work).map_err(failed)?;
     state.base.clear();
+    state.originals.clear();
     for (name, bytes) in files {
+        state.originals.insert(name.clone(), fingerprint(&bytes));
         let target = state.work.join(&name);
         if let Some(parent) = target.parent() {
             fs::create_dir_all(parent).map_err(failed)?;
@@ -503,6 +504,55 @@ fn is_text(name: &str) -> bool {
         .is_some_and(|ext| TEXT.iter().any(|known| ext.eq_ignore_ascii_case(known)))
 }
 
+fn fingerprint(bytes: &[u8]) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    bytes.hash(&mut hasher);
+    hasher.finish()
+}
+
+/// Archivos de `dir` (recursivo), con ruta relativa a `root` y `/`.
+fn files_in(root: &Path, dir: &Path, out: &mut Vec<String>) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            files_in(root, &path, out);
+        } else if let Ok(relative) = path.strip_prefix(root) {
+            out.push(relative.to_string_lossy().replace('\\', "/"));
+        }
+    }
+}
+
+/// Archivos que no son de texto, nuevos o distintos en la copia, a los que se refiere la
+/// propuesta (con extensión, o sin ella como hace `\\includegraphics{figuras/a}`).
+fn adoptable(state: &State) -> Vec<(String, Vec<u8>)> {
+    let mut names = Vec::new();
+    files_in(&state.work, &state.work, &mut names);
+    names
+        .into_iter()
+        .filter(|name| !is_text(name))
+        .filter_map(|name| {
+            let bytes = fs::read(state.work.join(&name)).ok()?;
+            if state.originals.get(&name) == Some(&fingerprint(&bytes)) {
+                return None;
+            }
+            let stem = name
+                .rsplit_once('.')
+                .map_or(name.as_str(), |(stem, _)| stem)
+                .to_string();
+            let used = state.snapshot.proposal.iter().any(|change| {
+                change.after.contains(&name)
+                    || [format!("{stem}}}"), format!("{stem},"), format!("{stem}]")]
+                        .iter()
+                        .any(|form| change.after.contains(form))
+            });
+            used.then_some((name, bytes))
+        })
+        .collect()
+}
+
 /// Archivos de texto de la copia que el agente cambió o creó.
 fn proposal(state: &State) -> Vec<Change> {
     let mut changes = Vec::new();
@@ -518,20 +568,21 @@ fn proposal(state: &State) -> Vec<Change> {
             });
         }
     }
-    // Archivos nuevos de texto en la raíz de la copia (p. ej. una bibliografía).
-    if let Ok(entries) = fs::read_dir(&state.work) {
-        for entry in entries.flatten() {
-            let name = entry.file_name().to_string_lossy().into_owned();
-            if is_text(&name)
-                && !state.base.contains_key(&name)
-                && let Ok(after) = fs::read_to_string(entry.path())
-            {
-                changes.push(Change {
-                    name,
-                    before: String::new(),
-                    after,
-                });
-            }
+    // Archivos nuevos de texto (p. ej. una bibliografía o una tabla generada); los adjuntos no.
+    let mut names = Vec::new();
+    files_in(&state.work, &state.work, &mut names);
+    names.sort();
+    for name in names {
+        if is_text(&name)
+            && !state.base.contains_key(&name)
+            && !name.starts_with(&format!("{ATTACHMENTS}/"))
+            && let Ok(after) = fs::read_to_string(state.work.join(&name))
+        {
+            changes.push(Change {
+                name,
+                before: String::new(),
+                after,
+            });
         }
     }
     changes
@@ -611,6 +662,7 @@ fn handle(state: &mut State, event: ChatEvent) -> Option<(String, PermissionRepl
             id: entry.request_id.clone(),
             permission: entry.permission.clone(),
             file: entry.file(),
+            detail: entry.diff.clone(),
         })
         .collect();
     None
@@ -659,10 +711,14 @@ fn lines(conversation: &Conversation) -> Vec<Line> {
             for part in &message.parts {
                 match part {
                     Part::Text { text: part, .. } => text.push_str(part),
-                    Part::Tool(call) => tools.push(if call.summary.is_empty() {
-                        call.name.clone()
-                    } else {
-                        call.summary.clone()
+                    Part::Tool(call) => tools.push(match call.state {
+                        SpikeToolState::Pending | SpikeToolState::Running => {
+                            format!("{}…", tool_doing(&call.name))
+                        }
+                        SpikeToolState::Error => {
+                            format!("No ha podido {}", tool_doing(&call.name).to_lowercase())
+                        }
+                        SpikeToolState::Completed => tool_label(&call.name, &call.summary),
                     }),
                     _ => {}
                 }
@@ -682,6 +738,57 @@ fn lines(conversation: &Conversation) -> Vec<Line> {
             }
         })
         .collect()
+}
+
+/// Lo que hizo una herramienta, en palabras.
+fn tool_label(name: &str, summary: &str) -> String {
+    let summary = summary.trim();
+    let what = match name {
+        "list" => return "Ha mirado los archivos".into(),
+        "read" => "Ha leído",
+        "search" => "Ha buscado",
+        "edit" | "write" => "Ha cambiado",
+        "compile" => return "Ha compilado el documento".into(),
+        "view_page" => return "Ha mirado cómo queda la página".into(),
+        "view_pdf" => "Ha mirado",
+        "python" => return "Ha ejecutado un script de Python".into(),
+        "log" => return "Ha leído el registro de la compilación".into(),
+        "kpsewhich" => "Ha buscado el paquete",
+        "tlmgr_install" => "Ha instalado el paquete",
+        "skill" => return "Ha consultado una guía de LaTeX".into(),
+        _ => {
+            return if summary.is_empty() {
+                name.into()
+            } else {
+                summary.into()
+            };
+        }
+    };
+    if summary.is_empty() || summary == "." {
+        what.into()
+    } else {
+        format!("{what} {summary}")
+    }
+}
+
+/// Lo que está haciendo (o intentó) una herramienta.
+fn tool_doing(name: &str) -> String {
+    match name {
+        "list" => "Mirar los archivos",
+        "read" => "Leer",
+        "search" => "Buscar",
+        "edit" | "write" => "Cambiar el documento",
+        "compile" => "Compilar el documento",
+        "view_page" => "Mirar cómo queda la página",
+        "view_pdf" => "Mirar el PDF",
+        "python" => "Ejecutar un script de Python",
+        "log" => "Leer el registro de la compilación",
+        "kpsewhich" => "Buscar el paquete",
+        "tlmgr_install" => "Instalar el paquete",
+        "skill" => "Consultar una guía de LaTeX",
+        other => other,
+    }
+    .into()
 }
 
 fn fake_turn(state: &mut State, text: &str) {
@@ -768,6 +875,7 @@ mod tests {
             base: BTreeMap::new(),
             work: work.clone(),
             attachments: BTreeMap::new(),
+            originals: BTreeMap::new(),
         };
         refresh(
             &mut state,
@@ -786,7 +894,32 @@ mod tests {
         assert_eq!(changes[0].after, "Hola mundo\n");
         assert_eq!(changes[1].name, "referencias.bib");
         assert!(changes[1].before.is_empty());
+
+        // Una figura que generó el agente y usa la propuesta pasa al documento; la que ya
+        // estaba igual, o una que nadie usa, no.
+        fs::create_dir_all(work.join("figuras")).unwrap();
+        fs::write(work.join("figuras/grafica.pdf"), b"%PDF").unwrap();
+        fs::write(work.join("figuras/sobra.png"), b"x").unwrap();
+        fs::write(
+            work.join("main.tex"),
+            "\\includegraphics{figuras/grafica}\n\\includegraphics{figuras/a.png}\n",
+        )
+        .unwrap();
+        state.snapshot.proposal = proposal(&state);
+        let adopted: Vec<String> = adoptable(&state)
+            .into_iter()
+            .map(|(name, _)| name)
+            .collect();
+        assert_eq!(adopted, ["figuras/grafica.pdf"]);
         let _ = fs::remove_dir_all(work);
+    }
+
+    #[test]
+    fn las_herramientas_se_cuentan_en_palabras() {
+        assert_eq!(tool_label("list", "."), "Ha mirado los archivos");
+        assert_eq!(tool_label("read", "main.tex"), "Ha leído main.tex");
+        assert_eq!(tool_label("python", ""), "Ha ejecutado un script de Python");
+        assert_eq!(tool_doing("python"), "Ejecutar un script de Python");
     }
 
     #[test]

@@ -416,13 +416,14 @@ kbd { font: 12px "Segoe UI Variable Text", "Segoe UI"; color: var(--muted); }
 .assistant-message { align-self: flex-start; max-width: 92%; padding: 8px 10px; border-radius: 8px; background: var(--card); border: 1px solid var(--line); }
 .assistant-message.user { align-self: flex-end; background: var(--sel); border-color: transparent; }
 .assistant-text { white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
-.assistant-tools { margin: 6px 0 0; padding-left: 16px; color: var(--muted); font-size: 12px; }
+.assistant-tools { display: flex; flex-wrap: wrap; gap: 2px 12px; margin: 6px 0 0; padding: 0; list-style: none; color: var(--muted); font-size: 12px; }
 .assistant-error { color: #c50f1f; margin: 4px 0; }
 .assistant-suggestions { display: flex; flex-direction: column; gap: 6px; align-items: stretch; }
 .assistant-suggestions .fui-Button { justify-content: flex-start; text-align: left; }
 .assistant-card { display: flex; flex-direction: column; gap: 8px; padding: 10px; border-radius: 8px; background: var(--card); border: 1px solid var(--line); }
 .assistant-card p { margin: 0; }
-.assistant-actions { display: flex; gap: 6px; }
+.assistant-script { margin: 0; max-height: 240px; overflow: auto; padding: 8px; border-radius: 6px; background: var(--code-bg, rgba(127,127,127,.1)); font: 12px/1.45 Consolas, "Cascadia Mono", monospace; white-space: pre; }
+.assistant-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .assistant-diff small { color: var(--muted); }
 .assistant-diff pre { margin: 4px 0 0; max-height: 320px; overflow: auto; font: 12px/18px "Cascadia Code", Consolas, monospace; background: var(--code); border-radius: 6px; padding: 6px 0; }
 .assistant-diff pre span { display: block; padding: 0 8px; white-space: pre-wrap; overflow-wrap: anywhere; }

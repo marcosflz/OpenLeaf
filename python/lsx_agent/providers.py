@@ -467,7 +467,10 @@ def build_model(provider: str, model: str, secrets: Secrets) -> BaseLlm:
     if spec.backend == "claude-code":
         # Las variables que facturarían por API se quitan solo del proceso hijo.
         os.environ.setdefault("CLAUDE_CODE_ENV_POLICY", "scrub")
-        return ModelRouter(provider="claude-code", model="" if model == "default" else model)
+        # Con visión: la CLI recibe también las imágenes del turno (ver `vision`).
+        from .vision import claude_code_class
+
+        return claude_code_class()(model="" if model == "default" else model, timeout=300.0)
     if spec.backend == "chatgpt":
         from . import chatgpt
 

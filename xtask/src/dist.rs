@@ -115,7 +115,7 @@ pub fn run(args: &[String]) {
     // `xtask` es una herramienta de desarrollo: no viaja.
     // Agente LaTeX: Python embebido + nas-adk + paquete `lsx_agent`. El paquete
     // se copia del repo (`python/lsx_agent`) para no empaquetar una copia vieja.
-    for dir in ["python", "lib"] {
+    for dir in ["python", "lib", "uv"] {
         copy_dir(
             &repo.join("agent").join(dir),
             &app_dir.join("agent").join(dir),

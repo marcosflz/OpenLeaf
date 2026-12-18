@@ -166,7 +166,7 @@ export const api = {
   assistantDetach: (id: string, name: string) => invoke<void>("assistant_detach", { id, name }),
   /** Copia al documento los adjuntos que usa la propuesta. */
   assistantAdopt: (id: string) => invoke<string[]>("assistant_adopt", { id }),
-  assistantDo: (id: string, action: "abort" | "new" | "settle" | "model" | "allow" | "deny", value?: string) =>
+  assistantDo: (id: string, action: "abort" | "new" | "settle" | "model" | "allow" | "always" | "deny", value?: string) =>
     invoke<void>("assistant_do", { id, action, value }),
   openTerminal: (id: string) => invoke<void>("open_terminal", { id }),
   aiProviders: () => invoke<AiProviders>("ai_providers"),
@@ -223,7 +223,7 @@ export interface Assistant {
   model: string | null;
   models: { id: string; name: string }[];
   messages: { user: boolean; text: string; attachments: string[]; tools: string[]; error: string | null }[];
-  permissions: { id: string; permission: string; file: string }[];
+  permissions: { id: string; permission: string; file: string; detail: string | null }[];
   /** Cambios del agente pendientes de revisar. */
   proposal: { name: string; before: string; after: string }[];
 }

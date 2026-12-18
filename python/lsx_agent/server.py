@@ -9,7 +9,6 @@ y ``session.*`` mientras avanzan.
 from __future__ import annotations
 
 import asyncio
-import base64
 import json
 import logging
 import sys
@@ -23,7 +22,6 @@ from nas.adk import Agent, Runner
 from nas.adk.core.callbacks import BaseCallback
 from nas.adk.core.events.event import Event
 from nas.adk.core.interrupts import ResumeEntry, ToolDecision
-from nas.adk.models import UserImages
 from nas.adk.models.base_llm import BaseLlm
 from nas.adk.sessions.sqlite_session_service import SQLiteSessionService
 from nas.adk.version import __version__ as nas_version
@@ -31,7 +29,8 @@ from nas.adk.version import __version__ as nas_version
 from . import __version__, prompts, providers
 from .protocol import Transport
 from .store import Store, now_ms
-from .tools import WRITE_TOOLS, Workspace, build_tools, unified_diff
+from .tools import ASK_TOOLS, WRITE_TOOLS, Workspace, build_tools, unified_diff
+from .vision import TurnImages, load_attachments
 
 log = logging.getLogger("lsx_agent")
 
@@ -45,35 +44,6 @@ ModelFactory = Callable[[str, str], BaseLlm]
 
 def new_id(prefix: str) -> str:
     return f"{prefix}_{uuid.uuid4().hex[:20]}"
-
-
-# Imágenes que se pasan al modelo y su tipo. Los proveedores rechazan las de más de 5 MB.
-IMAGE_TYPES = {
-    ".png": "image/png",
-    ".jpg": "image/jpeg",
-    ".jpeg": "image/jpeg",
-    ".gif": "image/gif",
-    ".webp": "image/webp",
-}
-MAX_IMAGE_BYTES = 5 * 1024 * 1024
-
-
-def load_images(root: Path, paths: list[str]) -> list[dict[str, str]]:
-    """Lee las imágenes adjuntas; descarta las que salen de ``root``, no son imágenes o pesan
-    demasiado."""
-    base = root.resolve()
-    images: list[dict[str, str]] = []
-    for relative in paths:
-        path = (base / relative).resolve()
-        media_type = IMAGE_TYPES.get(path.suffix.lower())
-        if media_type is None or not path.is_relative_to(base) or not path.is_file():
-            continue
-        data = path.read_bytes()
-        if len(data) > MAX_IMAGE_BYTES:
-            log.warning("imagen adjunta demasiado grande: %s", relative)
-            continue
-        images.append({"media_type": media_type, "data": base64.b64encode(data).decode()})
-    return images
 
 
 @dataclass
@@ -105,6 +75,18 @@ class PermissionPolicy(BaseCallback):
     async def before_tool_call(
         self, tool_name: str, args: dict[str, Any], tool_call_id: str = ""
     ) -> ToolDecision | None:
+        if tool_name in ASK_TOOLS:
+            if tool_name in self.server.always.get(self.turn.session_id, set()):
+                return None
+            packages = ", ".join(args.get("packages") or []) or "ninguno"
+            return ToolDecision.interrupt(
+                "approval",
+                {
+                    "permission": tool_name,
+                    "path": f"script de Python (paquetes: {packages})",
+                    "diff": str(args.get("script", "")),
+                },
+            )
         if tool_name not in WRITE_TOOLS:
             return None
         ws = self.turn.workspace
@@ -134,6 +116,7 @@ class AgentServer:
     ) -> None:
         self.transport = transport
         data_dir.mkdir(parents=True, exist_ok=True)
+        self.data_dir = data_dir
         self.store = Store(data_dir / "transcript.db")
         self.history = SQLiteSessionService(str(data_dir / "history.db"))
         self.secrets = secrets
@@ -259,8 +242,9 @@ class AgentServer:
         agent: str = "build",
         images: list[str] | None = None,
     ) -> bool:
-        """``images``: rutas, dentro de la carpeta de la sesión, de las imágenes que adjuntó la
-        persona. El modelo las ve junto al mensaje si tiene visión."""
+        """``images``: rutas, dentro de la carpeta de la sesión, de las imágenes y PDF que adjuntó
+        la persona. El modelo las ve junto al mensaje si tiene visión (de un PDF, las primeras
+        páginas)."""
         session = self._session(id)
         self._ensure_idle(id)
         if not model or not model.get("providerID") or not model.get("modelID"):
@@ -278,7 +262,7 @@ class AgentServer:
             workspace=workspace,
             provider_id=model["providerID"],
             model_id=model["modelID"],
-            images=load_images(Path(session.directory), images or []),
+            images=load_attachments(Path(session.directory), images or []),
         )
         self.turns[id] = turn
         turn.task = asyncio.create_task(self._run_turn(turn, text, agent))
@@ -340,16 +324,22 @@ class AgentServer:
         self._maybe_title(session_id, text)
         error: str | None = None
         try:
-            model = self._model(turn.provider_id, turn.model_id)
-            if turn.images:
-                # nas-adk añade las imágenes al mensaje del turno; sin visión, el modelo lo dice.
-                model = UserImages(inner=model, text=text, images=turn.images)
+            # Las imágenes del turno (adjuntos y páginas que muestran las tools) van al modelo
+            # en cada llamada; sin visión, el modelo lo sabe y lo dice.
+            model = TurnImages(
+                inner=self._model(turn.provider_id, turn.model_id), text=text, images=turn.images
+            )
             project_notes = turn.workspace.root / "AGENTS.md"
             agent = Agent(
                 name="latex",
                 model=model,
                 instruction=prompts.instruction(agent_name, project_notes),
-                tools=build_tools(turn.workspace, read_only=agent_name == "ask"),
+                tools=build_tools(
+                    turn.workspace,
+                    read_only=agent_name == "ask",
+                    show=model.show,
+                    python_dir=self.data_dir / "python",
+                ),
             )
             runner = Runner(
                 app_name=APP_NAME,
@@ -521,7 +511,8 @@ class AgentServer:
                 # Llamada que quedó pendiente detrás de otra interrupción: se reintenta.
                 entries.append(ResumeEntry(call_id, "approved"))
                 continue
-            if "edit" in self.always.get(turn.session_id, set()):
+            kind = str(payload.get("permission", "edit"))
+            if kind in self.always.get(turn.session_id, set()):
                 entries.append(ResumeEntry(call_id, "approved"))
                 continue
             future: asyncio.Future[str] = loop.create_future()
@@ -551,11 +542,14 @@ class AgentServer:
                 },
             )
             if reply == "always":
-                self.always.setdefault(turn.session_id, set()).add("edit")
+                self.always.setdefault(turn.session_id, set()).add(kind)
             if reply == "reject":
-                entries.append(
-                    ResumeEntry(call_id, "denied", reason="La persona rechazó el cambio")
+                reason = (
+                    "La persona no dejó ejecutar el script"
+                    if kind == "python"
+                    else "La persona rechazó el cambio"
                 )
+                entries.append(ResumeEntry(call_id, "denied", reason=reason))
             else:
                 entries.append(ResumeEntry(call_id, "approved"))
         return entries
