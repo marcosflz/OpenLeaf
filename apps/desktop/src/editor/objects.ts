@@ -304,6 +304,27 @@ export function parseFigure(latex: string): Figure | null {
   };
 }
 
+/**
+ * Figura o tabla sin flotar, para un cuadro de texto: ahí LaTeX no admite flotantes ni su
+ * título numerado. El título se devuelve aparte o, con `keep`, queda como texto debajo.
+ */
+export function unfloat(latex: string, keep = false): { latex: string; caption: string } {
+  const text = latex.trim();
+  if (!/^\\begin\{(figure|table)\*?\}/.test(text)) return { latex, caption: "" };
+  const found = argument(text, "caption");
+  let out = text;
+  for (const name of ["caption", "label"]) {
+    const part = argument(out, name);
+    if (part) out = out.slice(0, part.start) + out.slice(part.end);
+  }
+  out = out
+    .replace(/\\(begin|end)\{(figure|table)\*?\}(\[[^\]]*\])?/g, "\\$1{center}")
+    .replace(/\\centering(?![a-zA-Z])\s*/g, "")
+    .replace(/\n\s*\n/g, "\n");
+  if (keep && found) out = out.replace(/\\end\{center\}$/, () => `\\par ${found.value}\n\\end{center}`);
+  return { latex: out, caption: found ? captionOf(text) : "" };
+}
+
 // ── Ecuaciones ────────────────────────────────────────────────────────────────────────────
 
 export interface Equation {

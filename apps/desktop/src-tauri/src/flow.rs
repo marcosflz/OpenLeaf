@@ -118,7 +118,7 @@ pub struct Place {
     pub words: Vec<Words>,
     /// Sangría de la primera línea.
     pub indent: f32,
-    /// Solo en bloques protegidos: qué parte del PDF ocupan.
+    /// Bloques protegidos, columnas y cuadros: qué parte del PDF ocupan.
     pub areas: Vec<Area>,
     /// Figura o tabla que LaTeX puede llevar a otro sitio.
     pub floating: bool,
@@ -279,7 +279,7 @@ fn record(text: &str) -> Option<Record> {
 }
 
 fn compose(metrics: Metrics, synctex: &str, parts: &[Part]) -> Flow {
-    let (sheets, lines) = scan(&metrics, synctex);
+    let (sheets, lines, frames) = scan(&metrics, synctex);
     let mut flow = Flow {
         places: Vec::new(),
         sheets,
@@ -297,6 +297,7 @@ fn compose(metrics: Metrics, synctex: &str, parts: &[Part]) -> Flow {
                 LeafKind::Title => "title",
                 LeafKind::Raw => "raw",
                 LeafKind::Box => "box",
+                LeafKind::Frame => "text_box",
             },
             lines: Vec::new(),
             words: Vec::new(),
@@ -306,11 +307,24 @@ fn compose(metrics: Metrics, synctex: &str, parts: &[Part]) -> Flow {
         })
         .collect();
     assign(&mut flow, &lines, parts);
+    for (place, part) in flow.places.iter_mut().zip(parts) {
+        if part.kind == LeafKind::Frame {
+            // `\end{cuadrotexto}` es la línea que lo coloca; la primera puede cerrar otra hoja.
+            let found = frames.iter().find(|(line, _)| *line == part.last);
+            place.areas = found.map(|(_, area)| *area).into_iter().collect();
+        }
+    }
     flow
 }
 
-/// Cajas de texto y líneas de cada hoja.
-fn scan(metrics: &Metrics, synctex: &str) -> (Vec<Sheet>, Vec<Line>) {
+/// Lo que hay fuera de la caja de texto, por línea del `.tex`.
+type Outside = Vec<(u32, Area)>;
+
+/// Cajas de texto y líneas de cada hoja, y lo que ocupa cada línea del `.tex` fuera de ellas.
+fn scan(metrics: &Metrics, synctex: &str) -> (Vec<Sheet>, Vec<Line>, Outside) {
+    let mut outside: Outside = Vec::new();
+    // Ya se encontró la caja de texto de la hoja: un cuadro puede medir lo mismo.
+    let mut seen = false;
     let mut sheets: Vec<Sheet> = Vec::new();
     let mut lines = Vec::new();
     let mut depth = 0usize;
@@ -335,7 +349,7 @@ fn scan(metrics: &Metrics, synctex: &str) -> (Vec<Sheet>, Vec<Line>) {
                     top: 0.0,
                     bottom: 0.0,
                 }));
-                (depth, body, open) = (0, None, None);
+                (depth, body, open, seen) = (0, None, None, false);
                 votes.clear();
                 continue;
             }
@@ -417,16 +431,33 @@ fn scan(metrics: &Metrics, synctex: &str) -> (Vec<Sheet>, Vec<Line>) {
         let (top, bottom) = (found.y - found.height, found.y + found.depth);
         if body.is_none() {
             if kind == b'['
+                && !seen
                 && (bottom - top - metrics.height).abs() < 1.5
                 && found.width > metrics.width - 1.0
             {
                 body = Some(depth);
+                seen = true;
                 if let Some(sheet) = sheets.last_mut() {
                     *sheet = Sheet {
                         left: found.x,
                         top,
                         bottom,
                     };
+                }
+            } else if found.main && matches!(kind, b'[' | b'(') {
+                let area = Area {
+                    page: sheets.len().saturating_sub(1) as u32,
+                    left: found.x,
+                    top,
+                    right: found.x + found.width,
+                    bottom,
+                };
+                if found.width > 0.5 && bottom - top > 0.5 {
+                    match outside.iter_mut().find(|(line, _)| *line == found.line) {
+                        Some((_, old)) if old.page == area.page => *old = join(*old, area),
+                        Some(_) => {}
+                        None => outside.push((found.line, area)),
+                    }
                 }
             }
         } else if kind == b'(' {
@@ -451,7 +482,17 @@ fn scan(metrics: &Metrics, synctex: &str) -> (Vec<Sheet>, Vec<Line>) {
         }
     }
     settle_formulas(&mut lines);
-    (sheets, lines)
+    (sheets, lines, outside)
+}
+
+fn join(a: Area, b: Area) -> Area {
+    Area {
+        page: a.page,
+        left: a.left.min(b.left),
+        top: a.top.min(b.top),
+        right: a.right.max(b.right),
+        bottom: a.bottom.max(b.bottom),
+    }
 }
 
 /// TeX descarta la apertura de una fórmula que cae al empezar la línea: solo queda su cierre.
@@ -472,8 +513,11 @@ fn settle_formulas(lines: &mut [Line]) {
 /// Reparte las líneas impresas entre las partes del documento.
 fn assign(flow: &mut Flow, lines: &[Line], parts: &[Part]) {
     // Lo protegido y las filas de columnas ocupan un área; no se siguen línea a línea.
-    let text = |part: &Part| !matches!(part.kind, LeafKind::Raw | LeafKind::Box);
-    let contains = |part: &Part, line: u32| (part.first..=part.last).contains(&line);
+    let text = |part: &Part| !matches!(part.kind, LeafKind::Raw | LeafKind::Box | LeafKind::Frame);
+    // Un cuadro no está en el texto: lo que se imprime en sus líneas es del párrafo anterior.
+    let contains = |part: &Part, line: u32| {
+        part.kind != LeafKind::Frame && (part.first..=part.last).contains(&line)
+    };
     let mut current: Option<usize> = None;
     let mut notes: Option<u32> = None; // hoja en la que ya empezaron las notas al pie
     for line in lines {
@@ -670,6 +714,41 @@ mod tests {
         assert_eq!(flow.places[3].areas[0].page, 0);
         assert_eq!(flow.sheets[0].bottom.round(), 179.0);
         assert_eq!(flow.sheets[1].bottom.round(), 200.0);
+    }
+
+    #[test]
+    fn los_cuadros_de_texto_se_situan_en_su_hoja() {
+        let source = "\\begin{document}\nUno.\n\n\\begin{cuadrotexto}(2cm,3cm){6cm}{4cm}\n\
+            Dentro.\n\\end{cuadrotexto}\n\nDos.\n\\end{document}";
+        let document = Document::parse(source).expect("documento");
+        // Fuera de la caja de texto, tras ella, y tan alto como ella.
+        let frame = format!(
+            "(1,6:{},{}:{},{},0\n(1,5:{},{}:{},{},0\n)\n)\n]\n}}2\n",
+            sp(57.0),
+            sp(150.0),
+            sp(370.0),
+            sp(100.0),
+            sp(60.0),
+            sp(140.0),
+            sp(100.0),
+            sp(8.0),
+        );
+        let second = page(&[printed(1, 8, 110.0)]);
+        let second = second.strip_suffix("]\n}1\n").expect("fin de hoja");
+        let synctex = format!(
+            "\nContent:\n{}{second}{frame}",
+            page(&[printed(1, 2, 110.0)])
+        );
+        let metrics = Metrics::read(LOG).expect("medidas");
+        let flow = compose(metrics, &synctex, &parts(&document));
+        let lines: Vec<usize> = flow.places.iter().map(|place| place.lines.len()).collect();
+        assert_eq!(lines, [1, 0, 1]);
+        let area = flow.places[1].areas[0];
+        assert_eq!(
+            (area.page, area.left.round(), area.top.round()),
+            (1, 57.0, 50.0)
+        );
+        assert_eq!(flow.sheets[1].left.round(), 118.0);
     }
 
     #[test]

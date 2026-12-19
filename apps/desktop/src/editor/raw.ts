@@ -6,7 +6,7 @@ import { type Picture, pictureOf } from "./flow";
 import { PX } from "./sizes";
 import { formula } from "./formula";
 import { fileUrl } from "../api";
-import { parseFrame, parseImage, parseLink } from "./objects";
+import { parseFrame, parseImage, parseLink, parseTable } from "./objects";
 
 const TODAY = new Intl.DateTimeFormat("es-ES", { dateStyle: "long" });
 
@@ -148,6 +148,27 @@ function drawImage(dom: HTMLElement, latex: string, block: boolean): boolean {
   return true;
 }
 
+/** Dibuja una tabla sencilla donde no hay recorte del PDF: en un cuadro o recién puesta. */
+function drawTable(dom: HTMLElement, latex: string): boolean {
+  const table = parseTable(latex);
+  if (!table) return false;
+  dom.className = "real-table";
+  dom.title = "Doble clic para editar la tabla";
+  if (table.caption) dom.appendChild(document.createElement("small")).textContent = table.caption;
+  const grid = dom.appendChild(document.createElement("table"));
+  if (table.borders) grid.className = "ruled";
+  table.rows.forEach((cells, i) => {
+    const row = grid.insertRow();
+    cells.forEach((text, j) => {
+      const cell = row.insertCell();
+      cell.textContent = text;
+      cell.style.textAlign = { l: "left", c: "center", r: "right" }[table.align[j]];
+      if (table.header && i === 0) cell.style.fontWeight = "700";
+    });
+  });
+  return true;
+}
+
 function drawCode(dom: HTMLElement, text: string, block: boolean): void {
   if (!block) {
     dom.className = "code-chip";
@@ -238,7 +259,7 @@ function draw(dom: HTMLElement, latex: string, block: boolean): void {
     note.textContent = "Se completa en la vista de impresión";
     return;
   }
-  if (!drawImage(dom, text, true) && !drawFrame(dom, text)) drawCode(dom, text, true);
+  if (!drawImage(dom, text, true) && !drawFrame(dom, text) && !drawTable(dom, text)) drawCode(dom, text, true);
 }
 
 /** Aspecto real: el trozo del PDF que ocupa el bloque. */

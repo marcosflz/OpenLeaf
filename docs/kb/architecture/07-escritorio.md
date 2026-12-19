@@ -2,13 +2,14 @@
 id: kb/architecture/escritorio
 title: Aplicación de escritorio (Tauri)
 status: draft
-updated: 2026-12-18
+updated: 2026-12-19
 source:
   - apps/desktop/src-tauri/src/main.rs
   - apps/desktop/src-tauri/src/session.rs
   - apps/desktop/src-tauri/src/package.rs
   - apps/desktop/src-tauri/src/flow.rs
   - apps/desktop/src/editor/flow.ts
+  - apps/desktop/src/editor/boxes.ts
   - apps/desktop/src-tauri/src/spell.rs
   - apps/desktop/src/editor/paste.ts
   - apps/desktop/src/ui/CodeEditor.tsx
@@ -123,6 +124,22 @@ estimación de `Layout::read`.
 - Las instrucciones del agente (`prompts.EDITABLE`) le piden plantillas que se puedan editar
   así: diseño en el preámbulo (`titlesec`, `xcolor`, `enumitem`), un cuerpo solo con lo que la
   página reconoce, columnas con `minipage` y nada de macros propias en el cuerpo.
+
+## Cuadros de texto
+
+- `\begin{cuadrotexto}(x,y){ancho}{alto}[relleno][borde]` (`model::FRAME`), solo en el primer
+  nivel del cuerpo; en otro sitio o con otros argumentos queda protegido. En la página es el
+  nodo `text_box`, que guarda los argumentos tal cual.
+- El entorno lo define `emit::FRAMES` en el bloque del editor. Se dibuja con el gancho
+  `shipout/foreground`: no ocupa sitio en el texto. El alto es un mínimo. Otro gancho imprime
+  las hojas que solo tienen cuadros. Necesita un LaTeX de 2021 o posterior.
+- Un cuadro sale en la hoja que LaTeX está componiendo al llegar a él. Por eso la página lo
+  escribe detrás del último bloque que cabe en su hoja (`boxes.ts`, `anchor`).
+- La hoja la confirma SyncTeX (`LeafKind::Frame`, por la línea de `\end`); el sitio exacto sale
+  de los argumentos. Los recortes del PDF bajo el texto tapan los cuadros (`views.tsx`,
+  `withoutBoxes`) para que no se vean dos veces al moverlos.
+- Retroceso, Supr y las flechas desde el texto pasan por encima de ellos (`overBoxes`).
+- No apartan el texto de la hoja: van encima, como «Delante del texto» en Word.
 
 ## Código y asistente
 

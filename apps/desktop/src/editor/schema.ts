@@ -29,7 +29,7 @@ const ALIGNS = ["left", "center", "right"];
 export const schema = new Schema({
   nodes: {
     doc: {
-      content: "(block | abstract | title_block)+",
+      content: "(block | abstract | title_block | text_box)+",
       // Ajustes del preámbulo; `null` si el documento los fija de otra forma.
       attrs: {
         language: { default: null },
@@ -156,6 +156,17 @@ export const schema = new Schema({
         },
         0,
       ],
+    },
+    // Cuadro de texto (`cuadrotexto`): su sitio en la hoja lo pone `box-view.ts`.
+    text_box: {
+      attrs: { args: { default: "(2cm,2cm){6cm}{3cm}" } },
+      content: "block+",
+      isolating: true,
+      defining: true,
+      parseDOM: [
+        { tag: "div.text-box[data-box]", getAttrs: (dom) => ({ args: dom.dataset.box }) },
+      ],
+      toDOM: (node): DOMOutputSpec => ["div", { class: "text-box still", "data-box": node.attrs.args }, 0],
     },
     raw_block: {
       attrs: { latex: { default: "" } },

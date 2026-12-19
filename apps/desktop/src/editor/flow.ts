@@ -37,9 +37,18 @@ interface Mark {
   /** Altura absoluta: figuras que LaTeX lleva a otro sitio. */
   top?: number;
   silent?: boolean;
+  /** Solo cuadros de texto: su hoja. El sitio exacto lo dicen sus medidas. */
+  corner?: Corner;
   picture?: Picture;
   /** Alto con el que el párrafo se puede dejar sin pintar cuando queda lejos (`showNear`). */
   far?: number;
+}
+
+/** Esquina superior izquierda de una hoja, en píxeles sin zoom desde el comienzo del texto. */
+export interface Corner {
+  sheet: number;
+  left: number;
+  top: number;
 }
 
 /** Salto de hoja dentro de un párrafo. */
@@ -114,7 +123,7 @@ export interface Leaf {
 }
 
 /** Párrafo que no deja rastro en el LaTeX. Un espacio duro sí cuenta. */
-function isBlank(node: Node): boolean {
+export function isBlank(node: Node): boolean {
   let blank = node.type.name === "paragraph";
   node.forEach((child) => {
     if (!child.isText || /\S|\u00a0/.test(child.text!)) blank = false;
@@ -145,6 +154,7 @@ export function leaves(doc: Node): Leaf[] {
     else if (node.type.name === "raw_block") push("raw");
     // Las columnas se colocan enteras, como en `Document::leaves`.
     else if (node.type.name === "columns") push("box");
+    else if (node.type.name === "text_box") push("text_box");
     else if (node.isTextblock) {
       push(isBlank(node) && !printed.has(pos) ? "empty" : (node.type.name as Leaf["kind"]));
     } else {
@@ -179,6 +189,9 @@ function decorations(doc: Node, { marks, lines, gaps }: Parts): Decoration[] {
   const out = marks.flatMap((mark) => {
     const node = doc.nodeAt(mark.pos);
     if (!node?.isBlock) return [];
+    if (mark.corner) {
+      return [Decoration.node(mark.pos, mark.pos + node.nodeSize, {}, { corner: mark.corner })];
+    }
     const style = [
       mark.margin !== undefined && `margin-top:${px(mark.margin)}`,
       mark.indent !== undefined && `text-indent:${px(mark.indent)}`,
@@ -524,6 +537,7 @@ export function place(view: EditorView, sheets: Sheets): boolean {
   const line = layoutUnit(flow.metrics.line * PX);
   geometries.set(view, {
     areas: areas.map((sheet, i) => [at([i, sheet.top]), at([i, sheet.bottom])]),
+    corners: areas.map((sheet, i) => ({ sheet: i, left: -sheet.left * PX, top: tops[i] - origin })),
     step: heights[heights.length - 1] + SHEET_GAP,
   });
   view.dom.closest(".page")?.querySelectorAll(".sheet-back.provisional").forEach((sheet) => sheet.remove());
@@ -627,6 +641,14 @@ export function place(view: EditorView, sheets: Sheets): boolean {
 
   for (const item of items) {
     const { leaf, place, dom, line, lead } = item;
+    if (leaf.kind === "text_box") {
+      // Fuera del texto: no empuja ni ocupa.
+      const corner = place?.areas.length
+        ? cornerOf(view, place.areas[0].page)
+        : old.marks.find((mark) => mark.pos === leaf.pos)?.corner;
+      if (corner) mark(leaf.pos, { corner });
+      continue;
+    }
     if (!place) {
       put(leaf.unit, null, item.height, page);
       continue;
@@ -920,6 +942,7 @@ export function holdSheets(view: EditorView): void {
 /** Zona de texto de cada hoja, en píxeles desde el comienzo del texto, según la última compilación. */
 interface Geometry {
   areas: [top: number, bottom: number][];
+  corners: Corner[];
   /** Distancia entre hojas seguidas: la de las hojas provisionales. */
   step: number;
 }
@@ -932,6 +955,48 @@ function area(geometry: Geometry, index: number): [number, number] {
   if (index <= last) return areas[index];
   const shift = (index - last) * step;
   return [areas[last][0] + shift, areas[last][1] + shift];
+}
+
+/** Esquina de una hoja, también de las que aún no ha creado LaTeX. */
+export function cornerOf(view: EditorView, sheet: number): Corner | null {
+  const geometry = geometries.get(view);
+  if (!geometry) return null;
+  const last = geometry.corners[geometry.corners.length - 1];
+  if (sheet <= last.sheet) return geometry.corners[sheet];
+  return { sheet, left: last.left, top: last.top + (sheet - last.sheet) * geometry.step };
+}
+
+/** Alturas entre las que va el texto de una hoja. */
+export function textZone(view: EditorView, sheet: number): { top: number; bottom: number } {
+  const geometry = geometries.get(view);
+  if (geometry) {
+    const [top, bottom] = area(geometry, sheet);
+    return { top, bottom };
+  }
+  // Sin compilar aún: márgenes iguales arriba y abajo.
+  const page = view.dom.closest<HTMLElement>(".page");
+  const height = page?.querySelector<HTMLElement>(".sheet-back")?.offsetHeight ?? 1123;
+  return { top: 0, bottom: height - 2 * (page ? Number.parseFloat(getComputedStyle(page).paddingTop) : 0) };
+}
+
+/** Enseña hojas en blanco hasta `count`, a la espera de la compilación. */
+export function addSheets(view: EditorView, count: number): void {
+  const geometry = geometries.get(view);
+  if (geometry) provisionalSheets(view, geometry, count);
+}
+
+/** Dice en qué hoja están unos cuadros recién puestos, hasta que lo confirme LaTeX. */
+export function assignSheets(view: EditorView, boxes: { pos: number; sheet: number }[]): void {
+  const state = key.getState(view.state);
+  if (!state) return;
+  const placed = boxes.flatMap(({ pos, sheet }) => {
+    const corner = cornerOf(view, sheet);
+    return corner ? [{ pos, corner }] : [];
+  });
+  if (!placed.length) return;
+  const marks = [...state.marks.filter((mark) => !placed.some(({ pos }) => pos === mark.pos)), ...placed];
+  const { height, lines, gaps } = state;
+  view.dispatch(view.state.tr.setMeta(key, { height, lines, marks, gaps }).setMeta("addToHistory", false));
 }
 
 /** Dibuja hojas en blanco hasta `count`, a la espera de que LaTeX las cree. */

@@ -115,6 +115,20 @@ export function pageStyle(layout: Layout, ready: Ready | null, zoom: number): CS
   } as CSSProperties;
 }
 
+/**
+ * Recorte que quita de un trozo de hoja los cuadros de texto del PDF: la página los dibuja
+ * ella, y al moverlos se verían dos veces.
+ */
+function withoutBoxes(ready: Ready, page: number, left: number, from: number, to: number): string | undefined {
+  const boxes = ready.flow?.places.filter(({ kind }) => kind === "text_box").flatMap(({ areas }) => areas);
+  const here = boxes?.filter((area) => area.page === page && area.bottom > from && area.top < to);
+  if (!here?.length) return undefined;
+  const rect = (x: number, y: number, right: number, bottom: number) =>
+    `M${x * PX} ${y * PX}H${right * PX}V${bottom * PX}H${x * PX}Z`;
+  const holes = here.map((a) => rect(a.left - left - 1, a.top - from - 1, a.right - left + 1, a.bottom - from + 1));
+  return `path(evenodd, "${rect(0, 0, 5000, to - from)}${holes.join("")}")`;
+}
+
 /** Hojas bajo el texto, con la cabecera, el número de página y las notas al pie del PDF. */
 export function SheetBacks({ ready, zoom }: { ready: Ready | null; zoom: number }) {
   if (!ready) {
@@ -152,7 +166,11 @@ export function SheetBacks({ ready, zoom }: { ready: Ready | null; zoom: number 
           <img
             alt=""
             loading="lazy"
-            style={{ top: (sheet.top - 1) * PX, height: (sheet.bottom - sheet.top + 2) * PX }}
+            style={{
+              top: (sheet.top - 1) * PX,
+              height: (sheet.bottom - sheet.top + 2) * PX,
+              clipPath: withoutBoxes(ready, i, 0, sheet.top - 1, sheet.bottom + 1),
+            }}
             src={bandsUrl(ready.generation, i, sheet.top, sheet.bottom)}
           />
         )}
@@ -161,7 +179,7 @@ export function SheetBacks({ ready, zoom }: { ready: Ready | null; zoom: number 
             key={from}
             alt=""
             loading="lazy"
-            style={{ top: from * PX, height: (to - from) * PX }}
+            style={{ top: from * PX, height: (to - from) * PX, clipPath: withoutBoxes(ready, i, 0, from, to) }}
             src={`${pageUrl(ready.generation, i, scale)}/0/${from.toFixed(1)}/${right.toFixed(1)}/${to.toFixed(1)}`}
           />
         ))}

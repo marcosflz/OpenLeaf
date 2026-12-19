@@ -2,7 +2,9 @@
 
 use std::ops::Range;
 
-use crate::model::{Align, Block, Inline, InlineKind, Marks, canonical_inlines};
+use crate::model::{
+    Align, Block, FRAME, Inline, InlineKind, Marks, canonical_inlines, frame_args, is_frame,
+};
 use crate::pm::is_size;
 use crate::scan;
 use crate::{Leaf, LeafKind};
@@ -169,6 +171,7 @@ impl Parser<'_> {
                     }
                     continue;
                 }
+                _ if crate::model::is_frame(block) => LeafKind::Frame,
                 Block::Raw(_) | Block::Box { .. } => LeafKind::Raw,
                 Block::List { .. } | Block::Quote(_) | Block::Abstract(_) => {
                     let Some((name, start)) = scan::environment(self.s, range.start, "begin")
@@ -354,6 +357,21 @@ impl Parser<'_> {
                     breaks: false,
                 })
             }
+            FRAME => {
+                let s = self.s;
+                let after = inner.start + frame_args(&s[inner.clone()])?;
+                let blocks = if s[after..inner.end].trim().is_empty() {
+                    Vec::new()
+                } else {
+                    without_ranges(self.contents(after..inner.end)?)
+                };
+                Some(Block::Box {
+                    env: name.to_string(),
+                    args: s[inner.start..after].to_string(),
+                    blocks,
+                    breaks: false,
+                })
+            }
             "itemize" | "enumerate" => {
                 let items = self.items(inner)?;
                 Some(Block::List {
@@ -368,10 +386,10 @@ impl Parser<'_> {
     /// Bloques interiores; `None` si hay comentarios que se perderían al reescribir.
     fn contents(&self, range: Range<usize>) -> Option<Placed> {
         let (blocks, comments) = self.range(range);
-        // La portada y el resumen solo son editables fuera de otros bloques.
-        let nested = blocks
-            .iter()
-            .any(|(block, _)| matches!(block, Block::Title { .. } | Block::Abstract(_)));
+        // La portada, el resumen y los cuadros solo son editables fuera de otros bloques.
+        let nested = blocks.iter().any(|(block, _)| {
+            matches!(block, Block::Title { .. } | Block::Abstract(_)) || is_frame(block)
+        });
         (!comments && !nested && !blocks.is_empty()).then_some(blocks)
     }
 

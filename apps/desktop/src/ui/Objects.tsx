@@ -1,5 +1,14 @@
 // Pestañas Insertar y Referencias, y los editores de cada objeto de la página.
-import { Menu, MenuItem, MenuList, MenuPopover, MenuTrigger } from "@fluentui/react-components";
+import {
+  Menu,
+  MenuDivider,
+  MenuGroup,
+  MenuGroupHeader,
+  MenuItem,
+  MenuList,
+  MenuPopover,
+  MenuTrigger,
+} from "@fluentui/react-components";
 import {
   BookAdd24Regular,
   DocumentBulletList24Regular,
@@ -11,10 +20,12 @@ import {
   MathFormula24Regular,
   Symbols24Regular,
   Table24Regular,
+  TextboxAlignTopLeft24Regular,
   TextFootnote24Regular,
 } from "@fluentui/react-icons";
-import { type JSX, type ReactNode, useEffect, useState } from "react";
+import { type JSX, type ReactNode, useEffect, useRef, useState } from "react";
 import { api, type PreviewState } from "../api";
+import { drawBox, insertBox, insertLayout, LAYOUTS, type Part } from "../editor/boxes";
 import type { PageEditor } from "../editor/editor";
 import {
   BIB_FILE,
@@ -86,6 +97,8 @@ interface Options {
 export function useObjects({ editor, id, ready, onError, onNotice, onLatex }: Options) {
   const [editing, setEditing] = useState<Editing | null>(null);
   const labels = ready?.labels ?? {};
+  /** Cancela el cuadro que se está dibujando. */
+  const drawing = useRef<(() => void) | null>(null);
 
   useEffect(() => {
     if (ready) setNumbers(ready.labels ?? {}, ready.citations ?? {});
@@ -179,6 +192,17 @@ export function useObjects({ editor, id, ready, onError, onNotice, onLatex }: Op
     cite: async () => setEditing({ kind: "cite", pos: null, sources: await sources() }),
     reference: () => setEditing({ kind: "ref", pos: null, labels: labelsIn(editor?.rawLatex() ?? []) }),
     pageBreak: () => editor?.insertBlock("\\newpage"),
+    textBox: () => editor && insertBox(editor.view),
+    drawTextBox: () => {
+      if (!editor) return;
+      drawing.current?.();
+      drawing.current = drawBox(editor.view, () => (drawing.current = null));
+    },
+    divide: (parts: Part[]) => {
+      if (editor && insertLayout(editor.view, parts) === "new") {
+        onNotice("Esta hoja ya tiene contenido: los cuadros están en una hoja nueva, al final.");
+      }
+    },
     symbol: (symbol: string) => editor?.view.dispatch(editor.view.state.tr.insertText(symbol).scrollIntoView()),
     contents: () => {
       if (editor?.rawLatex().includes("\\tableofcontents")) return onNotice("El documento ya tiene tabla de contenido.");
@@ -300,6 +324,28 @@ function Big({ icon, label, title, disabled, onClick }: { icon: JSX.Element; lab
   );
 }
 
+/** Dibujo de un reparto de la hoja. */
+function LayoutIcon({ parts }: { parts: Part[] }) {
+  return (
+    <svg viewBox="0 0 21 29.7" width="30" height="42" aria-hidden="true">
+      <rect x=".5" y=".5" width="20" height="28.7" fill="none" stroke="currentColor" strokeWidth=".7" opacity=".45" />
+      {parts.map(([x, y, width, height]) => (
+        <rect
+          key={`${x}-${y}`}
+          x={3 + x * 15}
+          y={3 + y * 23.7}
+          width={width * 15 - 0.8}
+          height={height * 23.7 - 0.8}
+          fill="var(--acc)"
+          fillOpacity=".22"
+          stroke="var(--acc)"
+          strokeWidth=".6"
+        />
+      ))}
+    </svg>
+  );
+}
+
 export function InsertRibbon({ actions, disabled }: { actions: Actions; disabled: boolean }) {
   return (
     <div className="ribbon" role="toolbar" aria-label="Cinta de opciones: Insertar">
@@ -338,6 +384,41 @@ export function InsertRibbon({ actions, disabled }: { actions: Actions; disabled
           disabled={disabled}
           onClick={() => void actions.image()}
         />
+      </Group>
+      <Group name="Texto">
+        <Menu>
+          <MenuTrigger disableButtonEnhancement>
+            <button
+              type="button"
+              className="big"
+              title="Cuadros que se colocan en cualquier sitio de la hoja"
+              disabled={disabled}
+            >
+              <span className="accent enlarged">
+                <TextboxAlignTopLeft24Regular />
+              </span>
+              <span className="big-label">Cuadro de texto</span>
+            </button>
+          </MenuTrigger>
+          <MenuPopover>
+            <MenuList>
+              <MenuItem onClick={actions.textBox}>Cuadro de texto simple</MenuItem>
+              <MenuItem onClick={actions.drawTextBox}>Dibujar cuadro de texto</MenuItem>
+              <MenuDivider />
+              <MenuGroup>
+                <MenuGroupHeader>Dividir la hoja</MenuGroupHeader>
+                <div className="layout-grid">
+                  {LAYOUTS.map(({ name, parts }) => (
+                    <MenuItem key={name} className="layout-item" onClick={() => actions.divide(parts)}>
+                      <LayoutIcon parts={parts} />
+                      {name}
+                    </MenuItem>
+                  ))}
+                </div>
+              </MenuGroup>
+            </MenuList>
+          </MenuPopover>
+        </Menu>
       </Group>
       <Group name="Vínculos">
         <Big icon={<Link24Regular />} label="Vínculo" title="Vínculo a una página web (Ctrl+K)" disabled={disabled} onClick={actions.link} />

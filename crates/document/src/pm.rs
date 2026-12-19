@@ -2,7 +2,9 @@
 
 use serde_json::{Map, Value, json};
 
-use crate::model::{Align, Block, Inline, InlineKind, Marks, canonical_inlines, rows};
+use crate::model::{
+    Align, Block, FRAME, Inline, InlineKind, Marks, canonical_inlines, frame_args, rows,
+};
 use crate::parse::{HIGHLIGHTS, SIZES};
 use crate::settings::{PAPERS, Settings, valid_color, valid_length};
 
@@ -148,6 +150,11 @@ fn block(source: &Block) -> Value {
             let mut content = blocks(inner);
             if content.is_empty() {
                 content.push(block(&Block::paragraph(Vec::new())));
+            }
+            if env == FRAME {
+                return json!({
+                    "type": "text_box", "attrs": { "args": args }, "content": content,
+                });
             }
             // Formato de un grupo, para que la página lo muestre.
             let commands = || args.split('\\').map(str::trim).filter(|_| env.is_empty());
@@ -364,6 +371,18 @@ fn read_block(value: &Value) -> Result<Block, PmError> {
             blocks: read_blocks(value)?,
             breaks: false,
         },
+        "text_box" => {
+            // Los argumentos acaban en el .tex: solo los que escribe el editor.
+            let args = attribute(attrs, "args")
+                .filter(|args| frame_args(args) == Some(args.len()))
+                .ok_or_else(|| PmError("cuadro de texto sin medidas".into()))?;
+            Block::Box {
+                env: FRAME.into(),
+                args,
+                blocks: read_blocks(value)?,
+                breaks: false,
+            }
+        }
         "raw_block" => Block::Raw(attribute(attrs, "latex").unwrap_or_default()),
         other => return Err(PmError(other.to_string())),
     })

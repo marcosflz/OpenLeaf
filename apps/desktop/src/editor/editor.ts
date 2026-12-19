@@ -30,6 +30,7 @@ import {
   stepSize,
   type Style,
 } from "./commands";
+import { boxesPlugin } from "./boxes";
 import { fillsPlugin } from "./fills";
 import { flowPlugin, holdSheets, keepCaretShown, LOOSE, paginate, place, type Sheets } from "./flow";
 import {
@@ -46,6 +47,7 @@ import {
 } from "./review";
 import { cleanHtml, type Lost } from "./paste";
 import { rawView } from "./raw";
+import { unfloat } from "./objects";
 import { replaceContent } from "./replace";
 import { schema } from "./schema";
 import { type Checker, Spelling, type SpellingStatus } from "./spelling";
@@ -118,6 +120,9 @@ export interface EditorEvents {
   onImages?(files: File[], pos: number): void;
 }
 
+/** Lo que va donde está el cursor, también dentro de un cuadro; un salto de página, no. */
+const isObject = (latex: string) => /^(\\begin|\\\[|\\includegraphics)/.test(latex.trim());
+
 const isImage = (file: File) => /^image\/(png|jpe?g)$/.test(file.type) || /\.(png|jpe?g|pdf)$/i.test(file.name);
 
 const MARK_NAMES: MarkName[] = ["strong", "em", "underline", "strike", "sub", "sup", "code"];
@@ -148,6 +153,7 @@ const enterInTitle: Command = (state, dispatch) => {
 function plugins(chapters: boolean, body: () => number, extra: Plugin[]): Plugin[] {
   const heading = (n: 1 | 2 | 3) => setStyle(`heading${n}`, chapters);
   return [
+    boxesPlugin(),
     inputRules({
       rules: [
         wrappingInputRule(/^\s*[-*•]\s$/, nodes.bullet_list),
@@ -480,6 +486,9 @@ export class PageEditor {
   insertBlock(latex: string, pos = this.view.state.selection.from): void {
     const { state } = this.view;
     const $pos = state.doc.resolve(Math.min(pos, state.doc.content.size));
+    if ($pos.depth > 1 && $pos.node(1).type === nodes.text_box && isObject(latex)) {
+      return this.insertInBox(latex, $pos.pos);
+    }
     const block = nodes.raw_block.create({ latex });
     const { tr } = state;
     let at: number;
@@ -496,6 +505,23 @@ export class PageEditor {
     if (tr.doc.nodeAt(after)?.type !== nodes.paragraph) tr.insert(after, nodes.paragraph.create());
     tr.setSelection(TextSelection.create(tr.doc, after + 1));
     this.view.dispatch(tr.scrollIntoView());
+    this.view.focus();
+  }
+
+  /** Tabla, imagen o ecuación dentro de un cuadro de texto: ahí nada puede flotar. */
+  private insertInBox(latex: string, pos: number): void {
+    const { tr, doc } = this.view.state;
+    const $pos = doc.resolve(pos);
+    const still = unfloat(latex);
+    const blocks = [nodes.raw_block.create({ latex: still.latex })];
+    if (still.caption) blocks.push(nodes.paragraph.create({ align: "center" }, schema.text(still.caption)));
+    const empty = $pos.node(2).type === nodes.paragraph && !$pos.node(2).content.size;
+    const at = empty ? $pos.before(2) : $pos.after(2);
+    tr.replaceWith(at, empty ? $pos.after(2) : at, blocks);
+    const after = at + blocks.reduce((sum, block) => sum + block.nodeSize, 0);
+    if (!tr.doc.resolve(after).nodeAfter) tr.insert(after, nodes.paragraph.create());
+    tr.setSelection(Selection.near(tr.doc.resolve(after)));
+    this.view.dispatch(tr);
     this.view.focus();
   }
 
@@ -637,6 +663,8 @@ export class PageEditor {
     const node = this.view.state.doc.nodeAt(pos);
     if (!node?.type.spec.attrs?.latex) return;
     const { tr } = this.view.state;
+    const $pos = tr.doc.resolve(pos);
+    if ($pos.depth && $pos.node(1).type === nodes.text_box) latex = unfloat(latex, true).latex;
     this.view.dispatch(
       latex.trim() ? tr.setNodeAttribute(pos, "latex", latex) : tr.delete(pos, pos + node.nodeSize),
     );

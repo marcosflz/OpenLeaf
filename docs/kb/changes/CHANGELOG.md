@@ -17,6 +17,18 @@ verified: true
 > Formato: `CHG-NNNN`. Estado: `planned` · `doing` · `done` · `reverted`.
 > El estado vivo de las tareas está en `PLAN-0.2.md`; aquí queda la historia.
 
+## CHG-0046 — Cuadros de texto
+
+2026-12-19 · lsx-document (`model.rs`, `parse.rs`, `emit.rs`, `pm.rs`, `lib.rs`), apps/desktop (`flow.rs`, `editor/boxes.ts`, `editor/box-view.ts`, `editor/flow.ts`, `editor/editor.ts`, `editor/objects.ts`, `editor/raw.ts`, `editor/schema.ts`, `ui/Objects.tsx`, `ui/views.tsx`, `styles.css`), python (`prompts.py`) · Petición del usuario: algo como los cuadros de texto de Word, para dividir la hoja de forma sencilla e interactiva.
+
+- Insertar › Cuadro de texto: uno simple, uno dibujado con el ratón, o la hoja dividida en seis repartos. Si la hoja tiene contenido, el reparto va en una nueva.
+- Se mueven por el borde, también a otra hoja, y se estiran por ocho tiradores, con guías hacia los márgenes, el centro y los demás cuadros. Relleno, borde, duplicar y eliminar en una barra junto al cuadro.
+- Dentro se escribe como en la página: títulos, listas, imágenes, tablas y ecuaciones. Figuras y tablas dejan de flotar, porque ahí LaTeX no lo admite.
+- En el `.tex` son el entorno `cuadrotexto`, que el editor define en el preámbulo sin paquetes nuevos (solo `xcolor` si llevan color).
+- Una tabla sencilla sin recorte del PDF se dibuja como tabla y no como código.
+
+Evidencia: `apps/desktop/e2e/boxes.mjs` compara cada cuadro de la página con su sitio en el PDF (menos de 1 mm); `lsx-document` 43/43; Vitest 66/66; workspace fmt, clippy y tests.
+
 ## CHG-0045 — Filas de columnas como en el PDF
 
 2026-12-19 · lsx-document (`model.rs`, `parse.rs`, `emit.rs`, `pm.rs`, `lib.rs`, `settings/design.rs`), apps/desktop (`editor/raw.ts`, `editor/objects.ts`, `ui/Objects.tsx`, `ui/views.tsx`, `styles.css`) · El usuario abrió un CV creado con una versión anterior y la página lo dibujaba desplazado y fuera de la hoja.

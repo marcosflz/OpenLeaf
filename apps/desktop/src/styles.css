@@ -540,3 +540,57 @@ kbd { font: 12px "Segoe UI Variable Text", "Segoe UI"; color: var(--muted); }
 /* En las columnas no manda el PDF línea a línea: la letra grande separa sus líneas, como
    hace TeX con \lineskip cuando se montarían. */
 .page-text .box [data-size] { line-height: 1.1 !important; }
+
+/* Cuadros de texto (editor/box-view.ts) */
+.page-text > .text-box { position: absolute; z-index: 1; box-sizing: border-box; margin: 0; display: flex; contain: none; --indent: 0px; --skip: 0px; }
+.text-box-paint { position: absolute; inset: 0; box-sizing: border-box; pointer-events: none; }
+.dark-page .text-box-paint { filter: invert(.851) hue-rotate(180deg); }
+/* El mismo margen interior que en el PDF: 2 mm. */
+.text-box-body { position: relative; flex: 1; min-width: 0; box-sizing: border-box; padding: calc(96px / 25.4 * 2); cursor: text; }
+/* En la revisión de una propuesta se ven como bloques seguidos. */
+.page-text.loose > .text-box, .page-text .text-box.still { position: relative; left: 0 !important; top: 0 !important; visibility: visible !important; margin-top: 8px; outline: 1px dashed var(--control-line); }
+.page-text .text-box.still { padding: calc(96px / 25.4 * 2); }
+.page-text > .text-box:not(.active) { outline: 1px dashed color-mix(in srgb, var(--muted, #888) 45%, transparent); }
+.page-text > .text-box:not(.active):hover { outline-color: var(--acc); }
+.page-text > .text-box.active { z-index: 3; outline: 1px solid var(--acc); }
+.page-text > .text-box.ProseMirror-selectednode { outline: 1.5px solid var(--acc); }
+.text-box-chrome { font: 12px/1.4 "Segoe UI Variable Text", "Segoe UI"; color: var(--fg); text-indent: 0; text-align: left; user-select: none; white-space: normal; }
+.text-box-chrome .edge { position: absolute; cursor: move; touch-action: none; }
+.text-box-chrome .edge:is(.n, .s) { left: 0; right: 0; height: 8px; }
+.text-box-chrome .edge:is(.e, .w) { top: 0; bottom: 0; width: 8px; }
+.text-box-chrome .edge.n { top: -5px; } .text-box-chrome .edge.s { bottom: -5px; }
+.text-box-chrome .edge.e { right: -5px; } .text-box-chrome .edge.w { left: -5px; }
+.text-box-chrome .handle { position: absolute; display: none; width: 9px; height: 9px; margin: -5px; border: 1px solid var(--acc); border-radius: 50%; background: #fff; touch-action: none; }
+.text-box.active > .text-box-chrome .handle { display: block; }
+.handle:is(.nw, .n, .ne) { top: 0; } .handle:is(.sw, .s, .se) { bottom: 0; } .handle:is(.e, .w) { top: 50%; }
+.handle:is(.nw, .w, .sw) { left: 0; } .handle:is(.ne, .e, .se) { right: 0; } .handle:is(.n, .s) { left: 50%; }
+.handle:is(.nw, .se) { cursor: nwse-resize; } .handle:is(.ne, .sw) { cursor: nesw-resize; }
+.handle:is(.n, .s) { cursor: ns-resize; } .handle:is(.e, .w) { cursor: ew-resize; }
+.text-box-bar { position: absolute; left: -1px; bottom: calc(100% + 9px); display: none; align-items: center; gap: 2px; padding: 3px; white-space: nowrap; border: 1px solid var(--line); border-radius: 6px; background: var(--card); box-shadow: 0 3px 10px #00000030; }
+.text-box.low-bar .text-box-bar { bottom: auto; top: calc(100% + 9px); }
+.text-box.active:not(.dragging) .text-box-bar { display: flex; }
+.text-box-bar button { padding: 3px 8px; border: 0; border-radius: 4px; background: none; color: inherit; font: inherit; cursor: pointer; }
+.text-box-bar button:hover { background: var(--hover); }
+.text-box-bar button:focus-visible { outline: 2px solid var(--acc); }
+.text-box-move { padding: 2px 5px; cursor: move; color: var(--muted); touch-action: none; }
+.text-box-colors { position: absolute; left: 0; top: calc(100% + 4px); z-index: 1; display: flex; align-items: center; gap: 4px; padding: 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--card); box-shadow: 0 3px 10px #00000030; }
+.text-box-colors[hidden] { display: none; }
+.text-box-bar .color { width: 20px; height: 20px; padding: 0; border: 1px solid var(--control-line); border-radius: 3px; }
+.text-box-bar .color.none { background: linear-gradient(to top right, transparent 46%, #c50f1f 46% 54%, transparent 54%) #fff; }
+.text-box-bar .color.on { outline: 2px solid var(--acc); }
+.text-box-colors input { width: 26px; height: 22px; padding: 0; border: 0; background: none; cursor: pointer; }
+.box-guides { position: absolute; width: 0; height: 0; z-index: 4; pointer-events: none; }
+.box-guides i { position: absolute; display: block; }
+.box-guides .x { border-left: 1px solid #e3008c; } .box-guides .y { border-top: 1px solid #e3008c; }
+.box-drawing { position: absolute; inset: 0; z-index: 5; cursor: crosshair; touch-action: none; }
+.box-drawing div { position: absolute; display: none; box-sizing: border-box; border: 1px solid var(--acc); background: color-mix(in srgb, var(--acc) 10%, transparent); }
+.layout-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; padding: 4px; }
+.layout-item { max-width: none; }
+.layout-item .fui-MenuItem__content { display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 12px; text-align: center; }
+
+/* Tabla dibujada por la página: en un cuadro o hasta que llega su recorte del PDF */
+.real-table { text-align: center; text-indent: 0; }
+.real-table table { display: inline-table; border-collapse: collapse; }
+.real-table td { padding: 0 8px; min-width: 1em; height: var(--line); }
+.real-table .ruled td { border: .53px solid currentColor; }
+.real-table small { display: block; margin-bottom: .6em; }

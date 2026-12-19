@@ -49,7 +49,7 @@ export interface Area {
   bottom: number;
 }
 export interface Place {
-  kind: "paragraph" | "heading" | "title" | "raw" | "box";
+  kind: "paragraph" | "heading" | "title" | "raw" | "box" | "text_box";
   /** [hoja, línea base] de cada línea impresa. */
   lines: [number, number][];
   /** Palabras por línea y ancho de la última (o de su trozo). */

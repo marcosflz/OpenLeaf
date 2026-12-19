@@ -53,6 +53,11 @@ rediseñar un documento (una plantilla, un CV, un informe), escríbelo así:
   Una minipage no se parte entre páginas: lo que no quepa se corta y se pierde. Para más de
   una página, una fila de minipages por página, separadas por \newpage y repartiendo el
   texto entre ellas (si la barra no tiene más, su minipage va vacía).
+- Cuadros de texto que pone la persona: \begin{cuadrotexto}(x,y){ancho}{alto}[relleno][borde],
+  medidas en cm desde la esquina de la hoja y colores en hexadecimal sin #. Puedes cambiar
+  lo de dentro y sus medidas; el entorno lo define el editor en el preámbulo: no lo toques.
+  Dentro no caben figure ni table: usa center con \includegraphics o tabular. No crees
+  cuadros nuevos si el preámbulo no define cuadrotexto.
 - Nada de textpos, textblock, paracol ni tikz para colocar el texto: no se puede editar.
 - Nada de macros propias (\newcommand) en el cuerpo, ni comentarios, ni más \vspace o \rule
   sueltos: un \seccion{…} propio no se puede editar; un \section* con su estilo en el

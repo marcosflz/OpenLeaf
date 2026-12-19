@@ -1294,3 +1294,51 @@ fn el_estilo_solo_cuenta_si_llega_al_pdf() {
         "{marks}"
     );
 }
+
+#[test]
+fn los_cuadros_de_texto_se_editan_y_se_mueven_sin_tocar_lo_demas() {
+    let mut page = open(
+        "\\documentclass{article}\n\\begin{document}\nUno.\n\n\\begin{cuadrotexto}(2cm,3.5cm){6cm}{4cm}[F2F2F2][]\nTexto   del\ncuadro.\n\n\\begin{itemize}\n\\item a\n\\end{itemize}\n\\end{cuadrotexto}\n\nDos.\n\\end{document}\n",
+    );
+    let source = page.source().to_string();
+    let mut json = page.to_pm();
+    assert_eq!(json["content"][1]["type"], "text_box");
+    assert_eq!(
+        json["content"][1]["attrs"]["args"],
+        "(2cm,3.5cm){6cm}{4cm}[F2F2F2][]"
+    );
+    let kinds: Vec<LeafKind> = page.leaves().iter().map(|leaf| leaf.kind).collect();
+    assert_eq!(
+        kinds,
+        [LeafKind::Paragraph, LeafKind::Frame, LeafKind::Paragraph]
+    );
+    assert!(!page.apply_pm(&json).expect("página"));
+    assert_eq!(page.source(), source);
+    // Moverlo solo cambia sus medidas.
+    json["content"][1]["attrs"]["args"] = "(9cm,3.5cm){6cm}{4cm}[F2F2F2][]".into();
+    assert!(page.apply_pm(&json).expect("página"));
+    let body = |text: &str| text[text.find("\\begin{document}").expect("cuerpo")..].to_string();
+    assert_eq!(body(page.source()), body(&source).replace("(2cm,", "(9cm,"));
+    // Lo que define el entorno se añade una sola vez.
+    json["content"][0]["content"][0]["text"] = "Otro.".into();
+    page.apply_pm(&json).expect("página");
+    assert_eq!(page.source().matches("{cuadrotexto}{>").count(), 1);
+    assert_eq!(page.source().matches(r"\usepackage{xcolor}").count(), 1);
+    // Unos argumentos que no escribe el editor no llegan al archivo.
+    json["content"][1]["attrs"]["args"] = "(9cm,3cm){6cm}{4cm}\\input{x}".into();
+    assert!(page.apply_pm(&json).is_err());
+}
+
+#[test]
+fn un_cuadro_que_no_se_entiende_o_va_dentro_de_otro_bloque_queda_protegido() {
+    for body in [
+        "\\begin{cuadrotexto}(\\x,3cm){6cm}{4cm}\nA\n\\end{cuadrotexto}",
+        "\\begin{quote}\nA\n\n\\begin{cuadrotexto}(1cm,3cm){6cm}{4cm}\nA\n\\end{cuadrotexto}\n\\end{quote}",
+    ] {
+        let page = open(&format!("\\begin{{document}}\n{body}\n\\end{{document}}\n"));
+        assert_eq!(
+            page.blocks().collect::<Vec<_>>(),
+            [&Block::Raw(body.into())]
+        );
+    }
+}

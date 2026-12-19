@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use crate::model::{Block, Inline, InlineKind, Marks, separator};
+use crate::model::{Block, Inline, InlineKind, Marks, is_frame, separator};
 use crate::parse::HEADINGS;
 use crate::unicode;
 
@@ -374,6 +374,15 @@ pub(crate) fn requirements(
     };
     package(quote, &["fontenc", "fontspec"], r"\usepackage[T1]{fontenc}");
     package(size, &SCALABLE, r"\usepackage{fix-cm}");
+    let frames: Vec<&str> = blocks
+        .iter()
+        .filter(|block| is_frame(block))
+        .filter_map(|block| match block {
+            Block::Box { args, .. } => Some(args.as_str()),
+            _ => None,
+        })
+        .collect();
+    color |= frames.iter().any(|args| args.contains('['));
     package(color || highlight, &["xcolor"], r"\usepackage{xcolor}");
     package(
         lines || highlight,
@@ -397,6 +406,9 @@ pub(crate) fn requirements(
         &["hyperref"],
         r"\usepackage[hidelinks]{hyperref}",
     );
+    if !frames.is_empty() && !preamble.contains("{cuadrotexto}") {
+        out.push(FRAMES.trim().to_string());
+    }
     if highlight && !preamble.contains(r"\resaltado") {
         out.push(HIGHLIGHT.to_string());
     }
@@ -435,6 +447,36 @@ const AMSMATH: &[&str] = &[
 
 /// Fondo de color que se parte entre líneas, al contrario que `\colorbox`.
 const HIGHLIGHT: &str = r"\newcommand{\resaltado}[2]{\bgroup\markoverwith{\textcolor{#1}{\rule[-0.55ex]{2pt}{2.4ex}}}\ULon{#2}}";
+
+/// Cuadros de texto: `\begin{cuadrotexto}(x,y){ancho}{alto}[relleno][borde]`.
+///
+/// Se dibujan al imprimir la hoja, sin ocupar sitio en el texto ni necesitar paquetes. El alto
+/// es el mínimo: crecen con lo que tienen dentro. Una hoja que solo tenga cuadros también se
+/// imprime. La primera línea deja 0,7 líneas encima de su base, como en la página de edición.
+const FRAMES: &str = r"
+\newsavebox{\cuadro}
+\newsavebox{\cuadros}
+\NewDocumentEnvironment{cuadrotexto}{>{\SplitArgument{1}{,}}r() m m !O{} !O{}}{%
+  \par\begin{lrbox}{\cuadro}\begin{minipage}[t]{\dimexpr#2-4mm\relax}%
+  \hrule height 0pt\prevdepth=.3\baselineskip\ignorespaces}{%
+  \par\ifdim\prevdepth<.3\baselineskip\vskip\dimexpr.3\baselineskip-\prevdepth\relax\fi
+  \end{minipage}\end{lrbox}\ponercuadro#1{#2}{#3}{#4}{#5}}
+\newcommand{\ponercuadro}[6]{%
+  \ifdim\dimexpr\dp\cuadro+4mm<\dimexpr#4\relax\dp\cuadro=\dimexpr#4-4mm\relax\fi
+  \global\setbox\cuadros\hbox{\unhbox\cuadros
+    \hbox to 0pt{\kern\dimexpr#1\relax\vbox to 0pt{\kern\dimexpr#2\relax\hbox to 0pt{%
+      \rlap{\hbox to\dimexpr#3\relax{\vrule width 0pt height 0pt depth\dimexpr\dp\cuadro+4mm\relax\hss}}%
+      \if\relax\detokenize{#5}\relax\else
+        \rlap{\textcolor[HTML]{#5}{\vrule width\dimexpr#3\relax height 0pt depth\dimexpr\dp\cuadro+4mm\relax}}\fi
+      \if\relax\detokenize{#6}\relax\else
+        \rlap{\fboxsep=-\fboxrule\color[HTML]{#6}\vtop{\hrule height 0pt\hbox{\fbox{%
+          \hbox to\dimexpr#3\relax{\vrule width 0pt height 0pt depth\dimexpr\dp\cuadro+4mm\relax\hss}}}}}\fi
+      \kern2mm\vtop{\kern2mm\box\cuadro}\hss}\vss}\hss}}}
+\newcommand{\hojadecuadros}{\ifvoid\cuadros\else\ifdim\pagegoal=\maxdimen\hbox to\textwidth{\hfil}\fi\fi}
+\AddToHook{shipout/foreground}{\ifvoid\cuadros\else\put(0,0){\vtop{\hrule height 0pt\box\cuadros}}\fi}
+\AddToHook{cmd/newpage/before}{\hojadecuadros}
+\AddToHook{enddocument}{\hojadecuadros}
+";
 
 fn visit(blocks: &[Block], f: &mut impl FnMut(&Inline)) {
     for block in blocks {

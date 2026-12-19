@@ -41,6 +41,8 @@ pub enum LeafKind {
     Raw,
     /// Fila de columnas (`minipage` seguidas): se coloca entera.
     Box,
+    /// Cuadro de texto: en un sitio fijo de su hoja, fuera del texto.
+    Frame,
 }
 
 /// Parte de la página que LaTeX coloca por separado, con su rango en el texto.

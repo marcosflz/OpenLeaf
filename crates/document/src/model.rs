@@ -219,9 +219,48 @@ pub(crate) fn is_spacer(block: &Block) -> bool {
     true
 }
 
+/// Entorno de los cuadros de texto: `(x,y){ancho}{alto}[relleno][borde]`, con la posición
+/// desde la esquina de la hoja. Lo define el editor en el preámbulo (`emit::FRAMES`).
+pub(crate) const FRAME: &str = "cuadrotexto";
+
+/// Cuadro de texto: está fuera del texto, en un sitio fijo de su hoja.
+pub(crate) fn is_frame(block: &Block) -> bool {
+    matches!(block, Block::Box { env, .. } if env == FRAME)
+}
+
+/// Fin de los argumentos de un cuadro de texto, o `None` si no son los que escribe el editor.
+pub(crate) fn frame_args(s: &str) -> Option<usize> {
+    fn length(value: &str) -> bool {
+        let at = value.find(|c: char| c.is_ascii_alphabetic());
+        at.is_some_and(|at| {
+            let (number, unit) = value.split_at(at);
+            number.len() <= 8
+                && number.bytes().all(|b| b.is_ascii_digit() || b == b'.')
+                && number.parse::<f32>().is_ok()
+                && matches!(unit, "cm" | "mm" | "pt" | "in")
+        })
+    }
+    let (position, mut rest) = s.strip_prefix('(')?.split_once(')')?;
+    let (x, y) = position.split_once(',')?;
+    let mut valid = length(x) && length(y);
+    for _ in 0..2 {
+        let (size, after) = rest.strip_prefix('{')?.split_once('}')?;
+        valid &= length(size);
+        rest = after;
+    }
+    for _ in 0..2 {
+        let Some((color, after)) = rest.strip_prefix('[').and_then(|r| r.split_once(']')) else {
+            break;
+        };
+        valid &= color.is_empty() || crate::settings::valid_color(color);
+        rest = after;
+    }
+    valid.then(|| s.len() - rest.len())
+}
+
 /// Caja que va en una fila de columnas; los grupos con formato fluyen con el texto.
 fn is_column(block: &Block) -> bool {
-    matches!(block, Block::Box { env, .. } if !env.is_empty())
+    matches!(block, Block::Box { env, .. } if !env.is_empty() && env != FRAME)
 }
 
 /// Lo que forma una fila de columnas: entre medias no puede haber una línea en blanco.
