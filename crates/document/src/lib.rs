@@ -96,9 +96,13 @@ impl Document {
         json
     }
 
-    /// Idioma, letra, cuerpo e interlineado del documento.
+    /// Ajustes del documento entero: idioma, letra, página, números…
     pub fn settings(&self) -> Settings {
-        settings::read(&self.source[scan::preamble(&self.source, self.body.start)])
+        let preamble = &self.source[scan::preamble(&self.source, self.body.start)];
+        Settings {
+            numbers: settings::read_numbers(preamble, &self.source[self.body.clone()]),
+            ..settings::read(preamble)
+        }
     }
 
     /// Aspecto de los títulos que define el propio documento con `titlesec`.
@@ -129,7 +133,8 @@ impl Document {
         let keep_xcolor = emit::requirements(&blocks, |_| false, "")
             .iter()
             .any(|line| line == r"\usepackage{xcolor}");
-        let text = settings::write(&self.source[preamble.clone()], new, keep_xcolor, eol);
+        let mut text = settings::write(&self.source[preamble.clone()], new, keep_xcolor, eol);
+        settings::write_numbers(&mut text, new, &self.source[self.body.clone()], eol);
         if text == self.source[preamble.clone()] {
             return false;
         }

@@ -40,7 +40,9 @@ editar ahí lo que el editor reconoce; lo demás lo ve como un bloque de código
 rediseñar un documento (una plantilla, un CV, un informe), escríbelo así:
 - El diseño va en el preámbulo: colores (xcolor), letra, márgenes (geometry), títulos
   (titlesec: \titleformat y \titlespacing para color, mayúsculas, filetes y espacios),
-  listas (enumitem) y \pagestyle.
+  listas (enumitem) y \pagestyle. El número de página que elige la persona está en el
+  bloque del editor (\numeropagina y las líneas que lo siguen): no lo toques si no te lo
+  piden.
 - El cuerpo solo lleva lo editable: \section, \subsection (con * si no van numerados),
   párrafos, itemize y enumerate, \\ para cortar línea, \textbf, \textit, \underline,
   \textcolor{color}{…}, grupos de tamaño o color ({\large …}, {\small\color{gris} …}) y

@@ -567,6 +567,7 @@ fn los_ajustes_se_escriben_en_el_preambulo_y_se_deshacen() {
             indent: Some(String::new()),
             gap: Some(String::new()),
             headings: Some(String::new()),
+            numbers: Some("bottom-center|arabic|1|all|#".into()),
         }
     );
     for (font, language, size, spacing) in [
@@ -1341,4 +1342,132 @@ fn un_cuadro_que_no_se_entiende_o_va_dentro_de_otro_bloque_queda_protegido() {
             [&Block::Raw(body.into())]
         );
     }
+}
+
+/// Cambia el número de página, comprueba que se lee igual y que volver deja el archivo como estaba.
+fn numbered(source: &str, value: &str) -> String {
+    let mut doc = open(source);
+    let first = doc.settings();
+    let wanted = Settings {
+        numbers: Some(value.into()),
+        ..first.clone()
+    };
+    doc.apply_settings(&wanted);
+    assert_eq!(doc.settings(), wanted, "{}", doc.source());
+    let out = doc.source().to_string();
+    doc.apply_settings(&first);
+    assert_eq!(doc.source(), source);
+    out
+}
+
+fn numbers_of(source: &str) -> Option<String> {
+    open(source).settings().numbers
+}
+
+#[test]
+fn el_numero_de_pagina_se_quita_se_mueve_y_se_edita() {
+    let article = "\\documentclass{article}\r\n\\begin{document}\r\nHola\r\n\\end{document}\r\n";
+    assert_eq!(
+        numbers_of(article).as_deref(),
+        Some("bottom-center|arabic|1|all|#")
+    );
+    let none = numbered(article, "none");
+    assert!(none.contains("\\let\\ps@plain\\ps@empty"), "{none}");
+    assert!(none.contains("\\pagestyle{empty}\r\n"), "{none}");
+    let moved = numbered(article, "top-right|roman|3|skip|Página # de ## (50 %)");
+    for part in [
+        "\\newcommand{\\numeropagina}{\\ifnum\\ReadonlyShipoutCounter=0 \\else Página \\thepage{} de \\PreviousTotalPages{} (50 \\%)\\fi}",
+        "\\hfil \\hfil\\llap{\\numeropagina}",
+        "\\pagestyle{plain}",
+        "\\pagenumbering{roman}\r\n\\setcounter{page}{3}",
+    ] {
+        assert!(moved.contains(part), "falta {part} en\n{moved}");
+    }
+    for place in ["top-left", "top-center", "bottom-left", "bottom-right"] {
+        numbered(article, &format!("{place}|Alph|1|all|- # -"));
+    }
+    // Lo que no se sabe escribir no cambia nada.
+    let mut doc = open(article);
+    let mut json = doc.to_pm();
+    for wrong in [
+        "bottom|arabic|1|all|#",
+        "top-left|arabic|1|all|\\input{x} #",
+        "top-left|arabic|1|all|solo ##",
+    ] {
+        json["attrs"]["numbers"] = wrong.into();
+        assert!(!doc.apply_pm(&json).expect("válido"), "{wrong}");
+    }
+}
+
+#[test]
+fn el_numero_de_pagina_respeta_los_encabezados_del_documento() {
+    let last = "\\rfoot{Página \\thepage\\ de \\pageref{LastPage}}";
+    let fancy = format!(
+        "\\documentclass{{article}}\n\\usepackage{{fancyhdr}}\n\\pagestyle{{fancy}}\n\\fancyhf{{}}\n\\fancyhead[L]{{Nombre}}\n{last}\n\\fancypagestyle{{otro}}{{\\fancyfoot[C]{{\\thepage}}}}\n\\begin{{document}}\nHola\n\\end{{document}}\n"
+    );
+    assert_eq!(
+        numbers_of(&fancy).as_deref(),
+        Some("bottom-right|arabic|1|all|Página # de ##")
+    );
+    let none = numbered(&fancy, "none");
+    assert!(none.contains("\n\\fancyfoot[R]{}\n"), "{none}");
+    assert!(!none.contains("\\fancyhead[L]{}"), "{none}");
+    let beside = numbered(&fancy, "top-left|arabic|1|all|#");
+    assert!(
+        beside.contains("\\fancyhead[L]{Nombre\\quad \\numeropagina}"),
+        "{beside}"
+    );
+    // Un formato propio viaja con el número.
+    let styled = fancy.replace(last, "\\rfoot{\\textbf{\\thepage}}");
+    assert_eq!(
+        numbers_of(&styled).as_deref(),
+        Some("bottom-right|arabic|1|all|*")
+    );
+    let moved = numbered(&styled, "bottom-center|arabic|1|all|*");
+    assert!(
+        moved.contains("\\newcommand{\\numeropagina}{\\textbf{\\thepage}}"),
+        "{moved}"
+    );
+
+    let book = "\\documentclass{book}\n\\begin{document}\nHola\n\\end{document}\n";
+    assert_eq!(numbers_of(book).as_deref(), Some("other"));
+    let none = numbered(book, "none");
+    assert!(none.contains("\\rlap{\\slshape\\rightmark}"), "{none}");
+    numbered(book, "bottom-center|arabic|1|all|#");
+
+    // A doble cara el número cambia de lado y en cada hoja queda lo demás.
+    let sides = fancy
+        .replace("{article}", "[twoside]{article}")
+        .replace(last, "\\fancyhead[LE,RO]{\\thepage}");
+    assert_eq!(numbers_of(&sides).as_deref(), Some("other"));
+    let none = numbered(&sides, "none");
+    for part in [
+        "\\fancyhead[LO]{Nombre}\n",
+        "\\fancyhead[LE]{}\n",
+        "\\fancyhead[R]{}\n",
+    ] {
+        assert!(none.contains(part), "falta {part} en\n{none}");
+    }
+}
+
+#[test]
+fn se_numera_un_documento_que_no_lo_estaba() {
+    let add = "bottom-center|arabic|1|all|#";
+    let cv = "\\documentclass{article}\n\\pagestyle{empty}\n\\begin{document}\n\\thispagestyle{empty}\nHola\n\\end{document}\n";
+    assert_eq!(numbers_of(cv).as_deref(), Some("none"));
+    let on = numbered(cv, add);
+    assert!(on.contains("\\let\\ps@empty\\ps@plain"), "{on}");
+    for body in ["\\pagestyle{empty}", "\\pagenumbering{gobble}"] {
+        let source = format!(
+            "\\documentclass{{article}}\n\\begin{{document}}\n{body}\nHola\n\\end{{document}}\n"
+        );
+        assert_eq!(numbers_of(&source).as_deref(), Some("none"), "{body}");
+        let on = numbered(&source, add);
+        assert!(on.contains("\\let\\pagestyle\\@gobble"), "{on}");
+    }
+    let gobble = cv.replace("\\pagestyle{empty}", "\\pagenumbering{gobble}");
+    let on = numbered(&gobble, add);
+    assert!(on.contains("\\pagenumbering{arabic}"), "{on}");
+    let slides = "\\documentclass{beamer}\n\\begin{document}\nHola\n\\end{document}\n";
+    assert_eq!(numbers_of(slides), None);
 }

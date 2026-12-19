@@ -17,6 +17,17 @@ verified: true
 > Formato: `CHG-NNNN`. Estado: `planned` · `doing` · `done` · `reverted`.
 > El estado vivo de las tareas está en `PLAN-0.2.md`; aquí queda la historia.
 
+## CHG-0047 — Número de página
+
+2026-12-19 · lsx-document (`settings/numbers.rs`, `settings.rs`, `lib.rs`, `pm.rs`), apps/desktop (`flow.rs`, `ui/PageNumbers.tsx`, `editor/numbers.ts`, `editor/editor.ts`, `editor/commands.ts`, `editor/schema.ts`, `ui/Objects.tsx`, `ui/DocumentScreen.tsx`, `styles.css`), python (`prompts.py`) · El usuario no podía quitar ni cambiar el número de página: lo ponía la clase y en la página solo se veía como parte del PDF.
+
+- Insertar › Número de página: seis sitios, texto y formato, y quitar.
+- En la hoja, el número se pulsa para editarlo y se arrastra a otro sitio. Doble clic en un encabezado o pie vacío lo pone ahí.
+- Panel: texto libre (`#` el número, `##` el total), cinco formatos, desde cuál empezar y si sale en la primera hoja.
+- Con `fancyhdr`, o en un libro, se conserva lo demás del encabezado y el pie.
+
+Evidencia: `apps/desktop/e2e/numbers.mjs` 8/8, que lee el texto del PDF; `lsx-document` 46/46; Vitest 69/69; workspace fmt, clippy y tests. `fancyhdr` se probó compilando a mano, porque no está en el TeX del equipo de pruebas.
+
 ## CHG-0046 — Cuadros de texto
 
 2026-12-19 · lsx-document (`model.rs`, `parse.rs`, `emit.rs`, `pm.rs`, `lib.rs`), apps/desktop (`flow.rs`, `editor/boxes.ts`, `editor/box-view.ts`, `editor/flow.ts`, `editor/editor.ts`, `editor/objects.ts`, `editor/raw.ts`, `editor/schema.ts`, `ui/Objects.tsx`, `ui/views.tsx`, `styles.css`), python (`prompts.py`) · Petición del usuario: algo como los cuadros de texto de Word, para dividir la hoja de forma sencilla e interactiva.

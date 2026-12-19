@@ -10,6 +10,8 @@ source:
   - apps/desktop/src-tauri/src/flow.rs
   - apps/desktop/src/editor/flow.ts
   - apps/desktop/src/editor/boxes.ts
+  - apps/desktop/src/ui/PageNumbers.tsx
+  - crates/document/src/settings/numbers.rs
   - apps/desktop/src-tauri/src/spell.rs
   - apps/desktop/src/editor/paste.ts
   - apps/desktop/src/ui/CodeEditor.tsx
@@ -140,6 +142,20 @@ estimación de `Layout::read`.
   `withoutBoxes`) para que no se vean dos veces al moverlos.
 - Retroceso, Supr y las flechas desde el texto pasan por encima de ellos (`overBoxes`).
 - No apartan el texto de la hoja: van encima, como «Delante del texto» en Word.
+
+## Número de página
+
+- Es un ajuste del documento (`Settings::numbers`): `none`, `other` (lo pone el documento de una
+  forma que no se sabe leer, pero se puede sustituir) o `sitio|formato|inicio|primera|texto`.
+  `numbers.rs` lo lee de la clase, `\pagestyle`, `\pagenumbering`, `fancyhdr` y `fullpage`.
+- Se escribe en el bloque del editor con órdenes del propio LaTeX: `\numeropagina` es el texto y
+  `plain` se redefine, porque portadas y capítulos lo usan. El total es `\PreviousTotalPages`.
+- Con `fancyhdr` solo cambia la casilla del número; en `book` sigue el título del capítulo. Con
+  otros paquetes de encabezados (`scrlayer-scrpage`, `titleps`) se sustituye el estilo entero.
+- Si el documento no llevaba números y se añaden, se anulan sus `\thispagestyle{empty}` y lo que
+  los quitaba en el cuerpo. Los demás `\pagestyle` del cuerpo se respetan.
+- En la página el número sigue siendo el del PDF. `PageNumberLayer` pone encima las zonas que se
+  pulsan, con `\headsep` y `\footskip` (`Metrics`), y dibuja el nuevo hasta que llega el PDF.
 
 ## Código y asistente
 

@@ -11,6 +11,9 @@ export interface Metrics {
   font: number;
   list: number;
   sublist: number;
+  /** Del encabezado al texto, y del texto a la línea del pie. */
+  head: number;
+  foot: number;
 }
 export interface Layout {
   chapters: boolean;

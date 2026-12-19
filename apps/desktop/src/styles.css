@@ -513,6 +513,27 @@ kbd { font: 12px "Segoe UI Variable Text", "Segoe UI"; color: var(--muted); }
 .big-label { white-space: nowrap; line-height: 1.15; }
 .big:has(.big-label) { width: auto; padding: 5px 8px 0; }
 
+/* Número de página (ui/PageNumbers.tsx): encima del texto y debajo de los cuadros de texto. */
+.number-zone { position: absolute; z-index: 0; display: flex; align-items: center; box-sizing: border-box; border-radius: 4px; white-space: nowrap; font: calc(var(--font) * var(--scale, 1))/1 var(--body), serif; }
+.number-zone.here { cursor: pointer; touch-action: none; }
+.number-zone.here:is(:hover, :focus-visible) { outline: 1px dashed var(--acc); background: color-mix(in srgb, var(--acc) 7%, transparent); }
+/* El PDF con el cambio aún no ha llegado: se tapa el de antes y se dibuja el nuevo. */
+.number-zone:is(.stale, .live) { background: var(--page); }
+.dragging .number-zone { outline: 1px dashed var(--control-line); }
+.dragging .number-zone.over { outline: 2px solid var(--acc); background: color-mix(in srgb, var(--acc) 14%, transparent); }
+.number-ghost { position: absolute; z-index: 6; padding: 2px 8px; border-radius: 4px; background: var(--acc); color: #fff; font: 13px "Segoe UI Variable Text", "Segoe UI"; pointer-events: none; white-space: nowrap; }
+.number-form { display: grid; gap: 10px; width: 310px; }
+.number-places { display: grid; grid-template-columns: repeat(6, 1fr); gap: 4px; }
+.number-places button { display: grid; place-items: center; padding: 4px 0; border: 1px solid transparent; border-radius: 4px; background: none; color: inherit; cursor: pointer; }
+.number-places button:hover { background: var(--hover); }
+.number-places button[aria-checked="true"], .layout-item.current { border: 1px solid var(--acc); background: color-mix(in srgb, var(--acc) 10%, transparent); }
+.number-places button:focus-visible { outline: 2px solid var(--acc); }
+.number-presets { display: flex; flex-wrap: wrap; gap: 4px; }
+.number-presets button { min-width: 0; }
+.number-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.number-row .fui-Input { min-width: 0; width: 100%; }
+.number-actions { display: flex; justify-content: flex-end; gap: 8px; }
+
 /* Columnas (minipage seguidas): cajas en fila, como en el PDF. Los separadores no se ven. */
 /* Si los anchos suman más que el texto, la caja baja de línea, como en TeX. */
 .page-text .columns { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; align-content: flex-start; gap: 0; }

@@ -1,5 +1,5 @@
 //! Ajustes de todo el documento que viven en el preámbulo: idioma, letra, cuerpo, interlineado,
-//! página (papel, orientación y márgenes), párrafos y color de los títulos.
+//! página (papel, orientación, márgenes y número), párrafos y color de los títulos.
 //!
 //! Lo que añade el editor va en el bloque marcado ([`emit::MANAGED_START`]). Volver al valor
 //! anterior quita la línea y deja el archivo como estaba.
@@ -8,10 +8,12 @@ use crate::emit;
 use crate::scan;
 
 mod design;
+mod numbers;
 mod page;
 
 pub use design::{HeadingStyle, ListStyle};
 pub(crate) use design::{heading_styles, list_style, valid_color, valid_length};
+pub(crate) use numbers::{read_numbers, valid_numbers, write_numbers};
 pub(crate) use page::PAPERS;
 
 /// Ajustes leídos. `None`: el documento los fija de una forma que no se sabe cambiar.
@@ -37,6 +39,8 @@ pub struct Settings {
     pub gap: Option<String>,
     /// Color de los títulos en hexadecimal; vacío si son negros.
     pub headings: Option<String>,
+    /// Número de página: `none`, `other` o `sitio|formato|inicio|primera|texto`.
+    pub numbers: Option<String>,
 }
 
 /// Idioma y sus nombres en babel; el primero es el que se escribe.
@@ -209,7 +213,8 @@ fn size_option(name: &str) -> Option<u8> {
     }
 }
 
-/// Lee los ajustes del preámbulo.
+/// Lee los ajustes del preámbulo. El número de página lo completa [`read_numbers`], que
+/// también mira el cuerpo.
 pub(crate) fn read(preamble: &str) -> Settings {
     let (paper, orientation, margins) = page::read_page(preamble);
     Settings {
@@ -230,6 +235,7 @@ pub(crate) fn read(preamble: &str) -> Settings {
         indent: design::read_indent(preamble),
         gap: design::read_gap(preamble),
         headings: design::read_headings(preamble),
+        numbers: None,
     }
 }
 

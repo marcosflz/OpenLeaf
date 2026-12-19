@@ -18,7 +18,7 @@ const MAX_SYNCTEX: u64 = 256 * 1024 * 1024;
 
 /// Va delante del documento, en su primera línea para no mover la numeración. Escribe en el
 /// registro las medidas que resultan de la clase y los paquetes.
-const PROBE: &str = r"\ifdefined\AddToHook\AddToHook{begindocument/end}{\typeout{OL:width \the\textwidth}\typeout{OL:height \the\textheight}\typeout{OL:column \the\columnwidth}\typeout{OL:indent \the\parindent}\typeout{OL:skip \the\parskip}\typeout{OL:line \the\baselineskip}\typeout{OL:font \csname f@size\endcsname pt}\typeout{OL:list \the\leftmargini}\typeout{OL:sublist \the\leftmarginii}}\fi ";
+const PROBE: &str = r"\ifdefined\AddToHook\AddToHook{begindocument/end}{\typeout{OL:width \the\textwidth}\typeout{OL:height \the\textheight}\typeout{OL:column \the\columnwidth}\typeout{OL:indent \the\parindent}\typeout{OL:skip \the\parskip}\typeout{OL:line \the\baselineskip}\typeout{OL:font \csname f@size\endcsname pt}\typeout{OL:list \the\leftmargini}\typeout{OL:sublist \the\leftmarginii}\typeout{OL:head \the\headsep}\typeout{OL:foot \the\footskip}}\fi ";
 
 /// Texto que se compila: el del documento más la sonda.
 pub fn instrument(source: &str) -> String {
@@ -54,6 +54,9 @@ pub struct Metrics {
     /// Sangrías de las listas de primer y segundo nivel.
     pub list: f32,
     pub sublist: f32,
+    /// Del encabezado al texto, y del texto a la línea del pie.
+    pub head: f32,
+    pub foot: f32,
 }
 
 impl Metrics {
@@ -77,6 +80,8 @@ impl Metrics {
             font: value("font")?,
             list: value("list").unwrap_or(25.0),
             sublist: value("sublist").unwrap_or(22.0),
+            head: value("head").unwrap_or(25.0),
+            foot: value("foot").unwrap_or(30.0),
         })
     }
 }

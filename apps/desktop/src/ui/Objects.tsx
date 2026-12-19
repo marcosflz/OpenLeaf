@@ -346,7 +346,7 @@ function LayoutIcon({ parts }: { parts: Part[] }) {
   );
 }
 
-export function InsertRibbon({ actions, disabled }: { actions: Actions; disabled: boolean }) {
+export function InsertRibbon({ actions, disabled, pageNumber }: { actions: Actions; disabled: boolean; pageNumber: ReactNode }) {
   return (
     <div className="ribbon" role="toolbar" aria-label="Cinta de opciones: Insertar">
       <Group name="Páginas">
@@ -385,6 +385,7 @@ export function InsertRibbon({ actions, disabled }: { actions: Actions; disabled
           onClick={() => void actions.image()}
         />
       </Group>
+      <Group name="Encabezado y pie">{pageNumber}</Group>
       <Group name="Texto">
         <Menu>
           <MenuTrigger disableButtonEnhancement>

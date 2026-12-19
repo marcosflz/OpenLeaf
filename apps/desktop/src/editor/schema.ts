@@ -42,6 +42,7 @@ export const schema = new Schema({
         indent: { default: null },
         gap: { default: null },
         headings: { default: null },
+        numbers: { default: null },
       },
     },
     paragraph: {

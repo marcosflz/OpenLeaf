@@ -6,7 +6,7 @@ use crate::model::{
     Align, Block, FRAME, Inline, InlineKind, Marks, canonical_inlines, frame_args, rows,
 };
 use crate::parse::{HIGHLIGHTS, SIZES};
-use crate::settings::{PAPERS, Settings, valid_color, valid_length};
+use crate::settings::{PAPERS, Settings, valid_color, valid_length, valid_numbers};
 
 /// El JSON recibido no sigue el esquema de la página.
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
@@ -48,6 +48,7 @@ pub(crate) fn to_json<'a>(blocks: impl Iterator<Item = &'a Block>, settings: &Se
         indent,
         gap,
         headings,
+        numbers,
     } = settings;
     json!({
         "type": "doc",
@@ -55,6 +56,7 @@ pub(crate) fn to_json<'a>(blocks: impl Iterator<Item = &'a Block>, settings: &Se
             "language": language, "font": font, "size": size, "spacing": spacing,
             "paper": paper, "orientation": orientation, "margins": margins,
             "indent": indent, "gap": gap, "headings": headings,
+            "numbers": numbers,
         },
         "content": content,
     })
@@ -275,6 +277,7 @@ pub(crate) fn settings(value: &Value, old: &Settings) -> Settings {
         headings: checked("headings", &old.headings, |value| {
             value.is_empty() || valid_color(value)
         }),
+        numbers: checked("numbers", &old.numbers, valid_numbers),
     }
 }
 

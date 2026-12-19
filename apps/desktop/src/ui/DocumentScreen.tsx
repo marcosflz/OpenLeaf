@@ -40,6 +40,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { api, type AppError, type DocumentInfo, errorOf, type Layout, type Opened, type PreviewState } from "../api";
+import { parseNumbers } from "../editor/numbers";
 import { commands, setDocument, setStyle, toggleList } from "../editor/commands";
 import { type MistakeMenu, PageEditor } from "../editor/editor";
 import type { SpellingStatus } from "../editor/spelling";
@@ -52,6 +53,7 @@ import { LANGUAGES, plural } from "./format";
 import { Logo } from "./icons";
 import { MistakeMenuView } from "./MistakeMenu";
 import { InsertRibbon, ReferencesRibbon, useObjects } from "./Objects";
+import { PageNumberButton, PageNumberLayer, type NumberPanel } from "./PageNumbers";
 import { DesignRibbon, LayoutRibbon } from "./PageRibbons";
 import { Group, HomeRibbon, STYLES } from "./Ribbon";
 import { type Mode, MODES, StatusBar } from "./StatusBar";
@@ -102,6 +104,7 @@ export function DocumentScreen({ opened, onClosed, onOptions }: Props) {
   const [saving, setSaving] = useState<{ title: string; then?: () => void } | null>(null);
   const [leaving, setLeaving] = useState<(() => void) | null>(null);
   const [naming, setNaming] = useState(false);
+  const [numberPanel, setNumberPanel] = useState<NumberPanel | null>(null);
   const [latex, setLatex] = useState<{ pos: number; latex: string } | null>(null);
   const [error, setError] = useState<AppError | null>(null);
   const [sent, setSent] = useState(0);
@@ -390,6 +393,21 @@ export function DocumentScreen({ opened, onClosed, onOptions }: Props) {
     }
   };
   const changeLanguage = (tag: string) => live.current?.run(setDocument("language", tag));
+  /** Panel del número de página, junto al de la hoja que más se ve. */
+  const openNumbers = () => {
+    const view = canvas.current?.querySelector(".scroller:not([hidden])")?.getBoundingClientRect();
+    const sheets = [...(canvas.current?.querySelectorAll(".sheet-back:not(.provisional)") ?? [])];
+    if (!view) return;
+    const shown = sheets.map((sheet) => {
+      const { top, bottom } = sheet.getBoundingClientRect();
+      return Math.min(bottom, view.bottom) - Math.max(top, view.top);
+    });
+    const sheet = Math.max(0, shown.indexOf(Math.max(...shown)));
+    const place = parseNumbers(bar?.settings.numbers ?? null)?.place ?? "bottom-center";
+    const zone = canvas.current?.querySelector(`[data-sheet="${sheet}"][data-place="${place}"]`);
+    zone?.scrollIntoView({ block: "nearest" });
+    setNumberPanel({ sheet, place });
+  };
   const installPackages = () => void api.installPackages().catch(fail);
   const countWords = () => {
     const state = live.current?.view.state;
@@ -419,6 +437,8 @@ export function DocumentScreen({ opened, onClosed, onOptions }: Props) {
       name: `Estilo ${style.name}`,
       run: run(setStyle(style.id, chapters)),
     })),
+    { name: "Número de página", run: () => paged && openNumbers() },
+    { name: "Quitar los números de página", run: run(setDocument("numbers", "none")) },
     { name: "Reemplazar", keys: "Ctrl+H", run: () => openFind(true) },
     { name: "Ortografía", keys: "F7", run: nextMistake },
     { name: "Contar palabras", run: countWords },
@@ -628,7 +648,13 @@ export function DocumentScreen({ opened, onClosed, onOptions }: Props) {
           onAssistant={() => setAssistantOpen(!assistantOpen)}
         />
       )}
-      {tab === "insert" && <InsertRibbon actions={objects.actions} disabled={!paged} />}
+      {editor && tab === "insert" && (
+        <InsertRibbon
+          actions={objects.actions}
+          disabled={!paged}
+          pageNumber={<PageNumberButton editor={editor} disabled={!paged} onOpen={openNumbers} />}
+        />
+      )}
       {editor && tab === "design" && <DesignRibbon editor={editor} disabled={!paged} />}
       {editor && tab === "layout" && <LayoutRibbon editor={editor} disabled={!paged} />}
       {tab === "references" && (
@@ -824,6 +850,16 @@ export function DocumentScreen({ opened, onClosed, onOptions }: Props) {
           >
             <SheetBacks ready={ready} zoom={zoom / 100} />
             <div ref={host} />
+            {editor && ready && paged && !proposed && (
+              <PageNumberLayer
+                editor={editor}
+                ready={ready}
+                layout={info.layout}
+                busy={editing || preview !== ready}
+                panel={numberPanel}
+                onPanel={setNumberPanel}
+              />
+            )}
           </div>
         </div>
         {mode === "print" && <PrintView preview={preview} ready={ready} zoom={zoom / 100} />}

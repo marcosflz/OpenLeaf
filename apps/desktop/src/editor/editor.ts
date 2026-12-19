@@ -91,6 +91,8 @@ export interface DocumentSettings {
   gap: string | null;
   /** Color de los títulos (`2F5496`); vacío si son negros. */
   headings: string | null;
+  /** Número de página (`numbers.ts`); `null` en las diapositivas. */
+  numbers: string | null;
 }
 
 /** Falta de ortografía bajo el ratón o el cursor. */
@@ -433,6 +435,7 @@ export class PageEditor {
         indent: attrs.indent,
         gap: attrs.gap,
         headings: attrs.headings,
+        numbers: attrs.numbers,
       },
       numbered: heading ? heading.attrs.numbered : null,
       mistakes: this.spelling.count(state),
@@ -458,6 +461,11 @@ export class PageEditor {
   run(command: Command): void {
     command(this.view.state, this.view.dispatch, this.view);
     this.view.focus();
+  }
+
+  /** Como `run`, sin llevarse el cursor a la página: para paneles en los que se sigue escribiendo. */
+  change(command: Command): void {
+    command(this.view.state, this.view.dispatch, this.view);
   }
 
   /** Cuerpo de letra del documento en puntos. */

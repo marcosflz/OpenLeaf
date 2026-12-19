@@ -194,7 +194,8 @@ export type Setting =
   | "margins"
   | "indent"
   | "gap"
-  | "headings";
+  | "headings"
+  | "numbers";
 
 export function setDocument(name: Setting, value: string | number | null): Command {
   return setDocuments({ [name]: value });
