@@ -67,12 +67,12 @@ const ACCENTS: &[(&str, &str, &str)] = &[
 ];
 
 /// Bloques con el tramo del archivo que ocupa cada uno.
-type Placed = Vec<(Block, Range<usize>)>;
+pub(crate) type Placed = Vec<(Block, Range<usize>)>;
 
-struct Parser<'s> {
-    s: &'s str,
+pub(crate) struct Parser<'s> {
+    pub(crate) s: &'s str,
     /// Datos de portada del preámbulo, si hay `\title`.
-    title: Option<Block>,
+    pub(crate) title: Option<Block>,
 }
 
 /// Bloques del cuerpo con su rango en `s`.
@@ -102,14 +102,101 @@ pub(crate) fn leaves(s: &str, blocks: &[(Block, Range<usize>)]) -> Vec<Leaf> {
 
 /// Contenido de línea de un fragmento suelto, en forma canónica.
 pub(crate) fn inlines(s: &str) -> Vec<Inline> {
+    let mut line = Line::new(s, false);
+    inline(s, &Marks::default(), &mut line);
+    canonical_inlines(line.items)
+}
+
+/// Como [`inlines`], con el tramo de `s` del que sale cada posición de la página: una por
+/// unidad UTF-16 del texto y una por fragmento protegido o salto.
+pub(crate) fn traced(s: &str) -> (Vec<Inline>, Vec<Range<usize>>) {
+    let mut line = Line::new(s, true);
+    inline(s, &Marks::default(), &mut line);
+    let content = canonical_inlines(line.items);
+    // La forma canónica solo quita espacios: lo demás sigue en el mismo orden.
+    let mut atoms = line.atoms.into_iter();
     let mut out = Vec::new();
-    inline(s, &Marks::default(), &mut out);
-    canonical_inlines(out)
+    for inline in &content {
+        if let InlineKind::Text(text) = &inline.kind {
+            for c in text.chars() {
+                let found = atoms.find(|(atom, _)| {
+                    *atom == Some(c) || c == ' ' && atom.is_some_and(char::is_whitespace)
+                });
+                if let Some((_, range)) = found {
+                    out.extend(std::iter::repeat_n(range, c.len_utf16()));
+                }
+            }
+        } else if let Some((_, range)) = atoms.find(|(atom, _)| atom.is_none()) {
+            out.push(range);
+        }
+    }
+    (content, out)
+}
+
+/// Contenido de línea a medio leer, con el sitio del original de cada carácter.
+struct Line {
+    /// Dirección del texto que se lee: cada trozo se sitúa por la suya.
+    base: usize,
+    /// Solo se anota el origen cuando alguien lo pide: leer el documento no lo necesita.
+    tracing: bool,
+    items: Vec<Inline>,
+    /// El carácter, o `None` si es un fragmento protegido o un salto.
+    atoms: Vec<(Option<char>, Range<usize>)>,
+}
+
+impl Line {
+    fn new(s: &str, tracing: bool) -> Self {
+        Self {
+            base: s.as_ptr() as usize,
+            tracing,
+            items: Vec::new(),
+            atoms: Vec::new(),
+        }
+    }
+
+    fn trace(&mut self, atom: Option<char>, from: &str) {
+        if !self.tracing {
+            return;
+        }
+        let at = from.as_ptr() as usize - self.base;
+        self.atoms.push((atom, at..at + from.len()));
+    }
+
+    /// Añade un fragmento protegido.
+    fn raw(&mut self, latex: &str, marks: &Marks) {
+        self.push(InlineKind::Raw(latex.to_string()), latex, marks);
+    }
+
+    fn push(&mut self, kind: InlineKind, from: &str, marks: &Marks) {
+        self.trace(None, from);
+        self.items.push(Inline {
+            kind,
+            marks: marks.clone(),
+        });
+    }
+
+    /// Añade un carácter escrito como `from`.
+    fn text(&mut self, c: char, from: &str, marks: &Marks) {
+        self.trace(Some(c), from);
+        if let Some(Inline {
+            kind: InlineKind::Text(previous),
+            marks: same,
+        }) = self.items.last_mut()
+            && same == marks
+        {
+            previous.push(c);
+        } else {
+            self.items.push(Inline {
+                kind: InlineKind::Text(c.to_string()),
+                marks: marks.clone(),
+            });
+        }
+    }
 }
 
 impl Parser<'_> {
     /// Bloques de un rango y si entre ellos hay comentarios.
-    fn range(&self, range: Range<usize>) -> (Placed, bool) {
+    pub(crate) fn range(&self, range: Range<usize>) -> (Placed, bool) {
         let s = self.s;
         let mut out = Vec::new();
         let mut comments = false;
@@ -225,6 +312,10 @@ impl Parser<'_> {
                 let block = self.title.clone().unwrap_or_else(|| self.raw(at..end));
                 return (block, end);
             }
+            // Aunque el texto siga en la línea de abajo, sin otra en blanco.
+            if matches!(name, "newpage" | "clearpage") && !self.lone(at) {
+                return (self.raw(at..end), end);
+            }
             if let Some((_, level)) = HEADINGS.into_iter().find(|(heading, _)| *heading == name)
                 && let Some(found) = self.heading(level, end, limit)
             {
@@ -236,7 +327,11 @@ impl Parser<'_> {
             && blocks
                 .iter()
                 .any(|(block, _)| !matches!(block, Block::Raw(_)))
-            && !matches!(blocks.as_slice(), [(Block::Paragraph { .. }, _)])
+            // Un párrafo solo se edita como texto, salvo que el grupo cambie la letra de una
+            // forma que el texto no sabe guardar (`{\centering\sffamily …\par}`).
+            && (!matches!(blocks.as_slice(), [(Block::Paragraph { .. }, _)])
+                || switches(&s[at..end], &Marks::default()).is_none()
+                    && at + s[at..self.paragraph_end(at, limit)].trim_end().len() == end)
         {
             let block = Block::Box {
                 env: String::new(),
@@ -257,8 +352,11 @@ impl Parser<'_> {
             InlineKind::Break => false,
         });
         if text_or_math {
-            // El espacio vertical que precede al texto va aparte: no es parte del párrafo.
-            if let Some(skip) = vertical_skips(text) {
+            // El espacio vertical y los cambios de letra que preceden al texto van aparte: no
+            // son parte del párrafo (los segundos valen también para lo que sigue).
+            if !self.lone(at)
+                && let Some(skip) = loose(text)
+            {
                 return (self.raw(at..at + skip), at + skip);
             }
             (Block::paragraph(content), end)
@@ -267,19 +365,23 @@ impl Parser<'_> {
         }
     }
 
+    /// En `at` empieza el único párrafo que admite un elemento de lista o un entorno de
+    /// alineación: no se puede separar en dos bloques.
+    fn lone(&self, at: usize) -> bool {
+        let before = self.s[..at].trim_end();
+        before.ends_with(r"\item")
+            || Align::ALL
+                .iter()
+                .any(|align| before.ends_with(&format!(r"\begin{{{}}}", align.environment())))
+    }
+
     /// Grupo que empieza cambiando la letra (`{\small …}`): lo que hay tras esas órdenes, y su fin.
-    fn group(&self, at: usize, limit: usize) -> Option<(Range<usize>, usize)> {
+    pub(crate) fn group(&self, at: usize, limit: usize) -> Option<(Range<usize>, usize)> {
         let s = self.s;
         let end = scan::group_end(s, at).filter(|end| *end <= limit && s[at..].starts_with('{'))?;
         let mut from = skip_spaces(s, at + 1);
         let start = from;
-        while let Some((name, after)) = scan::command(s, from) {
-            let after = match name {
-                "color" => color(s, after)?.1,
-                "bfseries" | "bf" | "itshape" | "it" => after,
-                _ if SIZES.contains(&name) || OTHERS.contains(&name) => after,
-                _ => break,
-            };
+        while let Some(after) = switch_end(s, from) {
             from = skip_spaces(s, after);
         }
         (from > start && from < end).then_some((from..end - 1, end))
@@ -393,7 +495,7 @@ impl Parser<'_> {
         (!comments && !nested && !blocks.is_empty()).then_some(blocks)
     }
 
-    fn items(&self, inner: Range<usize>) -> Option<Vec<Placed>> {
+    pub(crate) fn items(&self, inner: Range<usize>) -> Option<Vec<Placed>> {
         let s = self.s;
         let mut starts = Vec::new();
         let mut pos = inner.start;
@@ -493,8 +595,22 @@ fn closes_paragraph(group: &str) -> bool {
         .is_some_and(|before| !before.ends_with('\\'))
 }
 
-/// Fin de los `\vspace{…}`, `\medskip`… con los que empieza un texto, si los hay.
-fn vertical_skips(s: &str) -> Option<usize> {
+/// Fin de una orden que cambia la letra o la alineación de lo que sigue, si empieza en `at`.
+fn switch_end(s: &str, at: usize) -> Option<usize> {
+    let (name, after) = scan::command(s, at)?;
+    match name {
+        "color" => Some(color(s, after)?.1),
+        "fontsize" => {
+            let after = scan::argument(s, after)?.1;
+            Some(scan::argument(s, after)?.1)
+        }
+        "selectfont" | "bfseries" | "bf" | "itshape" | "it" => Some(after),
+        _ => (SIZES.contains(&name) || OTHERS.contains(&name)).then_some(after),
+    }
+}
+
+/// Fin de los `\vspace{…}`, `\medskip`, `\color{…}`, `\centering`… con los que empieza un texto.
+pub(crate) fn loose(s: &str) -> Option<usize> {
     let mut end = None;
     let mut pos = 0;
     while let Some((name, after)) = scan::command(s, pos) {
@@ -504,7 +620,10 @@ fn vertical_skips(s: &str) -> Option<usize> {
                 let after = after + usize::from(s[after..].starts_with('*'));
                 scan::argument(s, after)?.1
             }
-            _ => break,
+            _ => match switch_end(s, pos) {
+                Some(after) => after,
+                None => break,
+            },
         };
         end = Some(after);
         pos = skip_spaces(s, after);
@@ -527,26 +646,6 @@ fn has_comment(s: &str) -> bool {
     false
 }
 
-fn push(out: &mut Vec<Inline>, kind: InlineKind, marks: &Marks) {
-    out.push(Inline {
-        kind,
-        marks: marks.clone(),
-    });
-}
-
-fn push_text(out: &mut Vec<Inline>, text: &str, marks: &Marks) {
-    if let Some(Inline {
-        kind: InlineKind::Text(previous),
-        marks: same,
-    }) = out.last_mut()
-        && same == marks
-    {
-        previous.push_str(text);
-    } else {
-        push(out, InlineKind::Text(text.to_string()), marks);
-    }
-}
-
 /// Formato que añade un comando con un argumento de texto.
 fn mark(name: &str, marks: &Marks) -> Option<Marks> {
     let mut marks = marks.clone();
@@ -559,6 +658,7 @@ fn mark(name: &str, marks: &Marks) -> Option<Marks> {
         "textsubscript" => marks.sub = true,
         "textsuperscript" => marks.sup = true,
         "texttt" => marks.code = true,
+        "textsc" => marks.caps = true,
         _ => return None,
     }
     Some(marks)
@@ -588,24 +688,28 @@ fn skip_spaces(s: &str, at: usize) -> usize {
         .unwrap_or(s.len() - at)
 }
 
-fn inline(s: &str, marks: &Marks, out: &mut Vec<Inline>) {
+fn inline(s: &str, marks: &Marks, out: &mut Line) {
     let mut pos = 0;
     while pos < s.len() {
         let rest = &s[pos..];
         match s.as_bytes()[pos] {
             b'%' => {
                 let end = scan::comment_end(s, pos);
-                push(out, InlineKind::Raw(s[pos..end].into()), marks);
+                out.raw(&s[pos..end], marks);
                 pos = end;
             }
             b'$' => {
                 let end = scan::math_end(s, pos).unwrap_or(s.len());
-                push(out, InlineKind::Raw(s[pos..end].into()), marks);
+                out.raw(&s[pos..end], marks);
                 pos = end;
             }
             b'{' => {
                 if rest.starts_with("{[}") || rest.starts_with("{*}") {
-                    push_text(out, &rest[1..2], marks);
+                    out.text(
+                        if rest.starts_with("{[}") { '[' } else { '*' },
+                        &rest[..3],
+                        marks,
+                    );
                     pos += 3;
                     continue;
                 }
@@ -633,20 +737,20 @@ fn inline(s: &str, marks: &Marks, out: &mut Vec<Inline>) {
                     pos = end;
                     continue;
                 }
-                push(out, InlineKind::Raw(s[pos..end].into()), marks);
+                out.raw(&s[pos..end], marks);
                 pos = end;
             }
             b'}' | b'&' | b'#' | b'^' | b'_' => {
-                push(out, InlineKind::Raw(rest[..1].into()), marks);
+                out.raw(&rest[..1], marks);
                 pos += 1;
             }
             // Atajos de babel ("-, "/…): significan algo, no son comillas.
             b'"' if rest[1..].starts_with(['-', '=', '~', '/', '<', '>', '`', '\'', '|']) => {
-                push(out, InlineKind::Raw(rest[..2].into()), marks);
+                out.raw(&rest[..2], marks);
                 pos += 2;
             }
             b'~' => {
-                push_text(out, "\u{a0}", marks);
+                out.text('\u{a0}', &rest[..1], marks);
                 pos += 1;
             }
             b'\\' => pos = inline_command(s, pos, marks, out),
@@ -655,11 +759,13 @@ fn inline(s: &str, marks: &Marks, out: &mut Vec<Inline>) {
                     .into_iter()
                     .find(|(from, _)| rest.starts_with(from));
                 if let Some((from, to)) = ligature {
-                    push_text(out, to, marks);
+                    for c in to.chars() {
+                        out.text(c, &rest[..from.len()], marks);
+                    }
                     pos += from.len();
                 } else {
                     let c = rest.chars().next().unwrap_or(' ');
-                    push_text(out, c.encode_utf8(&mut [0; 4]), marks);
+                    out.text(c, &rest[..c.len_utf8()], marks);
                     pos += c.len_utf8();
                 }
             }
@@ -668,17 +774,19 @@ fn inline(s: &str, marks: &Marks, out: &mut Vec<Inline>) {
 }
 
 /// Interpreta el comando en `pos` y devuelve por dónde seguir.
-fn inline_command(s: &str, pos: usize, marks: &Marks, out: &mut Vec<Inline>) -> usize {
+fn inline_command(s: &str, pos: usize, marks: &Marks, out: &mut Line) -> usize {
     let Some((name, end)) = scan::command(s, pos) else {
-        push(out, InlineKind::Raw(s[pos..].into()), marks);
+        out.raw(&s[pos..], marks);
         return s.len();
     };
     if matches!(name, "%" | "&" | "$" | "#" | "_" | "{" | "}") {
-        push_text(out, name, marks);
+        for c in name.chars() {
+            out.text(c, &s[pos..end], marks);
+        }
         return end;
     }
     if name == "\\" && !s[end..].starts_with(['[', '*']) {
-        push(out, InlineKind::Break, marks);
+        out.push(InlineKind::Break, &s[pos..end], marks);
         return end;
     }
     let symbol = match name {
@@ -693,7 +801,9 @@ fn inline_command(s: &str, pos: usize, marks: &Marks, out: &mut Vec<Inline>) -> 
         _ => None,
     };
     if let Some(symbol) = symbol {
-        push_text(out, symbol, marks);
+        for c in symbol.chars() {
+            out.text(c, &s[pos..end], marks);
+        }
         return if s[end..].starts_with("{}") {
             end + 2
         } else {
@@ -701,7 +811,7 @@ fn inline_command(s: &str, pos: usize, marks: &Marks, out: &mut Vec<Inline>) -> 
         };
     }
     if let Some((c, end)) = accent(s, name, end) {
-        push_text(out, c.encode_utf8(&mut [0; 4]), marks);
+        out.text(c, &s[pos..end], marks);
         return end;
     }
     let nested = if name == "textcolor" {
@@ -751,7 +861,7 @@ fn inline_command(s: &str, pos: usize, marks: &Marks, out: &mut Vec<Inline>) -> 
     if after == end && name.starts_with(|c: char| c.is_ascii_alphabetic()) {
         after = skip_spaces(s, end);
     }
-    push(out, InlineKind::Raw(s[pos..after].into()), marks);
+    out.raw(&s[pos..after], marks);
     after
 }
 
@@ -800,7 +910,8 @@ fn raw_command_end(s: &str, pos: usize, end: usize) -> usize {
     after
 }
 
-/// Cambian la letra o el párrafo de una forma que la página no muestra.
+/// Cambian la letra o el párrafo de una forma que las marcas del texto no guardan, o que solo
+/// se entiende al principio de un grupo.
 const OTHERS: [&str; 16] = [
     "rm",
     "sf",
@@ -829,6 +940,7 @@ fn switches<'s>(group: &'s str, marks: &Marks) -> Option<(Marks, &'s str)> {
         let mut end = end;
         match name {
             "bfseries" | "bf" => marks.strong = true,
+            "scshape" | "sc" => marks.caps = true,
             "itshape" | "it" | "em" => marks.em = Some("textit".into()),
             "fontsize" => {
                 let (size, at) = scan::argument(rest, end)?;

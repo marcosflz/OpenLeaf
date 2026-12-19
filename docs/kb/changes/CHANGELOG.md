@@ -17,6 +17,18 @@ verified: true
 > Formato: `CHG-NNNN`. Estado: `planned` · `doing` · `done` · `reverted`.
 > El estado vivo de las tareas está en `PLAN-0.2.md`; aquí queda la historia.
 
+## CHG-0048 — Página y código enlazados, y el asistente sabe qué se puede editar
+
+2026-12-19 · lsx-document (`anchors.rs`, `parse.rs`, `emit.rs`, `model.rs`, `pm.rs`, `settings/design.rs`, `lib.rs`), apps/desktop (`inspect.rs`, `locate.rs`, `preview.rs`, `assistant.rs`, `main.rs`, `editor/looks.ts`, `editor/counterpart.ts`, `editor/colors.ts`, `editor/raw.ts`, `editor/schema.ts`, `editor/editor.ts`, `ui/PageMenu.tsx`, `ui/CodeEditor.tsx`, `ui/DocumentScreen.tsx`, `ui/views.tsx`, `styles.css`), python (`page.py`, `tools.py`, `prompts.py`) · El asistente rehízo un CV que en el PDF salía bien y en la página salía a trozos de código, con el texto negro sobre la barra azul. Solo veía el PDF. Además, el usuario pidió ver en un lado lo que selecciona en el otro.
+
+- La página entiende versalitas, grupos con `\fontsize`, `\centering` o `\sffamily`, y los cambios sueltos (`\color{white}`, `\small`…), que valen para lo que sigue en su caja. `\newpage` pegado al texto va aparte.
+- Los títulos toman de `titlesec` también las versalitas y los espacios de `\titlespacing`.
+- `openleaf-desktop --inspect` dice qué se edita y qué se ve como código, y por qué. El agente lo recibe tras cada escritura y con la herramienta `check_page`.
+- Lo seleccionado en la página se marca en el código y al revés, en la vista dividida. Clic derecho en la página: cortar, copiar, pegar y «Ver en código».
+- Un documento suelto en una carpeta con tildes o eñes no encontraba sus imágenes al compilar: ahora TeX llega a ella por un enlace con nombre simple.
+
+Evidencia: 16 de las 17 suites e2e, con `apps/desktop/e2e/link.mjs` 8/8. `live.mjs` falla por tiempo (mediana de unos 1370 ms, con el límite en 1000) igual que la versión anterior medida el mismo día en el mismo equipo (1441 y 1509 ms): queda por investigar. `lsx-document` 52/52; Vitest 75/75; pytest 65/65; la misma petición repetida en la app con el asistente real acaba sin código a la vista y compilando.
+
 ## CHG-0047 — Número de página
 
 2026-12-19 · lsx-document (`settings/numbers.rs`, `settings.rs`, `lib.rs`, `pm.rs`), apps/desktop (`flow.rs`, `ui/PageNumbers.tsx`, `editor/numbers.ts`, `editor/editor.ts`, `editor/commands.ts`, `editor/schema.ts`, `ui/Objects.tsx`, `ui/DocumentScreen.tsx`, `styles.css`), python (`prompts.py`) · El usuario no podía quitar ni cambiar el número de página: lo ponía la clase y en la página solo se veía como parte del PDF.

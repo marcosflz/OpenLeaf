@@ -7,6 +7,7 @@
 //! Lo que no se entiende viaja como bloque o fragmento protegido ([`Block::Raw`],
 //! [`InlineKind::Raw`]) con su LaTeX literal.
 
+mod anchors;
 mod emit;
 mod model;
 mod parse;
@@ -19,6 +20,7 @@ use std::collections::HashMap;
 use std::mem::discriminant;
 use std::ops::Range;
 
+pub use anchors::{Anchor, Protected};
 pub use model::{Align, Block, Inline, InlineKind, Marks};
 pub use pm::PmError;
 pub use settings::{HeadingStyle, ListStyle, Settings};
@@ -86,6 +88,17 @@ impl Document {
     /// Párrafos, títulos y bloques protegidos, en el orden de la página y sin los vacíos.
     pub fn leaves(&self) -> Vec<Leaf> {
         parse::leaves(&self.source, &self.blocks)
+    }
+
+    /// Dónde está en el archivo cada texto de la página.
+    pub fn anchors(&self) -> Vec<Anchor> {
+        let preamble = scan::preamble(&self.source, self.body.start);
+        anchors::anchors(&self.source, preamble, &self.blocks)
+    }
+
+    /// Lo que la página enseña como código en lugar de como texto editable, y por qué.
+    pub fn protected(&self) -> Vec<Protected> {
+        anchors::protected(&self.source, &self.anchors())
     }
 
     /// Modelo en el JSON de ProseMirror que consume la página.
@@ -568,7 +581,8 @@ fn align_back(source: &str, written: &str) -> (usize, usize) {
 fn flows(block: &Block) -> bool {
     match block {
         Block::Paragraph { align, .. } => align.is_none(),
-        Block::Raw(latex) => !["\\begin", "\\[", "$"]
+        // Un salto de página ya acaba el párrafo.
+        Block::Raw(latex) => !["\\begin", "\\[", "$", "\\newpage", "\\clearpage"]
             .iter()
             .any(|start| latex.starts_with(start)),
         _ => false,

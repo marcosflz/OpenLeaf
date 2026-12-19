@@ -213,7 +213,7 @@ kbd { font: 12px "Segoe UI Variable Text", "Segoe UI"; color: var(--muted); }
 .sheet-back { contain: strict; }
 /* Lejos de la pantalla no se maqueta ni se pinta: los tramos los escribe `showNear` en flow.ts. */
 .page-text.bench { position: absolute; visibility: hidden; left: 0; top: 0; }
-.page-text p { display: flow-root; margin: 0; text-align: justify; text-indent: var(--indent); }
+.page-text p { display: flow-root; margin: 0; text-align: var(--align, justify); text-indent: var(--indent); }
 .page-text p + p { margin-top: var(--skip); }
 .page-text :is(p.aligned, li > p:first-child) { text-indent: 0; }
 .page:not(.spanish) .page-text :is(h1, h2, h3, header) + p { text-indent: 0; }
@@ -221,18 +221,19 @@ kbd { font: 12px "Segoe UI Variable Text", "Segoe UI"; color: var(--muted); }
 .page-text :is(p.aligned, ul, ol, blockquote, .abstract) + * { margin-top: .8em; }
 .page-text :is(h1, h2, h3) { font-family: var(--heading), serif; font-weight: 700; margin: 0; hyphens: none; text-align: left; color: var(--headings-color, inherit); }
 .dark-page .colored-headings .page-text :is(h1, h2, h3) { filter: brightness(1.45) saturate(.85); }
-.page-text h1 + * { margin-top: 1em; }
-.page-text :is(h2, h3) + * { margin-top: .65em; }
+.page-text h1 + * { margin-top: var(--h1-after, 1em); }
+.page-text h2 + * { margin-top: var(--h2-after, .65em); }
+.page-text h3 + * { margin-top: var(--h3-after, .65em); }
 .page-text h1.l0 + * { margin-top: 3.4em; }
 .page-text .l0 { counter-increment: l0; counter-reset: l1 l2 l3; font-size: calc(var(--huge) * var(--scale, 1)); line-height: calc(1.206 * var(--stretch, 1)); margin-top: 2em; }
-.page-text .l1 { counter-increment: l1; counter-reset: l2 l3; font-size: calc(var(--x-large) * var(--scale, 1)); line-height: calc(1.25 * var(--stretch, 1)); margin-top: 1.15em; }
-.page-text .l2 { counter-increment: l2; counter-reset: l3; font-size: calc(var(--large) * var(--scale, 1)); line-height: calc(1.167 * var(--stretch, 1)); margin-top: 1.2em; }
-.page-text .l3 { counter-increment: l3; font-size: 1em; line-height: var(--line); margin-top: 1.35em; }
+.page-text .l1 { counter-increment: l1; counter-reset: l2 l3; font-size: calc(var(--x-large) * var(--scale, 1)); line-height: calc(1.25 * var(--stretch, 1)); margin-top: var(--h1-before, 1.15em); }
+.page-text .l2 { counter-increment: l2; counter-reset: l3; font-size: calc(var(--large) * var(--scale, 1)); line-height: calc(1.167 * var(--stretch, 1)); margin-top: var(--h2-before, 1.2em); }
+.page-text .l3 { counter-increment: l3; font-size: 1em; line-height: var(--line); margin-top: var(--h3-before, 1.35em); }
 /* Lo que `titlesec` diga de cada nivel (views.tsx); el color elegido en Diseño manda. */
 .page-text :is(.l1, .l2, .l3) { background-repeat: no-repeat; background-position: bottom; background-size: 100% .6px; }
-.page-text .l1 { font-size: calc(var(--h1-size, var(--x-large)) * var(--scale, 1)); font-weight: var(--h1-weight, 700); font-style: var(--h1-style, normal); text-transform: var(--h1-case, none); text-align: var(--h1-align, left); color: var(--headings-color, var(--h1-color, inherit)); background-image: var(--h1-rule, none); }
-.page-text .l2 { font-size: calc(var(--h2-size, var(--large)) * var(--scale, 1)); font-weight: var(--h2-weight, 700); font-style: var(--h2-style, normal); text-transform: var(--h2-case, none); text-align: var(--h2-align, left); color: var(--headings-color, var(--h2-color, inherit)); background-image: var(--h2-rule, none); }
-.page-text .l3 { font-size: calc(var(--h3-size, var(--font)) * var(--scale, 1)); font-weight: var(--h3-weight, 700); font-style: var(--h3-style, normal); text-transform: var(--h3-case, none); text-align: var(--h3-align, left); color: var(--headings-color, var(--h3-color, inherit)); background-image: var(--h3-rule, none); }
+.page-text .l1 { font-size: calc(var(--h1-size, var(--x-large)) * var(--scale, 1)); font-weight: var(--h1-weight, 700); font-style: var(--h1-style, normal); text-transform: var(--h1-case, none); font-variant-caps: var(--h1-caps, normal); text-align: var(--h1-align, left); color: var(--headings-color, var(--h1-color, var(--loose, inherit))); background-image: var(--h1-rule, none); }
+.page-text .l2 { font-size: calc(var(--h2-size, var(--large)) * var(--scale, 1)); font-weight: var(--h2-weight, 700); font-style: var(--h2-style, normal); text-transform: var(--h2-case, none); font-variant-caps: var(--h2-caps, normal); text-align: var(--h2-align, left); color: var(--headings-color, var(--h2-color, var(--loose, inherit))); background-image: var(--h2-rule, none); }
+.page-text .l3 { font-size: calc(var(--h3-size, var(--font)) * var(--scale, 1)); font-weight: var(--h3-weight, 700); font-style: var(--h3-style, normal); text-transform: var(--h3-case, none); font-variant-caps: var(--h3-caps, normal); text-align: var(--h3-align, left); color: var(--headings-color, var(--h3-color, var(--loose, inherit))); background-image: var(--h3-rule, none); }
 .page-text .plain { counter-increment: none; }
 .page-text :is(.l1, .l2, .l3):not(.plain)::before { margin-right: 1em; }
 .page-text .l0:not(.plain)::before { content: var(--chapter) " " counter(l0); display: block; font-size: .833em; margin-bottom: .95em; }
@@ -538,8 +539,11 @@ kbd { font: 12px "Segoe UI Variable Text", "Segoe UI"; color: var(--muted); }
 /* Si los anchos suman más que el texto, la caja baja de línea, como en TeX. */
 .page-text .columns { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; align-content: flex-start; gap: 0; }
 .page-text .columns > [data-spacer] { display: none; }
-.page-text :is(.box, .review-added-block) [data-spacer] { height: var(--space, 0); margin: 0; }
-.page-text :is(.box, .review-added-block) [data-spacer] > * { display: none; }
+.page-text [data-spacer] { height: var(--space, 0); margin: 0; }
+.page-text [data-spacer] > * { display: none; }
+.page-text .caps { font-variant-caps: small-caps; }
+/* Lo seleccionado en la otra vista (editor/counterpart.ts). */
+.page-text .counterpart, .cm-counterpart { background: color-mix(in srgb, var(--acc) 26%, transparent); box-shadow: 0 0 0 1px color-mix(in srgb, var(--acc) 45%, transparent); border-radius: 2px; }
 .latex-frame { display: flex; align-items: center; justify-content: center; box-sizing: border-box; border: 1px solid currentColor; color: var(--muted, #777); font-size: .9em; text-align: center; cursor: pointer; }
 .latex-frame.centered { margin-inline: auto; }
 .real-image { line-height: 0; }

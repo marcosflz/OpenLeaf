@@ -171,11 +171,12 @@ fn opening(marks: &Marks, level: usize) -> Option<String> {
                 }
             })
         }
-        _ => simple(marks.code, "texttt"),
+        9 => simple(marks.code, "texttt"),
+        _ => simple(marks.caps, "textsc"),
     }
 }
 
-const LEVELS: usize = 10;
+const LEVELS: usize = 11;
 
 /// Agrupa tramos seguidos con el mismo formato para no repetir comandos.
 fn level(content: &[Inline], depth: usize, out: &mut String) {

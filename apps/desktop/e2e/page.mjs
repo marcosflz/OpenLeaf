@@ -293,7 +293,8 @@ await step("buscar: mayúsculas, palabra completa y posición", async () => {
   await input.fill("texto");
   const count = page.locator(".find-bar .count");
   await page.waitForFunction(() =>
-    /resultados/.test(document.querySelector(".find-bar .count").textContent),
+    // «Sin resultados» es lo que hay un instante antes de buscar.
+    /\d+ resultados/.test(document.querySelector(".find-bar .count").textContent),
   );
   const all = Number((await count.textContent()).match(/\d+/)[0]);
   await page

@@ -1,5 +1,6 @@
 // Única puerta a Rust: comandos y eventos de `src-tauri/src/main.rs`.
 import { invoke } from "@tauri-apps/api/core";
+import type { Spot } from "./editor/counterpart";
 
 /** Medidas en puntos TeX (`flow.rs`). */
 export interface Metrics {
@@ -29,6 +30,10 @@ export interface Layout {
     bold: boolean;
     italic: boolean;
     uppercase: boolean;
+    caps: boolean;
+    /** Espacio encima y debajo en puntos, si lo fija el documento. */
+    before: number | null;
+    after: number | null;
     unnumbered: boolean;
     rule: boolean;
     align: string | null;
@@ -172,6 +177,12 @@ export const api = {
   setSource: (id: string, text: string, autosave: boolean) =>
     invoke<Opened>("set_source", { id, text, autosave }),
   source: (id: string) => invoke<string>("source", { id }),
+  /** Tramo del código de lo seleccionado en la página. */
+  locateCode: (id: string, from: Spot, to: Spot) =>
+    invoke<{ from: number; to: number } | null>("locate_code", { id, from, to }),
+  /** Sitios de la página de lo seleccionado en el código. */
+  locatePage: (id: string, from: number, to: number) =>
+    invoke<[Spot, Spot] | null>("locate_page", { id, from, to }),
   /** Página de un texto y su aspecto, sin aplicarlo. */
   pageOf: (text: string) => invoke<{ page: object; layout: Layout }>("page_of", { text }),
   assistantOpen: (id: string) => invoke<Assistant>("assistant_open", { id }),

@@ -23,7 +23,7 @@ from typing import Any
 
 from nas.adk.tools import FunctionTool
 
-from . import latex, pyrun, vision
+from . import latex, page, pyrun, vision
 from .store import Store
 
 MAX_FILE_BYTES = 512 * 1024
@@ -65,7 +65,7 @@ SECRET_SUFFIXES = {".pem", ".key", ".pfx", ".p12", ".jks"}
 
 # Tools que escriben en el proyecto: siempre pasan por el callback de permisos.
 WRITE_TOOLS = {"edit", "write"}
-READ_ONLY_TOOLS = {"list", "read", "search", "log", "kpsewhich", "skill", "view_pdf"}
+READ_ONLY_TOOLS = {"list", "read", "search", "log", "kpsewhich", "skill", "view_pdf", "check_page"}
 # Tools que siempre pide permiso a la persona (salvo «permitir en esta conversación»).
 ASK_TOOLS = {"python"}
 # Páginas que se ven de una vez.
@@ -300,6 +300,22 @@ def build_tools(
                         return _bounded("\n".join(results) + "\n[Más coincidencias; acota]")
         return _bounded("\n".join(results) or "Sin coincidencias")
 
+    def with_note(text: str, target: Path) -> str:
+        # Sin que tenga que pedirlo: lo que no se puede editar no se nota en el PDF.
+        return "\n\n".join(filter(None, (text.rstrip(), page.note(target))))
+
+    def check_page(file: str = "") -> str:
+        """Dice cómo queda el documento en la página donde la persona lo edita: cuántos textos se
+        pueden editar y qué se ve como código, con la línea y el motivo. El PDF (view_page) no
+        lo muestra. Sin `file` usa el archivo principal."""
+        target = ws.resolve(file) if file else latex.find_main(ws.root)
+        if target is None or not target.is_file():
+            raise ValueError("no hay archivo principal; indica `file`")
+        found = page.inspect(target)
+        if found is None:
+            return "No se puede analizar: el archivo no es un documento completo"
+        return page.describe(found)
+
     def edit(path: str, old_text: str, new_text: str, replace_all: bool = False) -> str:
         """Reemplaza texto exacto en un archivo (una vez salvo replace_all). Cambios mínimos."""
         target, before, after = ws.preview(
@@ -307,14 +323,15 @@ def build_tools(
             {"path": path, "old_text": old_text, "new_text": new_text, "replace_all": replace_all},
         )
         ws.apply(target, before, after)
-        return f"Editado {ws.rel(target)}\n" + unified_diff(ws.rel(target), before, after)
+        diff = unified_diff(ws.rel(target), before, after)
+        return with_note(f"Editado {ws.rel(target)}\n{diff}", target)
 
     def write(path: str, content: str) -> str:
         """Crea un archivo nuevo o reescribe uno entero. Prefiere `edit` para cambios pequeños."""
         target, before, after = ws.preview("write", {"path": path, "content": content})
         ws.apply(target, before, after)
         verb = "Creado" if before is None else "Reescrito"
-        return f"{verb} {ws.rel(target)}"
+        return with_note(f"{verb} {ws.rel(target)}", target)
 
     async def compile(file: str = "", engine: str = "pdflatex") -> dict[str, Any]:
         """Compila con latexmk (pdflatex|xelatex|lualatex). Devuelve errores con archivo:línea,
@@ -405,6 +422,8 @@ def build_tools(
         return _bounded(await pyrun.run_script(ws.root, script, packages or [], python_dir))
 
     readers: list[Callable[..., Any]] = [list_files, read, search, log, kpsewhich, skill, view_pdf]
+    if page.available():
+        readers.append(check_page)
     writers: list[Callable[..., Any]] = [edit, write, compile, view_page, tlmgr_install]
     if python_dir is not None:
         writers.append(python)

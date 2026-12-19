@@ -50,7 +50,7 @@ function replacement(latex: string): string | null {
 
 /** Cambios de tamaño, letra o alineación y espacios verticales sueltos. */
 const SWITCH =
-  /^(\s*(\\(noindent|indent|par|vfill|smallskip|medskip|bigskip|tiny|scriptsize|footnotesize|small|normalsize|large|Large|LARGE|huge|Huge|bfseries|mdseries|itshape|upshape|slshape|scshape|normalfont|rmfamily|sffamily|ttfamily|centering|raggedright|raggedleft)(?![a-zA-Z])|\\vspace\*?\{[^{}]*\}))+\s*$/;
+  /^(\s*(\\(noindent|indent|par|vfill|smallskip|medskip|bigskip|tiny|scriptsize|footnotesize|small|normalsize|large|Large|LARGE|huge|Huge|bfseries|mdseries|itshape|upshape|slshape|scshape|normalfont|rmfamily|sffamily|ttfamily|centering|raggedright|raggedleft|selectfont|rm|sf|tt|sc|bf|it)(?![a-zA-Z])|\\color(\[HTML\])?\{[^{}]*\}|\\fontsize\{[^{}]*\}\{[^{}]*\}|\\vspace\*?\{[^{}]*\}))+\s*$/;
 
 /** Órdenes de espaciado y de formato sueltas: se ve su efecto, no su código. */
 export function spacing(latex: string): "fill" | "space" | "break" | "switch" | null {
@@ -73,7 +73,7 @@ const BLOCK_NAMES: [RegExp, string][] = [
 /** Separadores horizontales: junto a los demás cuentan como un cambio de formato. */
 const HORIZONTAL = /\\(hfill|quad|qquad)(?![a-zA-Z])|\\hspace\*?\{[^{}]*\}/g;
 
-/** Solo separa o alinea: dentro de una columna se ve su efecto, no su código. */
+/** Solo separa, alinea o cambia la letra: se ve su efecto, no su código. */
 export const isSpacer = (latex: string) => SWITCH.test(latex.replace(HORIZONTAL, "\\par "));
 
 const UNITS: Record<string, number> = { pt: 1, mm: 2.845, cm: 28.45, in: 72.27, ex: 4.3, em: 10 };

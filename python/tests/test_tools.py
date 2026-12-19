@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from lsx_agent import latex
+from lsx_agent import latex, page
 from lsx_agent.tools import Workspace, build_tools
 
 
@@ -118,3 +118,31 @@ def test_avisa_del_contenido_cortado_y_de_los_errores() -> None:
     assert "línea 12" in text and "ROJO" in text
     assert "página 2 sobran 3.8 cm" in text
     assert problems(parse_log("[1]\n")) == ""
+
+
+async def test_writes_tell_what_the_page_shows_as_code(
+    ws: Workspace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    found = {
+        "editable": 3,
+        "protected": [
+            {"line": 4, "end": 6, "inline": False, "latex": "{\\foo\n a}", "why": "motivo"}
+        ],
+    }
+    monkeypatch.setattr(page, "available", lambda: True)
+    monkeypatch.setattr(page, "inspect", lambda file: found)
+    tools = {t.name: t for t in build_tools(ws)}
+    written = await tools["write"].run_async(path="main.tex", content="x")
+    assert written.startswith("Reescrito main.tex\n\nPágina de edición: 3 textos")
+    assert "- líneas 4–6: `{\\foo a}` — motivo" in written
+    assert "motivo" in await tools["check_page"].run_async()
+    # Otros archivos no son la página.
+    assert await tools["write"].run_async(path="datos.csv", content="1") == "Creado datos.csv"
+    found["protected"] = []
+    assert "nada sale como código" in await tools["check_page"].run_async()
+
+
+def test_page_inspection_needs_the_app(ws: Workspace, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv(page.VARIABLE, raising=False)
+    assert page.note(ws.root / "main.tex") == ""
+    assert "check_page" not in {t.name for t in build_tools(ws)}

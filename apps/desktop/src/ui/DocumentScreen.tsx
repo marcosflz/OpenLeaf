@@ -42,6 +42,7 @@ import {
 import { api, type AppError, type DocumentInfo, errorOf, type Layout, type Opened, type PreviewState } from "../api";
 import { parseNumbers } from "../editor/numbers";
 import { commands, setDocument, setStyle, toggleList } from "../editor/commands";
+import type { Spot } from "../editor/counterpart";
 import { type MistakeMenu, PageEditor } from "../editor/editor";
 import type { SpellingStatus } from "../editor/spelling";
 import { Sync } from "../editor/sync";
@@ -52,6 +53,7 @@ import { FindBar } from "./FindBar";
 import { LANGUAGES, plural } from "./format";
 import { Logo } from "./icons";
 import { MistakeMenuView } from "./MistakeMenu";
+import { PageMenu } from "./PageMenu";
 import { InsertRibbon, ReferencesRibbon, useObjects } from "./Objects";
 import { PageNumberButton, PageNumberLayer, type NumberPanel } from "./PageNumbers";
 import { DesignRibbon, LayoutRibbon } from "./PageRibbons";
@@ -87,6 +89,12 @@ export function DocumentScreen({ opened, onClosed, onOptions }: Props) {
   >("home");
   const [spelling, setSpelling] = useState<SpellingStatus>("off");
   const [mistake, setMistake] = useState<MistakeMenu | null>(null);
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  /** Lo seleccionado en la página, que el código marca si está a la vista. */
+  const [selected, setSelected] = useState<{ from: Spot; to: Spot } | null>(null);
+  const selecting = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const shownMode = useRef(mode);
+  shownMode.current = mode;
   const [notice, setNotice] = useState<string | null>(null);
   useEffect(() => {
     if (!notice) return;
@@ -189,6 +197,12 @@ export function DocumentScreen({ opened, onClosed, onOptions }: Props) {
         check: api.spellCheck,
         onSpellingStatus: setSpelling,
         onMistake: setMistake,
+        onMenu: setMenu,
+        onSelect: () => {
+          if (shownMode.current !== "split") return;
+          clearTimeout(selecting.current);
+          selecting.current = setTimeout(() => setSelected(live.current?.selectedSpots() ?? null), 120);
+        },
         onPasteLost: ({ images, equations }) => {
           const parts = [
             images ? plural(images, "imagen", "imágenes") : "",
@@ -213,6 +227,7 @@ export function DocumentScreen({ opened, onClosed, onOptions }: Props) {
     });
     return () => {
       sync.cancel();
+      clearTimeout(selecting.current);
       created?.destroy();
       live.current = null;
       void listening.then((stop) => stop());
@@ -359,8 +374,15 @@ export function DocumentScreen({ opened, onClosed, onOptions }: Props) {
     }
     const scroller = canvas.current?.querySelector(".scroller:not([hidden])");
     if (scroller && mode !== "code") scroll.current = scroller.scrollTop;
+    if (next === "split") setSelected(live.current?.selectedSpots() ?? null);
     setMode(next);
     if (next === "edit" || next === "split") setTimeout(() => live.current?.view.focus());
+  };
+
+  /** Abre el código junto a la página, en lo seleccionado o en el párrafo del cursor. */
+  const showCode = async () => {
+    await changeMode("split");
+    setSelected(live.current?.selectedSpots(true) ?? null);
   };
 
   const openFind = (replace: boolean, text?: string) => {
@@ -871,6 +893,8 @@ export function DocumentScreen({ opened, onClosed, onOptions }: Props) {
             preview={preview}
             compact={mode === "split"}
             autosave={getPrefs().autosave}
+            selected={selected}
+            onFlush={() => sync.flush()}
             onApplied={(opened) => update(opened.info)}
             onError={fail}
           />
@@ -960,6 +984,15 @@ export function DocumentScreen({ opened, onClosed, onOptions }: Props) {
             setMistake(null);
             editor.view.focus();
           }}
+        />
+      )}
+      {menu && editor && (
+        <PageMenu
+          {...menu}
+          editor={editor}
+          onCode={() => void showCode()}
+          onError={fail}
+          onClose={() => setMenu(null)}
         />
       )}
       {objects.dialog}

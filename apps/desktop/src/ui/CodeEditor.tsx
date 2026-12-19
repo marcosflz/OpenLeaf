@@ -7,8 +7,10 @@ import { HighlightStyle, StreamLanguage, syntaxHighlighting } from "@codemirror/
 import { stex } from "@codemirror/legacy-modes/mode/stex";
 import { type Diagnostic, lintGutter, setDiagnostics } from "@codemirror/lint";
 import { highlightSelectionMatches, search, searchKeymap } from "@codemirror/search";
-import { Annotation, EditorState } from "@codemirror/state";
+import { Annotation, EditorState, StateEffect, StateField } from "@codemirror/state";
 import {
+  Decoration,
+  type DecorationSet,
   drawSelection,
   EditorView,
   highlightActiveLine,
@@ -19,6 +21,7 @@ import {
 import { tags } from "@lezer/highlight";
 import { useEffect, useRef, useState } from "react";
 import { api, type DocumentInfo, type FileInfo, type Opened, type PreviewState } from "../api";
+import type { Spot } from "../editor/counterpart";
 import type { PageEditor } from "../editor/editor";
 import { labelsIn, parseBib } from "../editor/objects";
 
@@ -56,6 +59,28 @@ function difference(old: string, next: string) {
   return { from, to: old.length - end, insert: next.slice(from, next.length - end) };
 }
 
+const setMark = StateEffect.define<{ from: number; to: number } | null>();
+
+/** Lo seleccionado en la página. */
+const counterpart = StateField.define<DecorationSet>({
+  create: () => Decoration.none,
+  update(old, tr) {
+    let next = old.map(tr.changes);
+    // Al seleccionar en el código manda él.
+    if (tr.selection && !tr.docChanged) next = Decoration.none;
+    for (const effect of tr.effects) {
+      if (!effect.is(setMark)) continue;
+      const { value } = effect;
+      next =
+        value && value.to > value.from
+          ? Decoration.set([Decoration.mark({ class: "cm-counterpart" }).range(value.from, value.to)])
+          : Decoration.none;
+    }
+    return next;
+  },
+  provide: (field) => EditorView.decorations.from(field),
+});
+
 interface Props {
   info: DocumentInfo;
   editor: PageEditor;
@@ -63,11 +88,15 @@ interface Props {
   /** Solo el principal, junto a la página. */
   compact?: boolean;
   autosave: boolean;
+  /** Lo seleccionado en la página, para marcarlo aquí. */
+  selected: { from: Spot; to: Spot } | null;
+  /** Espera a que lo escrito en la página llegue al documento. */
+  onFlush(): Promise<void>;
   onApplied(opened: Opened): void;
   onError(error: unknown): void;
 }
 
-export function CodeEditor({ info, editor, preview, compact, autosave, onApplied, onError }: Props) {
+export function CodeEditor({ info, editor, preview, compact, autosave, selected, onFlush, onApplied, onError }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
   const [files, setFiles] = useState<FileInfo[]>([]);
@@ -75,6 +104,11 @@ export function CodeEditor({ info, editor, preview, compact, autosave, onApplied
   /** Lo escrito aquí que aún no ha llegado al documento. */
   const pending = useRef<ReturnType<typeof setTimeout> | null>(null);
   const citations = useRef<string[]>([]);
+  /** Sube al abrir un archivo: hasta entonces no hay dónde marcar. */
+  const [loaded, setLoaded] = useState(0);
+  /** La selección más reciente de cualquiera de los dos lados: las respuestas viejas no cuentan. */
+  const turn = useRef(0);
+  const lookup = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const now = useRef({ info, autosave, onApplied, onError, chosen });
   now.current = { info, autosave, onApplied, onError, chosen };
   const main = chosen === info.main;
@@ -97,6 +131,31 @@ export function CodeEditor({ info, editor, preview, compact, autosave, onApplied
     } catch (e) {
       onError(e);
     }
+  };
+
+  /** Trae el texto del documento si aquí no hay nada pendiente. */
+  const refresh = async (current: EditorView) => {
+    const text = await api.source(now.current.info.id);
+    if (pending.current || view.current !== current) return false;
+    const old = current.state.doc.toString();
+    const next = text.replace(/\r\n/g, "\n");
+    if (old !== next) current.dispatch({ changes: difference(old, next), annotations: external.of(true) });
+    return true;
+  };
+
+  /** Marca en la página lo seleccionado aquí. */
+  const showInPage = async () => {
+    const mine = ++turn.current;
+    const current = view.current;
+    if (!current) return;
+    const { from, to } = current.state.selection.main;
+    if (from === to) return editor.markCounterpart(null);
+    if (pending.current) {
+      clearTimeout(pending.current);
+      await send();
+    }
+    const found = await api.locatePage(now.current.info.id, from, to);
+    if (mine === turn.current && view.current === current) editor.markCounterpart(found);
   };
 
   const complete = (context: CompletionContext) => {
@@ -159,6 +218,7 @@ export function CodeEditor({ info, editor, preview, compact, autosave, onApplied
             highlightSelectionMatches(),
             search({ top: true }),
             lintGutter(),
+            counterpart,
             StreamLanguage.define(stex),
             syntaxHighlighting(highlight),
             autocompletion({ override: [complete] }),
@@ -166,6 +226,10 @@ export function CodeEditor({ info, editor, preview, compact, autosave, onApplied
             EditorView.lineWrapping,
             EditorView.contentAttributes.of({ "aria-label": `Código de ${chosen}`, spellcheck: "false" }),
             EditorView.updateListener.of((update) => {
+              if (compact && update.selectionSet && update.view.hasFocus && now.current.chosen === now.current.info.main) {
+                clearTimeout(lookup.current);
+                lookup.current = setTimeout(() => void showInPage().catch(onError), 120);
+              }
               if (!update.docChanged || update.transactions.every((tr) => tr.annotation(external))) return;
               if (pending.current) clearTimeout(pending.current);
               pending.current = setTimeout(() => void send(), 400);
@@ -173,9 +237,11 @@ export function CodeEditor({ info, editor, preview, compact, autosave, onApplied
           ],
         }),
       });
+      setLoaded((old) => old + 1);
     })().catch(onError);
     return () => {
       current = false;
+      clearTimeout(lookup.current);
       // Lo escrito justo antes de cambiar de archivo o de vista no se pierde.
       if (pending.current) {
         clearTimeout(pending.current);
@@ -190,16 +256,33 @@ export function CodeEditor({ info, editor, preview, compact, autosave, onApplied
   useEffect(() => {
     const current = view.current;
     if (!current || !main || pending.current) return;
-    let alive = true;
-    void api.source(info.id).then((text) => {
-      if (!alive || pending.current || view.current !== current) return;
-      const old = current.state.doc.toString();
-      if (old !== text) current.dispatch({ changes: difference(old, text), annotations: external.of(true) });
-    }, onError);
-    return () => {
-      alive = false;
-    };
+    void refresh(current).catch(onError);
   }, [info]);
+
+  // Lo seleccionado en la página se marca aquí y se lleva a la vista.
+  useEffect(() => {
+    const current = view.current;
+    if (!current || !main) return;
+    const mine = ++turn.current;
+    if (!selected) {
+      current.dispatch({ effects: setMark.of(null) });
+      return;
+    }
+    void (async () => {
+      await onFlush();
+      if (!(await refresh(current))) return;
+      const found = await api.locateCode(info.id, selected.from, selected.to);
+      if (mine !== turn.current || view.current !== current) return;
+      const length = current.state.doc.length;
+      const range = found && { from: Math.min(found.from, length), to: Math.min(found.to, length) };
+      current.dispatch({
+        effects: range ? [setMark.of(range), EditorView.scrollIntoView(range.from, { y: "center" })] : setMark.of(null),
+      });
+    })().catch(onError);
+  }, [selected, loaded]);
+
+  // Al cerrar el código no queda nada marcado en la página.
+  useEffect(() => () => editor.markCounterpart(null), []);
 
   // Errores de la última compilación en sus líneas.
   useEffect(() => {

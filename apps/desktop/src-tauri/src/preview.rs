@@ -144,6 +144,46 @@ pub fn tex_inputs(styles: &Path) -> Vec<(String, String)> {
         .collect()
 }
 
+/// Ruta de `resources` que TeX sabe abrir. Con tildes o eñes encuentra el archivo, pero luego no
+/// puede leerlo: se llega por un enlace de `folder`, relativo a la carpeta donde se compila.
+fn plain_path(resources: &Path, folder: &Path) -> String {
+    const LINK: &str = "recursos";
+    let direct = resources.display().to_string();
+    if direct.is_ascii() {
+        return direct;
+    }
+    let link = folder.join(LINK);
+    if fs::read_link(&link).ok().as_deref() != Some(resources) {
+        // Quita el enlace, nunca lo que hay detrás: con una carpeta de verdad falla.
+        let _ = fs::remove_dir(&link);
+        if !junction(&link, resources) {
+            return direct;
+        }
+    }
+    format!("../{LINK}")
+}
+
+/// Crea una unión de carpetas, que no pide permisos como los enlaces simbólicos.
+#[cfg(windows)]
+fn junction(link: &Path, target: &Path) -> bool {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    std::process::Command::new("cmd")
+        .raw_arg(format!(
+            "/D /C mklink /J \"{}\" \"{}\"",
+            link.display(),
+            target.display()
+        ))
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .is_ok_and(|done| done.status.success())
+}
+
+#[cfg(not(windows))]
+fn junction(link: &Path, target: &Path) -> bool {
+    std::os::unix::fs::symlink(target, link).is_ok()
+}
+
 /// TeX portable de OpenLeaf o, en su defecto, el que esté en `PATH`.
 fn find_tex() -> Option<TexLivePaths> {
     if let Ok(paths) = TexLivePaths::detect() {
@@ -250,8 +290,9 @@ impl Preview {
         request.auto_install = install;
         // Una pasada de pdflatex basta casi siempre; latexmk solo si hace falta más.
         request.quick = !install;
+        let resources = plain_path(resources, folder);
         for (name, value) in tex_inputs(styles) {
-            let value = value.replacen(".;", &format!(".;{};", resources.display()), 1);
+            let value = value.replacen(".;", &format!(".;{resources};"), 1);
             request.env.push((name, value));
         }
         // Con el cerrojo tomado, el resultado no puede llegar antes de anotar la petición.
@@ -540,6 +581,10 @@ fn bmp(bitmap: &PageBitmap, columns: Range<u32>, rows: Range<u32>) -> Vec<u8> {
 
 #[cfg(test)]
 mod tests {
+    use std::{env, fs};
+
+    use super::plain_path;
+
     #[test]
     fn fondo_de_la_barra_lateral() {
         // Tres columnas: barra con una letra, blanco con texto y un adorno que no llega abajo.
@@ -571,5 +616,28 @@ mod tests {
         assert_eq!(labels["fig:panel"], "2");
         assert_eq!(labels["ec:e"], "1");
         assert_eq!(super::parse_aux(aux, "bibcite")["perez2021"], "1");
+    }
+
+    #[test]
+    fn las_carpetas_con_tildes_se_compilan_por_un_enlace() {
+        let root = env::temp_dir().join(format!("openleaf-enlace-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let (folder, first, second) = (root.join("doc"), root.join("Currículum"), root.join("ñu"));
+        for dir in [&folder, &first, &second] {
+            fs::create_dir_all(dir).unwrap();
+        }
+        fs::write(first.join("foto.txt"), "1").unwrap();
+        fs::write(second.join("foto.txt"), "2").unwrap();
+        let read = || fs::read_to_string(folder.join("recursos/foto.txt")).unwrap();
+        assert_eq!(plain_path(&folder, &folder), folder.display().to_string());
+        assert_eq!(plain_path(&first, &folder), "../recursos");
+        assert_eq!(read(), "1");
+        // El documento se guardó en otra carpeta.
+        assert_eq!(plain_path(&second, &folder), "../recursos");
+        assert_eq!(read(), "2");
+        // Al borrar el borrador no se toca la carpeta de la persona.
+        fs::remove_dir_all(&folder).unwrap();
+        assert!(first.join("foto.txt").is_file() && second.join("foto.txt").is_file());
+        fs::remove_dir_all(&root).unwrap();
     }
 }

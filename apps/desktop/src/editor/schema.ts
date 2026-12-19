@@ -1,6 +1,10 @@
 // Esquema de la página. Debe coincidir con `crates/document/src/pm.rs`.
 import { Schema, type DOMOutputSpec, type NodeSpec } from "prosemirror-model";
+import { cssColor, XCOLOR } from "./colors";
+import { lookCss, lookOf } from "./looks";
 import { NAMES, PX } from "./sizes";
+
+export { cssColor, XCOLOR };
 
 const line = (tag: string, className: string, name: string): NodeSpec => ({
   content: "inline*",
@@ -13,16 +17,14 @@ const line = (tag: string, className: string, name: string): NodeSpec => ({
 const boxWidth = (width: number | string) =>
   typeof width === "number" ? `${width}%` : `calc(${width} * var(--scale, 1))`;
 
-/** Letra y color de un grupo con formato. */
-const groupStyle = (size: string | null, color: string | null): Record<string, string> => ({
-  ...(size ? { "data-group": size } : {}),
-  style: [
-    size && `font-size: calc(var(--s-${size}) * var(--scale, 1)); line-height: 1.22`,
-    color && `color: ${cssColor(color)}`,
-  ]
-    .filter(Boolean)
-    .join("; "),
-});
+/** Aspecto de un grupo con formato. El color llega ya en CSS si lo define el documento. */
+const groupStyle = (args: string, size: string | null, color: string | null): Record<string, string> => {
+  const look = lookOf(args);
+  return {
+    ...(size ? { "data-group": size } : {}),
+    style: lookCss({ ...look, size: size ?? look.size, color: color ?? look.color }),
+  };
+};
 
 const ALIGNS = ["left", "center", "right"];
 
@@ -148,7 +150,7 @@ export const schema = new Schema({
         "div",
         {
           class: node.attrs.env ? "box" : "box group",
-          ...(node.attrs.env ? {} : groupStyle(node.attrs.size, node.attrs.color)),
+          ...(node.attrs.env ? {} : groupStyle(node.attrs.args, node.attrs.size, node.attrs.color)),
           "data-env": node.attrs.env,
           "data-args": node.attrs.args,
           ...(node.attrs.width === null
@@ -170,7 +172,8 @@ export const schema = new Schema({
       toDOM: (node): DOMOutputSpec => ["div", { class: "text-box still", "data-box": node.attrs.args }, 0],
     },
     raw_block: {
-      attrs: { latex: { default: "" } },
+      // `css`: color del documento que pone un `\\color{…}` suelto.
+      attrs: { latex: { default: "" }, css: { default: null } },
       group: "block",
       atom: true,
       defining: true,
@@ -280,33 +283,12 @@ export const schema = new Schema({
     sub: { excludes: "sub sup", parseDOM: [{ tag: "sub" }], toDOM: () => ["sub", 0] },
     sup: { excludes: "sub sup", parseDOM: [{ tag: "sup" }], toDOM: () => ["sup", 0] },
     code: { parseDOM: [{ tag: "code" }], toDOM: () => ["code", 0] },
+    caps: {
+      parseDOM: [{ tag: "span.caps" }, { style: "font-variant-caps=small-caps" }, { style: "font-variant=small-caps" }],
+      toDOM: () => ["span", { class: "caps" }, 0],
+    },
   },
 });
-
-/** Colores con nombre de `xcolor`, que no siempre coinciden con los de CSS. */
-export const XCOLOR: Record<string, string> = {
-  yellow: "#FFFF00",
-  green: "#00FF00",
-  cyan: "#00FFFF",
-  magenta: "#FF00FF",
-  pink: "#FFBFBF",
-  lime: "#BFFF00",
-  orange: "#FF8000",
-  lightgray: "#BFBFBF",
-  red: "#FF0000",
-  blue: "#0000FF",
-  black: "#000000",
-  white: "#FFFFFF",
-  gray: "#808080",
-  darkgray: "#404040",
-  brown: "#BF8040",
-  olive: "#808000",
-  purple: "#BF0040",
-  teal: "#008080",
-  violet: "#800080",
-};
-
-export const cssColor = (value: string) => XCOLOR[value] ?? value;
 
 /** Color CSS a `#RRGGBB`, o `null` si no es opaco y numérico. */
 export function toHex(value: string): string | null {

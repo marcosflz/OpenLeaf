@@ -6,7 +6,9 @@
 mod ai;
 mod assistant;
 mod flow;
+mod inspect;
 mod library;
+mod locate;
 mod migrate;
 mod package;
 mod preview;
@@ -579,6 +581,34 @@ fn source(app: State<'_, App>, window: WebviewWindow, id: &str) -> Result<String
     Ok(session.source().to_string())
 }
 
+/// Tramo del código de lo seleccionado en la página.
+#[tauri::command(async)]
+fn locate_code(
+    app: State<'_, App>,
+    window: WebviewWindow,
+    id: &str,
+    from: locate::Spot,
+    to: locate::Spot,
+) -> Result<Option<locate::CodeRange>> {
+    let mut work = app.lock();
+    let (session, _) = work.current(&window, id)?;
+    Ok(locate::in_code(session.document(), from, to))
+}
+
+/// Sitios de la página de lo seleccionado en el código.
+#[tauri::command(async)]
+fn locate_page(
+    app: State<'_, App>,
+    window: WebviewWindow,
+    id: &str,
+    from: usize,
+    to: usize,
+) -> Result<Option<(locate::Spot, locate::Spot)>> {
+    let mut work = app.lock();
+    let (session, _) = work.current(&window, id)?;
+    Ok(locate::in_page(session.document(), from, to))
+}
+
 #[tauri::command(async)]
 fn save(app: State<'_, App>, window: WebviewWindow, id: &str, force: bool) -> Result<DocumentInfo> {
     let mut work = app.lock();
@@ -991,6 +1021,12 @@ fn page_response(app: &AppHandle, label: &str, path: &str) -> Response<Vec<u8>> 
 }
 
 fn main() {
+    let mut arguments = env::args_os().skip(1);
+    if arguments.next().is_some_and(|first| first == "--inspect") {
+        let path = arguments.next().unwrap_or_default();
+        println!("{}", inspect::report(Path::new(&path)));
+        return;
+    }
     let isolated = env::var_os("OPENLEAF_DATA");
     let mut builder = tauri::Builder::default();
     if isolated.is_none() {
@@ -1052,6 +1088,8 @@ fn main() {
             file_text,
             files,
             insert_image,
+            locate_code,
+            locate_page,
             install_packages,
             new_document,
             open_path,

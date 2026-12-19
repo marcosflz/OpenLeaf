@@ -30,8 +30,8 @@ use lsx_core::root::PortableRoot;
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, EventTarget};
 
-use crate::preview;
 use crate::session::{AppError, Result, safe_name};
+use crate::{inspect, preview};
 
 /// Lo que la página pinta del asistente.
 #[derive(Debug, Clone, Default, Serialize)]
@@ -205,7 +205,13 @@ impl Assistant {
             path_prepend: vec![
                 preview::tex_bin().unwrap_or_else(|| root.tex_dir().join("bin").join("windows")),
             ],
-            env: preview::tex_inputs(styles),
+            env: preview::tex_inputs(styles)
+                .into_iter()
+                .chain(env::current_exe().ok().map(|exe| {
+                    // Con esto el agente sabe cómo queda lo que escribe en la página de edición.
+                    (inspect::VARIABLE.to_string(), exe.display().to_string())
+                }))
+                .collect(),
             project_cwd: work,
             project_name: name.to_string(),
             model: settings.ai.model.clone(),
@@ -757,6 +763,7 @@ fn tool_label(name: &str, summary: &str) -> String {
         "edit" | "write" => "Ha cambiado",
         "compile" => return "Ha compilado el documento".into(),
         "view_page" => return "Ha mirado cómo queda la página".into(),
+        "check_page" => return "Ha comprobado qué se puede editar".into(),
         "view_pdf" => "Ha mirado",
         "python" => return "Ha ejecutado un script de Python".into(),
         "log" => return "Ha leído el registro de la compilación".into(),
@@ -787,6 +794,7 @@ fn tool_doing(name: &str) -> String {
         "edit" | "write" => "Cambiar el documento",
         "compile" => "Compilar el documento",
         "view_page" => "Mirar cómo queda la página",
+        "check_page" => "Comprobar qué se puede editar",
         "view_pdf" => "Mirar el PDF",
         "python" => "Ejecutar un script de Python",
         "log" => "Leer el registro de la compilación",

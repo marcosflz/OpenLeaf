@@ -107,7 +107,7 @@ pub(super) fn read_headings(preamble: &str) -> Option<String> {
 const UPPERCASE: [&str; 3] = ["MakeUppercase", "uppercase", "MakeTextUppercase"];
 
 /// Aspecto de un nivel de título, para que la página lo muestre como el PDF.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct HeadingStyle {
     /// 1 a 3: `\\section`, `\\subsection` y `\\subsubsection`.
     pub level: u8,
@@ -118,12 +118,17 @@ pub struct HeadingStyle {
     pub bold: bool,
     pub italic: bool,
     pub uppercase: bool,
+    /// Versalitas.
+    pub caps: bool,
     /// El formato no imprime el número.
     pub unnumbered: bool,
     /// Filete debajo.
     pub rule: bool,
     /// `center` o `right`.
     pub align: Option<String>,
+    /// Espacio encima y debajo, en puntos, si lo fija `\\titlespacing`.
+    pub before: Option<f32>,
+    pub after: Option<f32>,
 }
 
 /// Estilos de `\\titleformat` fuera de lo que escribe el editor (eso es `Settings::headings`).
@@ -187,6 +192,7 @@ pub(crate) fn heading_styles(preamble: &str, colors: &Map<String, Value>) -> Vec
             match name {
                 "bfseries" | "bf" | "textbf" => style.bold = true,
                 "itshape" | "it" | "textit" => style.italic = true,
+                "scshape" | "sc" | "textsc" => style.caps = true,
                 "centering" | "filcenter" => style.align = Some("center".into()),
                 "raggedleft" | "filleft" => style.align = Some("right".into()),
                 "color" => {
@@ -216,7 +222,51 @@ pub(crate) fn heading_styles(preamble: &str, colors: &Map<String, Value>) -> Vec
         out.retain(|old| old.level != style.level);
         out.push(style);
     }
+    // \titlespacing*{orden}{izquierda}{antes}{después}
+    for (name, at) in commands(&text) {
+        if name != "titlespacing" {
+            continue;
+        }
+        let mut at = at + usize::from(text[at..].starts_with('*'));
+        let mut arguments = Vec::new();
+        while arguments.len() < 4
+            && let Some((range, after)) = scan::argument(&text, skip(at))
+        {
+            arguments.push(text[range].trim());
+            at = after;
+        }
+        let [target, _, before, after] = arguments[..] else {
+            continue;
+        };
+        let level = SECTIONS
+            .iter()
+            .position(|(name, _)| *name == target.trim_start_matches('\\'));
+        if let Some(style) = out
+            .iter_mut()
+            .find(|style| level == Some(usize::from(style.level) - 1))
+        {
+            // De `1ex plus .2ex` cuenta lo fijo.
+            let fixed = |value: &str| points(value.split_whitespace().next()?);
+            (style.before, style.after) = (fixed(before), fixed(after));
+        }
+    }
     out
+}
+
+/// Medida de LaTeX en puntos, si no depende de otra.
+fn points(value: &str) -> Option<f32> {
+    let value = value.trim();
+    let at = value.find(|c: char| c.is_ascii_alphabetic())?;
+    let unit = match &value[at..] {
+        "pt" => 1.0,
+        "cm" => 28.45,
+        "mm" => 2.845,
+        "in" => 72.27,
+        "em" => 10.0,
+        "ex" => 4.3,
+        _ => return None,
+    };
+    Some(value[..at].trim().parse::<f32>().ok()? * unit)
 }
 
 /// Sangría y espacios de las listas que fija `\setlist`, en puntos.
@@ -234,20 +284,6 @@ pub struct ListStyle {
 
 /// Aspecto de las listas según `enumitem`. `None` si el documento no lo cambia.
 pub(crate) fn list_style(preamble: &str, colors: &Map<String, Value>) -> Option<ListStyle> {
-    let points = |value: &str| {
-        let value = value.trim();
-        let at = value.find(|c: char| c.is_ascii_alphabetic())?;
-        let unit = match &value[at..] {
-            "pt" => 1.0,
-            "cm" => 28.45,
-            "mm" => 2.845,
-            "in" => 72.27,
-            "em" => 10.0,
-            "ex" => 4.3,
-            _ => return None,
-        };
-        Some(value[..at].trim().parse::<f32>().ok()? * unit)
-    };
     let mut style = None;
     for (name, at) in commands(preamble) {
         if name != "setlist" {

@@ -31,7 +31,9 @@ import {
   type Style,
 } from "./commands";
 import { boxesPlugin } from "./boxes";
+import { counterpartPlugin, mark, selected, showMark, type Spot } from "./counterpart";
 import { fillsPlugin } from "./fills";
+import { looksPlugin } from "./looks";
 import { flowPlugin, holdSheets, keepCaretShown, LOOSE, paginate, place, type Sheets } from "./flow";
 import {
   acceptHunk,
@@ -116,6 +118,10 @@ export interface EditorEvents {
   check: Checker;
   onSpellingStatus(status: SpellingStatus): void;
   onMistake(menu: MistakeMenu): void;
+  /** Clic derecho sobre la página, fuera de una falta de ortografía. */
+  onMenu?(menu: { x: number; y: number }): void;
+  /** Cambió lo seleccionado en la página. */
+  onSelect?(): void;
   /** Se pegó contenido que la página no puede guardar. */
   onPasteLost(lost: Lost): void;
   /** Imágenes pegadas o soltadas sobre la página, con la posición donde van. */
@@ -245,6 +251,8 @@ export class PageEditor {
       plugins: plugins(chapters, body, [
         this.spelling.plugin(),
         fillsPlugin(),
+        looksPlugin(),
+        counterpartPlugin(() => events.onSelect?.()),
         reviewPlugin({
           accept: (i) => this.acceptChange(i),
           reject: (i) => this.rejectChange(i),
@@ -302,7 +310,21 @@ export class PageEditor {
         contextmenu: (view, event) => {
           const found = view.posAtCoords({ left: event.clientX, top: event.clientY });
           const mistake = found && this.spelling.mistakeAt(view.state, found.pos);
-          if (!mistake) return false;
+          if (!mistake) {
+            if (!events.onMenu || reviewOf(view.state)) return false;
+            event.preventDefault();
+            // Como en Word: fuera de lo seleccionado, el clic derecho mueve el cursor.
+            const { from, to } = view.state.selection;
+            if (found && (found.pos < from || found.pos > to)) {
+              const { doc, tr } = view.state;
+              const raw = found.inside >= 0 && doc.nodeAt(found.inside)?.type === nodes.raw_block;
+              view.dispatch(
+                tr.setSelection(raw ? NodeSelection.create(doc, found.inside) : Selection.near(doc.resolve(found.pos))),
+              );
+            }
+            events.onMenu({ x: event.clientX, y: event.clientY });
+            return true;
+          }
           event.preventDefault();
           events.onMistake({ x: event.clientX, y: event.clientY, ...mistake });
           return true;
@@ -642,6 +664,18 @@ export class PageEditor {
     // Todo decidido: se vuelve a escribir en la página.
     this.endReview();
     this.view.focus();
+  }
+
+  /** Sitios de la página entre los que está lo seleccionado; con `block`, o el párrafo del cursor. */
+  selectedSpots(block = false) {
+    return selected(this.view.state, block);
+  }
+
+  /** Marca lo que está seleccionado en el código y lo lleva a la vista. */
+  markCounterpart(found: [Spot, Spot] | null): void {
+    if (this.view.isDestroyed) return;
+    this.view.dispatch(mark(this.view.state.tr, found));
+    if (found) showMark(this.view);
   }
 
   /** Cambios hechos en el código: solo se sustituye lo distinto y queda en el mismo historial. */

@@ -43,6 +43,8 @@ pub struct Marks {
     pub sub: bool,
     pub sup: bool,
     pub code: bool,
+    /// Versalitas (`\textsc`).
+    pub caps: bool,
     /// `#RRGGBB` o un nombre de `xcolor`.
     pub color: Option<String>,
     /// Color de resaltado, con nombre de `xcolor`.

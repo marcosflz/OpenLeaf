@@ -259,3 +259,19 @@ Dentro de `\uline`, `\sout` o `\resaltado` un `\textsubscript` suelto rompe la c
   tocado, y la palabra que se escribe no se marca hasta salir de ella.
 - Un paquete que falta (también un idioma de babel) se ofrece descargar desde la barra de
   estado; solo entonces se compila con `auto_install`.
+
+## Página y código enlazados
+
+- `Document::anchors()` da, para cada texto de la página, de qué bytes del `.tex` sale cada
+  posición. Los textos se nombran por su número de orden sin contar los vacíos, que la página
+  puede tener de más. `locate.rs` lo traduce a posiciones de CodeMirror (UTF-16, con `\r\n` como
+  un carácter) y `editor/counterpart.ts` a las de ProseMirror.
+- Un cambio de letra suelto es un bloque protegido que no se ve. `editor/looks.ts` aplica su
+  efecto, con decoraciones, a lo que sigue en su caja; un título solo toma el color.
+- `Document::protected()` dice qué enseña la página como código. Sus listas van a la par de
+  `editor/raw.ts`: lo que aprenda a dibujar uno lo tiene que saber el otro.
+- El agente llama a ese análisis con `openleaf-desktop --inspect archivo.tex` (la variable
+  `OPENLEAF_INSPECT` le da el ejecutable). Sus herramientas son funciones de su propio proceso
+  (`python/lsx_agent/tools.py`), no un servidor MCP.
+- Si la carpeta de un documento suelto no es ASCII, `preview.rs` compila a través de la unión
+  `<borrador>/recursos`: TeX encuentra los archivos por esa ruta, pero no los puede abrir.

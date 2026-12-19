@@ -70,9 +70,7 @@ fn estructura_reconocida() {
         .collect();
     assert_eq!(
         kinds,
-        ["t", "a", "h", "p", "p", "raw", "p", "l", "raw", "p"],
-        "\\newpage y «Último.» comparten párrafo en LaTeX: {:?}",
-        doc.blocks().last()
+        ["t", "a", "h", "p", "p", "raw", "p", "l", "raw", "raw", "p"]
     );
 }
 
@@ -1033,13 +1031,17 @@ fn lee_el_aspecto_de_los_titulos_de_titlesec() {
   {\color{rojo}\large\bfseries}
   {}{0pt}{\MakeUppercase}[\titlerule]
 \titleformat*{\subsection}{\centering\itshape\color[HTML]{00FF00}}
+\titleformat{\subsubsection}{\scshape}{}{0pt}{}
+\titlespacing*{\section}{0pt}{10pt plus 2pt}{1em}
 \begin{document}
 Hola.
 \end{document}
 ";
     let styles = Document::parse(source).expect("documento").heading_styles();
-    assert_eq!(styles.len(), 2);
+    assert_eq!(styles.len(), 3);
     let first = &styles[0];
+    assert_eq!((first.before, first.after), (Some(10.0), Some(10.0)));
+    assert!(styles[2].caps && styles[2].before.is_none());
     assert_eq!(first.color.as_deref(), Some("#AA1122"));
     assert_eq!(first.size.as_deref(), Some("large"));
     assert!(first.unnumbered && first.bold && first.uppercase && first.rule && !first.italic);
@@ -1470,4 +1472,177 @@ fn se_numera_un_documento_que_no_lo_estaba() {
     assert!(on.contains("\\pagenumbering{arabic}"), "{on}");
     let slides = "\\documentclass{beamer}\n\\begin{document}\nHola\n\\end{document}\n";
     assert_eq!(numbers_of(slides), None);
+}
+
+/// Un CV como los que escribe el asistente: columnas con cambios de letra sueltos.
+const SWITCHES: &str = r"\documentclass{article}
+\usepackage{lmodern}
+\usepackage{xcolor}
+\definecolor{azul}{HTML}{005A7E}
+\begin{document}
+\noindent\begin{minipage}[t]{0.4\textwidth}
+\vspace{0pt}
+\color{white}
+{\fontsize{24}{28}\selectfont\bfseries\scshape Ada\\Lovelace\par}
+
+{\centering\sffamily Analista\par}
+
+\color{azul} Texto suelto.
+\end{minipage}\hfill\begin{minipage}[t]{0.5\textwidth}
+{\small\scshape\color{azul} Universidad \quad 1840 -- 1843\par}
+Detrás del grupo.
+\end{minipage}
+\end{document}
+";
+
+#[test]
+fn los_cambios_de_letra_se_editan() {
+    let mut doc = Document::parse(SWITCHES).unwrap();
+    assert_eq!(doc.protected(), []);
+    let json = doc.to_pm();
+    let left = &json["content"][0]["content"][1]["content"];
+    assert_eq!(left[0]["attrs"]["latex"], "\\vspace{0pt}\n\\color{white}");
+    let name = &left[1]["content"][0];
+    assert_eq!(name["text"], "Ada");
+    for mark in ["caps", "strong", "size"] {
+        let marks = name["marks"].as_array().unwrap();
+        assert!(marks.iter().any(|m| m["type"] == mark), "{mark}");
+    }
+    // Lo que las marcas no guardan va en una caja sin entorno.
+    assert_eq!(left[2]["type"], "box");
+    assert_eq!(left[2]["attrs"]["args"], r"\centering\sffamily");
+    assert_eq!(left[3]["attrs"]["css"], "#005A7E");
+    assert_eq!(left[4]["content"][0]["text"], "Texto suelto.");
+    // Sin cambios no se toca nada; al editar, solo lo editado.
+    assert!(!doc.apply_pm(&json).unwrap());
+    let mut edited = json.clone();
+    edited["content"][0]["content"][1]["content"][2]["content"][0]["content"][0]["text"] =
+        "Programadora".into();
+    assert!(doc.apply_pm(&edited).unwrap());
+    assert_eq!(doc.source(), SWITCHES.replace("Analista", "Programadora"));
+}
+
+#[test]
+fn un_cambio_suelto_no_parte_listas_ni_centrados() {
+    for text in [
+        "\\begin{itemize}\n\\item \\small Uno\n\\end{itemize}",
+        "\\begin{center}\n\\large Uno\n\\end{center}",
+        "{\\sffamily Uno} y dos",
+    ] {
+        let doc = Document::parse(format!("\\begin{{document}}\n{text}\n\\end{{document}}"));
+        let blocks: Vec<Block> = doc.unwrap().blocks().cloned().collect();
+        assert_eq!(blocks.len(), 1, "{text}");
+        assert!(
+            !matches!(blocks[0], Block::Raw(_) | Block::Box { .. }),
+            "{text}"
+        );
+    }
+}
+
+#[test]
+fn versalitas_de_ida_y_vuelta() {
+    let source = "\\begin{document}\nUn \\textsc{nombre} propio.\n\\end{document}\n";
+    let mut doc = Document::parse(source).unwrap();
+    let mut json = doc.to_pm();
+    json["content"][0]["content"][1]["text"] = "apellido".into();
+    assert!(doc.apply_pm(&json).unwrap());
+    assert_eq!(doc.source(), source.replace("nombre", "apellido"));
+}
+
+#[test]
+fn un_salto_de_pagina_pegado_al_texto_va_aparte() {
+    let source = "\\begin{document}\nUno.\n\n\\newpage\nDos.\n\\end{document}\n";
+    let mut doc = Document::parse(source).unwrap();
+    let mut json = doc.to_pm();
+    assert_eq!(json["content"][1]["attrs"]["latex"], r"\newpage");
+    assert_eq!(json["content"][2]["content"][0]["text"], "Dos.");
+    json["content"][2]["content"][0]["text"] = "Tres.".into();
+    assert!(doc.apply_pm(&json).unwrap());
+    assert_eq!(doc.source(), source.replace("Dos", "Tres"));
+}
+
+/// Texto del original que corresponde a las posiciones `from..to` del texto `k`.
+fn spot(source: &str, k: usize, from: usize, to: usize) -> String {
+    let anchors = Document::parse(source).unwrap().anchors();
+    let atoms = &anchors[k].atoms;
+    source[atoms[from].start..atoms[to - 1].end].to_string()
+}
+
+#[test]
+fn cada_texto_sabe_de_donde_sale() {
+    let source = r"\documentclass{article}
+\title{Un título}
+\begin{document}
+\maketitle
+\section*{Dos  \textbf{palabras}}
+
+Un  p\'arrafo con \emph{énfasis}, $x^2$ y --- raya\\otra 😀 línea.
+
+\begin{itemize}
+\item Uno
+\item Dos
+\begin{center}
+Centro
+\end{center}
+\end{itemize}
+{\small
+Grupo uno.
+
+Grupo dos.\par}
+\end{document}
+";
+    let texts: Vec<usize> = Document::parse(source)
+        .unwrap()
+        .anchors()
+        .iter()
+        .map(|a| a.atoms.len())
+        .collect();
+    // Título, fecha (\today), apartado, párrafo, tres de la lista y dos del grupo.
+    assert_eq!(texts.len(), 9, "{texts:?}");
+    assert_eq!(spot(source, 0, 3, 9), "título");
+    assert_eq!(spot(source, 2, 4, 12), "palabras");
+    assert_eq!(spot(source, 3, 3, 10), r"p\'arrafo");
+    assert_eq!(spot(source, 3, 15, 22), "énfasis");
+    assert_eq!(spot(source, 3, 24, 25), "$x^2$");
+    assert_eq!(spot(source, 3, 28, 29), "---");
+    // El emoji ocupa dos unidades, como en el navegador.
+    let last = texts[3];
+    assert_eq!(spot(source, 3, last - 9, last - 7), "😀");
+    assert_eq!(spot(source, 6, 0, 6), "Centro");
+    assert_eq!(spot(source, 8, 0, 9), "Grupo dos");
+}
+
+#[test]
+fn lo_protegido_se_explica() {
+    let source = r"\begin{document}
+\begin{tikzpicture}\draw (0,0);\end{tikzpicture}
+
+Un \faPhone{} icono, $x$, \cite{a} y \hfill nada.
+
+\begin{itemize}
+\item[a] Uno
+\end{itemize}
+
+\begin{center}
+\includegraphics{foto}
+\end{center}
+
+\newpage
+\[ x \]
+\end{document}
+";
+    let doc = Document::parse(source).unwrap();
+    let found: Vec<(bool, &str)> = doc
+        .protected()
+        .into_iter()
+        .map(|p| (p.inline, &source[p.range][..8]))
+        .collect();
+    assert_eq!(
+        found,
+        [
+            (false, r"\begin{t"),
+            (true, r"\faPhone"),
+            (false, r"\begin{i")
+        ]
+    );
 }

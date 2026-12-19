@@ -160,9 +160,23 @@ fn block(source: &Block) -> Value {
             }
             // Formato de un grupo, para que la página lo muestre.
             let commands = || args.split('\\').map(str::trim).filter(|_| env.is_empty());
-            let size = commands().rfind(|name| SIZES.contains(name));
+            let size = commands()
+                .filter_map(|name| {
+                    let points = name
+                        .strip_prefix("fontsize{")
+                        .and_then(|n| n.split_once('}'));
+                    let size = points.map_or(name, |(points, _)| points.trim_end_matches("pt"));
+                    is_size(size).then_some(size)
+                })
+                .next_back();
             let color = commands()
-                .filter_map(|name| name.strip_prefix("color{")?.strip_suffix('}'))
+                .filter_map(|name| {
+                    let hex = name
+                        .strip_prefix("color[HTML]{")
+                        .map(|hex| format!("#{hex}"));
+                    let name = hex.or_else(|| Some(name.strip_prefix("color{")?.to_string()))?;
+                    Some(name.strip_suffix('}')?.to_string())
+                })
                 .next_back();
             json!({
                 "type": "box",
@@ -218,6 +232,7 @@ fn marks(source: &Marks) -> Vec<Value> {
         (source.sub, "sub"),
         (source.sup, "sup"),
         (source.code, "code"),
+        (source.caps, "caps"),
     ] {
         if on {
             out.push(json!({ "type": name }));
@@ -432,6 +447,7 @@ fn read_marks(node: &Value) -> Result<Marks, PmError> {
             "sub" => marks.sub = true,
             "sup" => marks.sup = true,
             "code" => marks.code = true,
+            "caps" => marks.caps = true,
             "color" => {
                 marks.color = attribute(attrs, "value").filter(|value| {
                     let name = value.strip_prefix('#').unwrap_or(value);
@@ -515,6 +531,16 @@ pub(crate) fn paint(node: &mut Value, colors: &Map<String, Value>) {
                 mark["attrs"]["css"] = css.clone();
             }
         }
+    }
+    // `\color{…}` suelto: pinta lo que sigue en su caja.
+    if node["type"] == "raw_block"
+        && let Some(name) = node["attrs"]["latex"]
+            .as_str()
+            .and_then(|latex| latex.rsplit_once(r"\color{")?.1.split_once('}'))
+            .map(|(name, _)| name)
+        && let Some(css) = colors.get(name)
+    {
+        node["attrs"]["css"] = css.clone();
     }
     if node["type"] == "box"
         && let Some(css) = node["attrs"]["color"].as_str().and_then(|v| colors.get(v))

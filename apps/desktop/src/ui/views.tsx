@@ -47,7 +47,7 @@ const FAMILIES: Record<string, [body: string, heading: string, display: string, 
 /** Títulos y listas con el aspecto que les da el documento (`titlesec`, `enumitem`). */
 function ownStyle(layout: Layout): Record<string, string> {
   const out: Record<string, string> = {};
-  for (const { level, color, size, bold, italic, uppercase, unnumbered, rule, align } of layout.headings) {
+  for (const { level, color, size, bold, italic, uppercase, caps, unnumbered, rule, align, before, after } of layout.headings) {
     const set = (name: string, value: string) => (out[`--h${level}-${name}`] = value);
     if (color) set("color", cssColor(color));
     set("size", `var(--s-${size ?? "normalsize"})`);
@@ -57,6 +57,9 @@ function ownStyle(layout: Layout): Record<string, string> {
     if (uppercase) set("case", "uppercase");
     if (rule) set("rule", "linear-gradient(currentColor, currentColor)");
     if (align) set("align", align);
+    if (caps) set("caps", "small-caps");
+    if (before !== null) set("before", `${layoutUnit(before * PX)}px`);
+    if (after !== null) set("after", `${layoutUnit(after * PX)}px`);
   }
   const { marker, color: bullet, ...spaces } = layout.lists ?? {};
   if (marker) out["--marker"] = JSON.stringify(marker);
