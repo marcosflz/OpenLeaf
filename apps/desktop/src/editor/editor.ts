@@ -51,7 +51,8 @@ import {
 } from "./review";
 import { cleanHtml, type Lost } from "./paste";
 import { rawView } from "./raw";
-import { unfloat } from "./objects";
+import { imageAt, imagePlugin } from "./image-bar";
+import { swappable, unfloat } from "./objects";
 import { replaceContent } from "./replace";
 import { schema } from "./schema";
 import { type Checker, Spelling, type SpellingStatus } from "./spelling";
@@ -128,6 +129,8 @@ export interface EditorEvents {
   onPasteLost(lost: Lost): void;
   /** Imágenes pegadas o soltadas sobre la página, con la posición donde van. */
   onImages?(files: File[], pos: number): void;
+  /** Cambiar la imagen de `pos`: por `file` o, sin él, por la que se elija. */
+  onChangeImage?(pos: number, latex: string, file?: File): void;
 }
 
 /** Lo que va donde está el cursor, también dentro de un cuadro; un salto de página, no. */
@@ -253,6 +256,10 @@ export class PageEditor {
       plugins: plugins(chapters, body, [
         this.spelling.plugin(),
         fillsPlugin(),
+        imagePlugin({
+          change: (pos, latex) => events.onChangeImage?.(pos, latex),
+          edit: (pos, latex) => events.onEditLatex(pos, latex),
+        }),
         looksPlugin(),
         counterpartPlugin(() => events.onSelect?.()),
         reviewPlugin({
@@ -298,7 +305,10 @@ export class PageEditor {
       handlePaste: (view, event) => {
         const images = [...(event.clipboardData?.files ?? [])].filter(isImage);
         if (!images.length || !events.onImages) return false;
-        events.onImages(images, view.state.selection.from);
+        // Con una imagen seleccionada, la pegada ocupa su sitio.
+        const image = images.length === 1 ? imageAt(view.state) : null;
+        if (image && events.onChangeImage) events.onChangeImage(image.pos, image.latex, images[0]);
+        else events.onImages(images, view.state.selection.from);
         return true;
       },
       handleDrop: (view, event) => {
@@ -319,7 +329,9 @@ export class PageEditor {
             const { from, to } = view.state.selection;
             if (found && (found.pos < from || found.pos > to)) {
               const { doc, tr } = view.state;
-              const raw = found.inside >= 0 && doc.nodeAt(found.inside)?.type === nodes.raw_block;
+              const node = found.inside >= 0 ? doc.nodeAt(found.inside) : null;
+              const raw =
+                node?.type === nodes.raw_block || (node?.type === nodes.raw_inline && swappable(node.attrs.latex));
               view.dispatch(
                 tr.setSelection(raw ? NodeSelection.create(doc, found.inside) : Selection.near(doc.resolve(found.pos))),
               );
@@ -706,6 +718,22 @@ export class PageEditor {
       if (state.doc.attrs[name] !== value) tr.setDocAttribute(name, value);
     }
     if (tr.docChanged) this.view.dispatch(tr.setMeta("code", true));
+  }
+
+  /** Imagen seleccionada que se puede cambiar por otra. */
+  selectedImage() {
+    return imageAt(this.view.state);
+  }
+
+  /** Selecciona la última imagen puesta con ese archivo: sale su barra. */
+  selectImage(path: string): void {
+    const { state } = this.view;
+    let found = -1;
+    state.doc.descendants((node, pos) => {
+      if (node.attrs.latex?.includes(`{${path}}`)) found = pos;
+    });
+    if (found < 0) return;
+    this.view.dispatch(state.tr.setSelection(NodeSelection.create(state.doc, found)).scrollIntoView());
   }
 
   /** Sustituye un fragmento protegido, aunque pase de estar en la línea a ir aparte o al revés. */

@@ -1,5 +1,5 @@
 import { Menu, MenuDivider, MenuItem, MenuList, MenuPopover, type PositioningVirtualElement } from "@fluentui/react-components";
-import { ClipboardPaste20Regular, Code20Regular, Copy20Regular, Cut20Regular } from "@fluentui/react-icons";
+import { ClipboardPaste20Regular, Code20Regular, Copy20Regular, Cut20Regular, ImageEdit20Regular } from "@fluentui/react-icons";
 import { useMemo } from "react";
 import type { PageEditor } from "../editor/editor";
 
@@ -8,17 +8,19 @@ interface Props {
   y: number;
   editor: PageEditor;
   onCode(): void;
+  onImage(pos: number, latex: string): void;
   onError(error: unknown): void;
   onClose(): void;
 }
 
 /** Menú contextual de la página. */
-export function PageMenu({ x, y, editor, onCode, onError, onClose }: Props) {
+export function PageMenu({ x, y, editor, onCode, onImage, onError, onClose }: Props) {
   const target = useMemo<PositioningVirtualElement>(
     () => ({ getBoundingClientRect: () => new DOMRect(x, y, 0, 0) }),
     [x, y],
   );
   const empty = editor.view.state.selection.empty;
+  const image = editor.selectedImage();
   const pick = (action: () => void) => () => {
     onClose();
     editor.view.focus();
@@ -47,6 +49,11 @@ export function PageMenu({ x, y, editor, onCode, onError, onClose }: Props) {
             Pegar
           </MenuItem>
           <MenuDivider />
+          {image && (
+            <MenuItem icon={<ImageEdit20Regular />} onClick={pick(() => onImage(image.pos, image.latex))}>
+              {image.empty ? "Elegir foto…" : "Cambiar imagen…"}
+            </MenuItem>
+          )}
           <MenuItem icon={<Code20Regular />} onClick={pick(onCode)}>
             Ver en código
           </MenuItem>

@@ -122,7 +122,7 @@ function drawFrame(dom: HTMLElement, latex: string): boolean {
   dom.className = `latex-frame${frame.centered ? " centered" : ""}`;
   dom.style.width = size(frame.width);
   dom.style.height = size(frame.height);
-  dom.title = frame.photo ? "Doble clic para poner una foto" : "Doble clic para editar el LaTeX";
+  dom.title = frame.photo ? "Pulsa para poner una foto" : "Doble clic para editar el LaTeX";
   dom.textContent = frame.text;
   return true;
 }
@@ -144,8 +144,7 @@ function drawImage(dom: HTMLElement, latex: string, block: boolean): boolean {
   // Sin el archivo a mano (o en un formato que no es de pantalla) se enseña el código.
   picture.onerror = () => drawCode(dom, latex.trim(), block);
   picture.src = fileUrl(image.path);
-  dom.className = block ? `real-image${image.centered ? " centered" : ""}` : "real-image inline";
-  dom.title = "Doble clic para cambiar la imagen";
+  dom.className = block ? `real-image${{ left: "", center: " centered", right: " right" }[image.align]}` : "real-image inline";
   dom.replaceChildren(picture);
   if (image.caption) {
     const caption = dom.appendChild(document.createElement("small"));
@@ -272,7 +271,8 @@ function draw(dom: HTMLElement, latex: string, block: boolean): void {
 /** Aspecto real: el trozo del PDF que ocupa el bloque. */
 function drawPicture(dom: HTMLElement, picture: Picture): void {
   dom.className = `picture${picture.photo ? " photo" : ""}`;
-  dom.title = "Doble clic para editar el LaTeX";
+  // Una imagen se cambia con su barra, al pulsarla.
+  dom.title = picture.photo ? "" : "Doble clic para editar el LaTeX";
   const images = dom.querySelectorAll(":scope > img");
   // Reutilizar las imágenes evita un parpadeo en cada compilación.
   if (images.length !== picture.parts.length) {

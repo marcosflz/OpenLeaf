@@ -197,6 +197,7 @@ export function DocumentScreen({ opened, onClosed, onOptions }: Props) {
           if (!objectsNow.current.edit(pos, source)) setLatex({ pos, latex: source });
         },
         onImages: (files, pos) => objectsNow.current.onImages(files, pos),
+        onChangeImage: (pos, latex, file) => objectsNow.current.changeImage(pos, latex, file),
         body: () => {
           const { layout } = known.current;
           return layout.size ?? Math.round(layout.metrics.font * 2) / 2;
@@ -1023,6 +1024,7 @@ export function DocumentScreen({ opened, onClosed, onOptions }: Props) {
         <PageMenu
           {...menu}
           editor={editor}
+          onImage={objects.changeImage}
           onCode={() => void showCode()}
           onError={fail}
           onClose={() => setMenu(null)}

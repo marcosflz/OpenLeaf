@@ -24,7 +24,7 @@ import {
   TextFootnote24Regular,
 } from "@fluentui/react-icons";
 import { type JSX, type ReactNode, useEffect, useRef, useState } from "react";
-import { api, type PreviewState } from "../api";
+import { api, fileUrl, type PreviewState } from "../api";
 import { drawBox, insertBox, insertLayout, LAYOUTS, type Part } from "../editor/boxes";
 import type { PageEditor } from "../editor/editor";
 import {
@@ -48,6 +48,7 @@ import {
   parseEquation,
   parseFigure,
   parseFrame,
+  parseImage,
   photoLatex,
   parseLink,
   parseNote,
@@ -55,10 +56,13 @@ import {
   parseTable,
   refLatex,
   type Source,
+  swapImage,
+  swappable,
   type Table,
   tableLatex,
 } from "../editor/objects";
 import { setNumbers } from "../editor/raw";
+import { pickImage } from "../pick";
 import {
   CitationDialog,
   CrossReferenceDialog,
@@ -94,6 +98,15 @@ interface Options {
   onLatex(pos: number, latex: string): void;
 }
 
+/** Ancho entre alto de una imagen del documento, si el navegador sabe abrirla. */
+const ratioOf = (path: string) =>
+  new Promise<number | undefined>((done) => {
+    const probe = new Image();
+    probe.onload = () => done(probe.naturalWidth / probe.naturalHeight || undefined);
+    probe.onerror = () => done(undefined);
+    probe.src = fileUrl(path);
+  });
+
 export function useObjects({ editor, id, ready, onError, onNotice, onLatex }: Options) {
   const [editing, setEditing] = useState<Editing | null>(null);
   const labels = ready?.labels ?? {};
@@ -127,19 +140,35 @@ export function useObjects({ editor, id, ready, onError, onNotice, onLatex }: Op
 
   const hasBibliography = () => editor?.rawLatex().some((latex) => /\\(bibliography|printbibliography)\b/.test(latex));
 
+  /** Pone otra imagen en el sitio de la de `pos`: la de `file` o la que se elija. */
+  const changeImage = (pos: number, latex: string, file?: File) => {
+    void (async () => {
+      try {
+        const picked = file ?? (await pickImage());
+        if (!picked) return;
+        const path = await api.addFile(id(), picked);
+        const frame = parseFrame(latex);
+        const ratio = parseImage(latex)?.round ? await ratioOf(path) : undefined;
+        // Mientras se elegía, el documento pudo cambiar.
+        if (editor?.view.state.doc.nodeAt(pos)?.attrs.latex !== latex) {
+          return onNotice("La imagen ha cambiado de sitio: selecciónala otra vez para cambiarla.");
+        }
+        if (frame?.photo) editor?.setLatex(pos, photoLatex(frame, path));
+        else if (swappable(latex)) editor?.setLatex(pos, swapImage(latex, path, ratio));
+      } catch (e) {
+        onError(e);
+      }
+    })();
+  };
+
   /** Abre el editor que corresponde a un fragmento protegido. `false` si es LaTeX sin más. */
   const edit = (pos: number, latex: string): boolean => {
     const table = parseTable(latex);
     if (table) return setEditing({ kind: "table", pos, value: table }), true;
     const figure = parseFigure(latex);
     if (figure) return setEditing({ kind: "image", pos, value: figure }), true;
-    const frame = parseFrame(latex);
-    if (frame?.photo) {
-      void api.insertImage(id()).then((path) => {
-        if (path) editor?.setLatex(pos, photoLatex(frame, path));
-      }, onError);
-      return true;
-    }
+    // El hueco de una foto, o una recortada en círculo: se elige directamente el archivo.
+    if (parseFrame(latex)?.photo || parseImage(latex)) return changeImage(pos, latex), true;
     const equation = parseEquation(latex);
     if (equation) return setEditing({ kind: "equation", pos, value: equation }), true;
     const link = parseLink(latex);
@@ -155,6 +184,17 @@ export function useObjects({ editor, id, ready, onError, onNotice, onLatex }: Op
       return true;
     }
     return false;
+  };
+
+  /** Elige una imagen y la copia al documento; `null` si se cancela. */
+  const addPicked = async () => {
+    try {
+      const file = await pickImage();
+      return file && (await api.addFile(id(), file));
+    } catch (e) {
+      onError(e);
+      return null;
+    }
   };
 
   const insertFigure = (path: string, pos?: number) => {
@@ -179,8 +219,11 @@ export function useObjects({ editor, id, ready, onError, onNotice, onLatex }: Op
     table: (rows = 3, columns = 3) => setEditing({ kind: "table", pos: null, value: emptyTable(rows, columns) }),
     image: async () => {
       try {
-        const path = await api.insertImage(id());
-        if (path) insertFigure(path);
+        const path = await addPicked();
+        if (!path) return;
+        insertFigure(path);
+        // Queda seleccionada, con su barra a la vista.
+        editor?.selectImage(path);
       } catch (e) {
         onError(e);
       }
@@ -221,7 +264,10 @@ export function useObjects({ editor, id, ready, onError, onNotice, onLatex }: Op
       close();
     },
     image: (pos: number | null, figure: Figure) => {
-      put(pos, figureLatex(figure), false);
+      const latex = figureLatex(figure);
+      // Una foto entre texto sigue en su línea, salvo que pase a ser una figura con título.
+      const inline = pos !== null && !!editor?.view.state.doc.nodeAt(pos)?.isInline && !latex.includes("\\begin{");
+      put(pos, latex, inline);
       close();
     },
     equation: (pos: number | null, equation: Equation) => {
@@ -280,7 +326,7 @@ export function useObjects({ editor, id, ready, onError, onNotice, onLatex }: Op
         dialog = <TableDialog initial={editing.value} onSave={(v) => save.table(pos, v)} onClose={close} onCode={onCode} />;
         break;
       case "image":
-        dialog = <ImageDialog initial={editing.value} onSave={(v) => save.image(pos, v)} onClose={close} onCode={onCode} />;
+        dialog = <ImageDialog initial={editing.value} onPick={addPicked} onSave={(v) => save.image(pos, v)} onClose={close} onCode={onCode} />;
         break;
       case "equation":
         dialog = <EquationDialog initial={editing.value} onSave={(v) => save.equation(pos, v)} onClose={close} onCode={onCode} />;
@@ -303,7 +349,7 @@ export function useObjects({ editor, id, ready, onError, onNotice, onLatex }: Op
         break;
     }
   }
-  return { edit, onImages, actions, dialog };
+  return { edit, onImages, changeImage, actions, dialog };
 }
 
 type Actions = ReturnType<typeof useObjects>["actions"];

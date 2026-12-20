@@ -239,7 +239,12 @@ interface FigureProps {
   onClose(): void;
 }
 
-export function ImageDialog({ initial, onSave, onClose, onCode }: FigureProps) {
+interface ImageProps extends FigureProps {
+  /** Elige otro archivo; `null` si se cancela. */
+  onPick(): Promise<string | null>;
+}
+
+export function ImageDialog({ initial, onPick, onSave, onClose, onCode }: ImageProps) {
   const [figure, setFigure] = useState(initial);
   const percent = Math.round(figure.width * 100);
   return (
@@ -247,6 +252,16 @@ export function ImageDialog({ initial, onSave, onClose, onCode }: FigureProps) {
       <div className="image-preview">
         <img src={fileUrl(figure.path)} alt="" style={{ width: `${percent}%` }} />
       </div>
+      <Button
+        className="image-change"
+        onClick={() =>
+          void onPick().then((path) => {
+            if (path) setFigure((old) => ({ ...old, path }));
+          })
+        }
+      >
+        Cambiar imagen…
+      </Button>
       <Field label={`Ancho: ${percent} % del texto`}>
         <Slider
           min={10}

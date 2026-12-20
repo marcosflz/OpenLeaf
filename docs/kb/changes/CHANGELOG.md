@@ -17,6 +17,17 @@ verified: true
 > Formato: `CHG-NNNN`. Estado: `planned` · `doing` · `done` · `reverted`.
 > El estado vivo de las tareas está en `PLAN-0.2.md`; aquí queda la historia.
 
+## CHG-0052 — Imágenes que se cambian sobre la página
+
+2026-12-20 · apps/desktop (`editor/image-bar.ts`, `editor/objects.ts`, `editor/editor.ts`, `editor/raw.ts`, `pick.ts`, `ui/Objects.tsx`, `ui/ObjectDialogs.tsx`, `ui/PageMenu.tsx`, `ui/DocumentScreen.tsx`, `api.ts`, `styles.css`, `main.rs`), lsx-document (`anchors.rs`) · Para cambiar una foto había que ir a los archivos: en la página ningún sitio dejaba elegir otra.
+
+- Un clic en una imagen saca una barra: cambiarla, alinearla, hacerla más grande o más pequeña, ponerle título y quitarla. También se estira desde las esquinas.
+- La nueva ocupa el sitio y el tamaño de la anterior, sin deformarse. También se cambia con el botón derecho, desde su diálogo y pegando otra encima. En una foto recortada en círculo, la nueva lo llena.
+- La imagen insertada con el botón queda seleccionada, con su barra.
+- Corregido, de antes: escribir con una imagen seleccionada la borraba, y poner título a una figura le cambiaba el tamaño si estaba en centímetros.
+
+Evidencia: `apps/desktop/e2e/images.mjs` 7/7, en claro y en oscuro, y las otras 21 suites, `live.mjs` incluida (mediana 790 ms). Workspace fmt, clippy y tests; Vitest 89/89. Límite: en la página oscura, el hueco a los lados de una foto con fondo de color se ve claro.
+
 ## CHG-0051 — Columnas como en el PDF y cambios aprobados por trozos
 
 2026-12-20 · lsx-document (`parse.rs`, `model.rs`, `anchors.rs`, `lib.rs`, `settings/design.rs`), apps/desktop (`flow.rs`, `assistant.rs`, `editor/flow.ts`, `editor/lines.ts`, `editor/review.ts`, `editor/editor.ts`, `editor/raw.ts`, `editor/schema.ts`, `editor/sizes.ts`, `ui/AssistantPane.tsx`, `ui/DocumentScreen.tsx`, `ui/views.tsx`, `styles.css`) · Un CV de dos columnas salía bien en impresión y con los márgenes mal en edición. Además, una propuesta entera era un único cambio, y el aviso repetía botones y tapaba la página.

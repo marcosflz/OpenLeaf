@@ -247,10 +247,14 @@ fn block_reason(latex: &str) -> Option<&'static str> {
             return None;
         }
         return match name {
-            // Una foto centrada se ve como foto.
-            "center" if latex[inner..].trim_start().starts_with(r"\includegraphics") => None,
+            // Una foto centrada o a un lado se ve como foto.
+            "center" | "flushleft" | "flushright"
+                if latex[inner..].trim_start().starts_with(r"\includegraphics") =>
+            {
+                None
+            }
             // Foto recortada en círculo, sola o centrada.
-            "center" | "tikzpicture"
+            "center" | "flushleft" | "flushright" | "tikzpicture"
                 if latex.contains(r"\clip")
                     && latex.contains("circle")
                     && latex.matches(r"\includegraphics").count() == 1 =>

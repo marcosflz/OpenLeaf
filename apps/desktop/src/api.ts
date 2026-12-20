@@ -257,8 +257,6 @@ export const api = {
     invoke<string>("add_file", new Uint8Array(await file.arrayBuffer()), {
       headers: { "x-id": encodeURIComponent(id), "x-folder": encodeURIComponent(folder), "x-name": encodeURIComponent(file.name || "imagen.png") },
     }),
-  /** Elige una imagen del equipo y la copia al documento. */
-  insertImage: (id: string) => invoke<string | null>("insert_image", { id }),
   writeFile: (id: string, name: string, text: string) => invoke<void>("write_file", { id, name, text }),
   placeMaximize: (rect: [number, number, number, number] | null) =>
     invoke<void>("place_maximize", { rect }),

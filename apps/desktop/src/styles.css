@@ -607,6 +607,7 @@ kbd { font: 12px "Segoe UI Variable Text", "Segoe UI"; color: var(--muted); }
 .latex-frame.centered { margin-inline: auto; }
 .real-image { line-height: 0; }
 .real-image.centered { text-align: center; }
+.real-image.right { text-align: right; }
 .real-image img { max-width: 100%; }
 .real-image.inline img { vertical-align: bottom; }
 .real-image small { display: block; margin-top: .6em; text-align: center; line-height: 1.3; }
@@ -663,6 +664,24 @@ kbd { font: 12px "Segoe UI Variable Text", "Segoe UI"; color: var(--muted); }
 .text-box-bar .color.none { background: linear-gradient(to top right, transparent 46%, #c50f1f 46% 54%, transparent 54%) #fff; }
 .text-box-bar .color.on { outline: 2px solid var(--acc); }
 .text-box-colors input { width: 26px; height: 22px; padding: 0; border: 0; background: none; cursor: pointer; }
+/* Imagen seleccionada: marco, tiradores y barra. */
+.image-layer { position: absolute; width: 0; height: 0; z-index: 5; }
+.image-frame { position: absolute; box-sizing: border-box; outline: 2px solid var(--acc); pointer-events: none; }
+.image-frame img { display: none; width: 100%; height: 100%; object-fit: cover; opacity: .75; }
+.image-layer .handle { display: block; pointer-events: auto; }
+.image-frame.fixed .handle, .image-layer.dragging .image-bar { display: none; }
+.image-layer.dragging img { display: block; }
+.image-layer[hidden] { display: none; }
+.image-layer .image-bar { display: flex; right: auto; bottom: auto; }
+.image-bar button { display: inline-flex; align-items: center; min-height: 24px; }
+.image-bar [hidden] { display: none; }
+.image-bar button:has(svg) { padding: 3px 5px; }
+.image-bar button[aria-pressed="true"] { background: var(--sel); }
+.image-size { min-width: 46px; text-align: center; font-variant-numeric: tabular-nums; }
+.image-selected .ProseMirror-selectednode { outline: none !important; }
+/* La foto se ve con sus colores, sin el tinte de la selección. */
+.image-selected .ProseMirror ::selection { background: transparent; }
+.image-change { align-self: flex-start; }
 .box-guides { position: absolute; width: 0; height: 0; z-index: 4; pointer-events: none; }
 .box-guides i { position: absolute; display: block; }
 .box-guides .x { border-left: 1px solid #e3008c; } .box-guides .y { border-top: 1px solid #e3008c; }

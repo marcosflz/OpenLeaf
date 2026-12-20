@@ -12,7 +12,7 @@ import {
   parseBib,
   parseCite,
   parseEquation,
-  parseFigure, parseFrame, photoLatex,
+  alignImage, imageWidth, parseFigure, parseFrame, photoLatex, sizeImage, swapImage,
   parseImage,
   parseLink,
   parseNote,
@@ -59,7 +59,7 @@ describe("objetos de la página", () => {
     const figure = { path: "figuras/panel.png", width: 0.6, caption: "Panel en el tejado", label: "fig:panel" };
     const latex = figureLatex(figure);
     expect(latex).toContain("\\includegraphics[width=0.6\\linewidth]{figuras/panel.png}");
-    expect(parseFigure(latex)).toEqual(figure);
+    expect(parseFigure(latex)).toEqual({ ...figure, source: latex });
     expect(parseFigure("\\includegraphics{a.png}")).toEqual({
       path: "a.png",
       width: 1,
@@ -143,11 +143,56 @@ describe("fotos en columnas", () => {
   });
 
   it("se dibujan con sus medidas", () => {
-    expect(parseImage(photo)).toMatchObject({ path: "adjuntos/foto.jpeg", width: "0.7\\linewidth", centered: true, round: null });
+    expect(parseImage(photo)).toMatchObject({ path: "adjuntos/foto.jpeg", width: "0.7\\linewidth", align: "center", round: null });
     const round =
       "\\begin{tikzpicture}\n\\clip (0,0) circle (1.6cm);\n\\node at (0,0) {\\includegraphics[width=3.4cm]{a.png}};\n\\end{tikzpicture}";
     expect(parseImage(round)?.round).toBe("3.2cm");
     expect(parseFigure(round)).toBeNull();
+  });
+});
+
+describe("cambiar una imagen en la página", () => {
+  const photo = "\\begin{center}\n\\includegraphics[width=4.2cm]{foto.jpg}\n\\end{center}";
+  const round =
+    "\\begin{tikzpicture}\n\\clip (0,0) circle (1.5cm);\n\\node at (0,0) {\\includegraphics[width=3cm]{a.png}};\n\\end{tikzpicture}";
+
+  it("pone otra en el mismo sitio y con su tamaño", () => {
+    expect(swapImage(photo, "figuras/b.png")).toBe(photo.replace("foto.jpg", "figuras/b.png"));
+    expect(swapImage("\\includegraphics[trim=1 2 3 4,clip,width=2cm]{a}", "b.png")).toBe("\\includegraphics[width=2cm]{b.png}");
+  });
+
+  it("no la deforma ni deja huecos en un círculo", () => {
+    expect(swapImage("\\includegraphics[width=2cm,height=3cm]{a}", "b")).toBe(
+      "\\includegraphics[width=2cm,height=3cm,keepaspectratio]{b}",
+    );
+    expect(swapImage(round, "b.png", 1.5)).toContain("[width=4.5cm]{b.png}");
+    expect(swapImage(round, "b.png", 0.5)).toContain("[width=3cm]{b.png}");
+  });
+
+  it("cambia el ancho en su unidad", () => {
+    expect(imageWidth(photo)).toEqual({ value: 4.2, relative: false });
+    expect(sizeImage(photo, 5)).toBe(photo.replace("4.2cm", "5cm"));
+    const wide = "\\includegraphics[width=.5\\textwidth,height=3cm]{a}";
+    expect(imageWidth(wide)).toEqual({ value: 0.5, relative: true });
+    expect(sizeImage(wide, 0.75)).toBe("\\includegraphics[width=0.75\\textwidth]{a}");
+    expect(sizeImage(round, 6)).toBe(round.replace("1.5cm", "3cm").replace("width=3cm", "width=6cm"));
+  });
+
+  it("la alinea y vuelve a como estaba", () => {
+    const right = alignImage(photo, "right");
+    expect(right).toBe(photo.replaceAll("center", "flushright"));
+    expect(parseImage(right)?.align).toBe("right");
+    expect(alignImage(right, "center")).toBe(photo);
+    expect(alignImage("\\includegraphics{a}", "center")).toBe("\\begin{center}\n\\includegraphics{a}\n\\end{center}");
+    const figure = "\\begin{figure}[htbp]\n\\centering\n\\includegraphics[width=3cm]{a}\n\\label{fig:a}\n\\end{figure}";
+    expect(alignImage(figure, "right")).toBe(figure.replace("\\centering", "\\raggedleft"));
+  });
+
+  it("el título de una figura no toca su tamaño ni su alineación", () => {
+    const figure = "\\begin{figure}[t]\n\\raggedleft\n\\includegraphics[width=3cm]{a}\n\\label{fig:a}\n\\end{figure}";
+    const titled = figureLatex({ ...parseFigure(figure)!, caption: "Un gato" });
+    expect(titled).toBe(figure.replace("\\label", "\\caption{Un gato}\n\\label"));
+    expect(figureLatex({ ...parseFigure(titled)!, caption: "" })).toBe(figure);
   });
 });
 

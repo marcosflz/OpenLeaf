@@ -12,6 +12,7 @@ source:
   - apps/desktop/src-tauri/src/flow.rs
   - apps/desktop/src/editor/flow.ts
   - apps/desktop/src/editor/boxes.ts
+  - apps/desktop/src/editor/image-bar.ts
   - apps/desktop/src/ui/PageNumbers.tsx
   - crates/document/src/settings/numbers.rs
   - apps/desktop/src-tauri/src/spell.rs
@@ -95,6 +96,14 @@ estimación de `Layout::read`.
 - Tablas, figuras, ecuaciones, vínculos, notas, citas y referencias son LaTeX protegido. La
   página los dibuja con su aspecto del PDF; el doble clic abre su editor visual
   (`ui/ObjectDialogs.tsx`) si `editor/objects.ts` lo reconoce, y si no el LaTeX.
+- Una imagen seleccionada con un clic tiene su barra (`editor/image-bar.ts`): cambiarla por otro
+  archivo, alinearla, su ancho, el título y quitarla; los tiradores de las esquinas la estiran. Va
+  en una capa sobre la página, porque dentro la recortarían las columnas. `swapImage`,
+  `sizeImage` y `alignImage` (`objects.ts`) solo tocan esa parte del LaTeX y conservan la unidad
+  del ancho; en una foto recortada en círculo (`\clip … circle`) crecen a la vez el círculo y la
+  foto. Pegar con una imagen seleccionada la sustituye; escribir sigue detrás de ella.
+- El archivo se elige con `pick.ts` (un `<input type="file">`), que las pruebas pueden responder.
+  La imagen anterior se queda en la carpeta del documento: deshacer la necesita.
 - Las imágenes (botón, pegar o arrastrar) se copian a `figuras/` del documento con
   `Session::add_file`; un `.leaf` ya guardado se reescribe con todos sus archivos al guardar.
   `page.localhost/file/…` sirve los archivos del documento a la página.

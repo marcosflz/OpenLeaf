@@ -2,6 +2,7 @@
 // del LaTeX a datos que editan los diálogos y de vuelta. Lo que no se reconoce sigue siendo
 // LaTeX protegido y se edita como código.
 import { escape } from "./latex";
+import { length } from "./sizes";
 
 const INVERSE: [string, string][] = [
   ["\\textbackslash{}", "\\"],
@@ -173,26 +174,23 @@ export interface Figure {
   width: number;
   caption: string;
   label: string;
-  /** LaTeX de una imagen que no es una figura flotante (la foto de una columna). */
+  /** LaTeX de una imagen que ya está en el documento: solo cambia lo que se edita. */
   source?: string;
 }
 
 export function figureLatex({ path, width, caption, label, source }: Figure): string {
-  if (source && !caption.trim()) {
+  const size = `${Number(width.toFixed(2))}\\linewidth`;
+  let image = `\\includegraphics[width=${size}]{${path}}`;
+  if (source) {
+    const old = parseFigure(source);
+    let next = old?.path === path ? source : swapImage(source, path);
+    if (old?.width !== width) next = withOptions(next, (options) => sized(options, size));
+    if (/\\begin\{figure/.test(source)) return captioned(next, caption.trim());
     // Dentro de una columna no puede haber figuras flotantes: solo cambia la imagen.
-    const same = parseFigure(source)?.width === width;
-    return source.replace(IMAGE, (_, options: string | undefined) => {
-      const old = (options ?? "").split(",").filter((option) => option.trim());
-      const rest = old.filter((option) => !/^\s*(width|height|scale)\s*=/.test(option));
-      const next = same ? old : [`width=${Number(width.toFixed(2))}\\linewidth`, ...rest];
-      return `\\includegraphics${next.length ? `[${next.join(",")}]` : ""}{${path}}`;
-    });
+    if (!caption.trim()) return next;
+    image = IMAGE.exec(next)?.[0] ?? image;
   }
-  const parts = [
-    "\\begin{figure}[htbp]",
-    "\\centering",
-    `\\includegraphics[width=${Number(width.toFixed(2))}\\linewidth]{${path}}`,
-  ];
+  const parts = ["\\begin{figure}[htbp]", "\\centering", image];
   if (caption.trim()) parts.push(`\\caption{${escape(caption.trim())}}`);
   if (label) parts.push(`\\label{${label}}`);
   parts.push("\\end{figure}");
@@ -200,6 +198,136 @@ export function figureLatex({ path, width, caption, label, source }: Figure): st
 }
 
 const IMAGE = /\\includegraphics\*?\s*(?:\[([^\]]*)\])?\s*\{([^}]+)\}/;
+
+/** Pone, cambia o quita el título de una figura sin tocar lo demás. */
+function captioned(source: string, text: string): string {
+  if (captionOf(source) === text) return source;
+  const next = text ? `\\caption{${escape(text)}}` : "";
+  const old = argument(source, "caption");
+  if (old) {
+    const end = !next && source[old.end] === "\n" ? old.end + 1 : old.end;
+    return source.slice(0, old.start) + next + source.slice(end);
+  }
+  // La etiqueta numera el título: va detrás de él.
+  const at = argument(source, "label")?.start ?? source.lastIndexOf("\\end{figure");
+  return `${source.slice(0, at)}${next}\n${source.slice(at)}`;
+}
+
+/** Cambia las opciones de la imagen y, con `path`, el archivo. */
+function withOptions(latex: string, change: (options: string[]) => string[], path?: string): string {
+  return latex.replace(IMAGE, (_, options: string | undefined, old: string) => {
+    const given = (options ?? "").split(",").filter((option) => option.trim());
+    const next = change(given);
+    return `\\includegraphics${next.length ? `[${next.join(",")}]` : ""}{${path ?? old}}`;
+  });
+}
+
+const isOption = (names: string) => {
+  const pattern = new RegExp(`^\\s*(${names})\\s*(=|$)`);
+  return (option: string) => pattern.test(option);
+};
+
+/** Con ese ancho y el alto que le corresponda. */
+const sized = (options: string[], width: string) => [
+  `width=${width}`,
+  ...options.filter((option) => !isOption("width|height|totalheight|scale|keepaspectratio")(option)),
+];
+
+/** Tiene una sola imagen: se puede cambiar por otra aunque haya más LaTeX alrededor. */
+export const swappable = (latex: string) =>
+  IMAGE.test(latex) && (latex.match(/\\includegraphics/g) ?? []).length === 1;
+
+const CM = 28.45;
+const centimetres = (points: number) => Number((points / CM).toFixed(2));
+
+/**
+ * Otra imagen en el mismo sitio y con las mismas medidas, sin deformarla. `ratio` es su ancho
+ * entre su alto: recortada en círculo, tiene que llenarlo.
+ */
+export function swapImage(latex: string, path: string, ratio?: number): string {
+  const round = length(parseImage(latex)?.round ?? "");
+  return withOptions(
+    latex,
+    (options) => {
+      // El recorte era de la imagen anterior.
+      const rest = options.filter((option) => !isOption("trim|viewport|clip|bb|page")(option));
+      if (round && ratio) return sized(rest, `${centimetres(round * Math.max(1, ratio))}cm`);
+      const both = rest.some(isOption("width")) && rest.some(isOption("height|totalheight"));
+      return both && !rest.some(isOption("keepaspectratio")) ? [...rest, "keepaspectratio"] : rest;
+    },
+    path,
+  );
+}
+
+export interface Width {
+  /** Fracción de la línea, o centímetros. */
+  value: number;
+  relative: boolean;
+}
+
+/** Ancho que se puede cambiar, en la unidad en que está escrito. */
+export function imageWidth(latex: string): Width | null {
+  const image = parseImage(latex);
+  if (!image) return null;
+  const fixed = length(image.round ?? image.width ?? "");
+  if (fixed) return { value: centimetres(fixed), relative: false };
+  const relative = /^([\d.]*)\s*\\(?:linewidth|textwidth|columnwidth|hsize)$/.exec(image.width ?? "");
+  return relative && !image.round ? { value: Number(relative[1] || 1), relative: true } : null;
+}
+
+/** La misma imagen con otro ancho, en la unidad de `imageWidth`. */
+export function sizeImage(latex: string, value: number): string {
+  const image = parseImage(latex);
+  const old = imageWidth(latex);
+  if (!image || !old) return latex;
+  if (image.round) {
+    // El círculo, su borde y la foto crecen a la vez.
+    const factor = value / old.value;
+    const scaled = (text: string) => String(Number((Number(text) * factor).toFixed(3)));
+    const grown = latex.replace(
+      /(circle\s*(?:\(|\[\s*radius\s*=)\s*)([\d.]+)/g,
+      (_, before: string, radius: string) => before + scaled(radius),
+    );
+    return withOptions(grown, (options) =>
+      options.map((option) =>
+        option.replace(
+          /^(\s*(?:width|height|totalheight|scale)\s*=\s*)([\d.]+)/,
+          (_, name: string, size: string) => name + scaled(size),
+        ),
+      ),
+    );
+  }
+  const unit = old.relative ? (/\\[a-z]+$/.exec(image.width ?? "")?.[0] ?? "\\linewidth") : "cm";
+  return withOptions(latex, (options) => sized(options, `${Number(value.toFixed(2))}${unit}`));
+}
+
+export type ImageAlign = "left" | "center" | "right";
+
+const COMMANDS = { left: "\\raggedright", center: "\\centering", right: "\\raggedleft" };
+const ENVIRONMENTS = { left: "flushleft", center: "center", right: "flushright" };
+const ALIGNED = /\\begin\{(center|flushleft|flushright)\}|\\(centering|raggedright|raggedleft)(?![a-zA-Z])/;
+
+function alignOf(latex: string): ImageAlign {
+  const found = ALIGNED.exec(latex);
+  const name = found?.[1] ?? found?.[2] ?? "";
+  if (/^cent/.test(name)) return "center";
+  return name === "flushright" || name === "raggedleft" ? "right" : "left";
+}
+
+/** La misma imagen a un lado o en el centro. */
+export function alignImage(latex: string, align: ImageAlign): string {
+  if (alignOf(latex) === align) return latex;
+  const found = ALIGNED.exec(latex);
+  if (found?.[1]) {
+    const edges = new RegExp(`\\\\(begin|end)\\{${found[1]}\\}`, "g");
+    return latex.replace(edges, (_, edge: string) => `\\${edge}{${ENVIRONMENTS[align]}}`);
+  }
+  if (found) return latex.replace(found[0], () => COMMANDS[align]);
+  if (/\\begin\{figure/.test(latex)) {
+    return latex.replace(/\\begin\{figure\*?\}(\[[^\]]*\])?/, (begin) => `${begin}\n${COMMANDS[align]}`);
+  }
+  return `\\begin{${ENVIRONMENTS[align]}}\n${latex.trim()}\n\\end{${ENVIRONMENTS[align]}}`;
+}
 
 /** El LaTeX no tiene más contenido que una imagen y, si acaso, su título. */
 function onlyImage(text: string): boolean {
@@ -226,7 +354,7 @@ export interface Image {
   height: string | null;
   /** Diámetro, si está recortada en círculo. */
   round: string | null;
-  centered: boolean;
+  align: ImageAlign;
   caption: string;
 }
 
@@ -247,7 +375,7 @@ export function parseImage(latex: string): Image | null {
     width: option("width"),
     height: option("height"),
     round: round && `${Number(round[1]) * 2}${round[2] ?? "cm"}`,
-    centered: /\\centering|\\begin\{(center|figure)/.test(text),
+    align: alignOf(text),
     caption: captionOf(text),
   };
 }
@@ -300,7 +428,7 @@ export function parseFigure(latex: string): Figure | null {
     width: width ? Number(width[1] || 1) : 1,
     caption: captionOf(text),
     label: labelOf(text),
-    ...(/\\begin\{figure/.test(text) ? {} : { source: text }),
+    source: text,
   };
 }
 

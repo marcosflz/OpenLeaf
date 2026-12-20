@@ -916,28 +916,6 @@ fn add_file(
     session.add_file(&folder, &name, bytes)
 }
 
-/// Elige una imagen del equipo y la copia al documento.
-#[tauri::command(async)]
-fn insert_image(app: State<'_, App>, window: WebviewWindow, id: &str) -> Result<Option<String>> {
-    let picked = window
-        .dialog()
-        .file()
-        .set_parent(&window)
-        .set_title("Insertar imagen")
-        .add_filter("Imágenes", &["png", "jpg", "jpeg", "pdf"])
-        .blocking_pick_file()
-        .and_then(|path| path.into_path().ok());
-    let Some(path) = picked else {
-        return Ok(None);
-    };
-    let bytes = std::fs::read(&path)
-        .map_err(|error| AppError::new(format!("No se pudo leer la imagen: {error}")))?;
-    let name = path.file_name().unwrap_or_default().to_string_lossy();
-    let mut work = app.lock();
-    let (session, _) = work.current(&window, id)?;
-    session.add_file("figuras", &name, &bytes).map(Some)
-}
-
 /// Escribe un archivo de texto del documento (la bibliografía).
 #[tauri::command]
 fn write_file(
@@ -1320,7 +1298,6 @@ fn main() {
             export_zip,
             file_text,
             files,
-            insert_image,
             locate_code,
             locate_page,
             install_packages,
