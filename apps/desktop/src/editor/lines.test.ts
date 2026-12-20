@@ -10,8 +10,10 @@ const place = (words: [number, number][]): Place => ({
   lines: words.map((_, i) => [0, i * 12]),
   words: words.map(([count, last]) => ({ count, last })),
   indent: 0,
+  left: 0,
   areas: [],
   floating: false,
+  rule: 0,
 });
 const paragraph = (...content: (string | { latex: string })[]) =>
   schema.node(
@@ -34,6 +36,16 @@ describe("cortes de línea", () => {
   it("cuenta una fórmula como una palabra", () => {
     const node = paragraph("uno ", { latex: "$a + b$" }, " dos tres");
     expect(cuts(node, [[2, 99], [2, 40]])).toEqual([{ offset: 6, hyphen: false }]);
+  });
+
+  it("los saltos escritos separan tramos", () => {
+    const node = paragraph("uno dos", { latex: "\\\\[5pt]" }, "tres cuatro cinco");
+    expect(cuts(node, [[2, 30], [2, 60], [1, 50]])).toEqual([
+      { offset: 8, hyphen: false, forced: true, squeeze: 0 },
+      { offset: 20, hyphen: false },
+    ]);
+    // Una línea no puede pasar por encima de uno.
+    expect(cuts(node, [[3, 40], [2, 50]])).toBeUndefined();
   });
 
   it("no adivina si las palabras no cuadran", () => {

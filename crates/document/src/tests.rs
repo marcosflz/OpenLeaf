@@ -941,10 +941,21 @@ fn las_minipage_seguidas_son_columnas_editables() {
     assert_eq!(kinds, ["raw_block", "box", "raw_block", "box"]);
     assert_eq!(columns["content"][1]["attrs"]["width"], 30.0);
     assert_eq!(columns["content"][1]["content"][0]["type"], "heading");
-    // La fila se coloca entera; lo de después, aparte.
-    let leaves = doc.leaves();
-    assert_eq!(leaves.len(), 2);
-    assert_eq!(leaves[0].kind, LeafKind::Box);
+    // La fila, lo que hay en sus columnas y lo de después.
+    let leaves: Vec<_> = doc.leaves().iter().map(|l| (l.kind, l.inside)).collect();
+    use LeafKind::{Box, Heading, Paragraph};
+    assert_eq!(
+        leaves,
+        [
+            (Box, false),
+            (Heading, true),
+            (Paragraph, true),
+            (Paragraph, true),
+            (Heading, true),
+            (Paragraph, true),
+            (Paragraph, false),
+        ]
+    );
     // Sin cambios, idéntico; un cambio dentro de una columna solo toca su texto.
     let mut same = doc.clone();
     assert!(!same.apply_pm(&page).unwrap());
@@ -1146,7 +1157,7 @@ fn un_grupo_con_varios_bloques_se_edita() {
     assert_eq!(page["content"][1]["type"], "paragraph");
     assert_eq!(page["content"][2]["type"], "box");
     // La fila, el párrafo y los dos del grupo suelto.
-    assert_eq!(document.leaves().len(), 4);
+    assert_eq!(document.leaves().iter().filter(|l| !l.inside).count(), 4);
     assert!(!document.apply_pm(&page).expect("página"));
     page["content"][0]["content"][0]["content"][0]["content"][2]["content"][0]["text"] =
         "Tres.".into();
@@ -1249,7 +1260,7 @@ fn una_linea_en_blanco_separa_filas_de_columnas() {
         .map(|row| row["content"].as_array().map_or(0, Vec::len))
         .collect();
     assert_eq!((rows.len(), sizes), (2, vec![2, 3]));
-    assert_eq!(document.leaves().len(), 2);
+    assert_eq!(document.leaves().iter().filter(|l| !l.inside).count(), 2);
     assert!(!document.apply_pm(&page).expect("página"));
     // Editar una columna no toca lo demás.
     page["content"][1]["content"][2]["content"][0]["content"][0]["text"] = "Tres.".into();

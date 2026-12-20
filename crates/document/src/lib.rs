@@ -41,7 +41,7 @@ pub enum LeafKind {
     Heading,
     Title,
     Raw,
-    /// Fila de columnas (`minipage` seguidas): se coloca entera.
+    /// Fila de columnas (`minipage` seguidas). Detrás va su contenido, con `inside`.
     Box,
     /// Cuadro de texto: en un sitio fijo de su hoja, fuera del texto.
     Frame,
@@ -52,6 +52,10 @@ pub enum LeafKind {
 pub struct Leaf {
     pub kind: LeafKind,
     pub range: Range<usize>,
+    /// Está dentro de la fila de columnas anterior.
+    pub inside: bool,
+    /// Solo separa o cambia la letra: no imprime nada.
+    pub blank: bool,
 }
 
 /// Documento LaTeX abierto: texto original más bloques localizados en él.

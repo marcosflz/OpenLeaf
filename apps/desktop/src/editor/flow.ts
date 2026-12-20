@@ -5,8 +5,8 @@ import { type EditorState, Plugin, PluginKey, type Transaction } from "prosemirr
 import { Decoration, DecorationSet, type EditorView } from "prosemirror-view";
 import type { Area, Flow, Place } from "../api";
 import { pageUrl } from "../api";
-import { breaksOf, type Cuts, type Measure } from "./lines";
-import { points, PX } from "./sizes";
+import { breaksOf, isBreak, type Cuts, type Measure } from "./lines";
+import { breakSpace, points, PX } from "./sizes";
 
 /** Píxeles CSS por punto TeX. */
 export { PX };
@@ -37,6 +37,12 @@ interface Mark {
   /** Altura absoluta: figuras que LaTeX lleva a otro sitio. */
   top?: number;
   silent?: boolean;
+  /** Fila de columnas cuyo contenido sigue las líneas del PDF. */
+  followed?: boolean;
+  /** Columnas: lo que hay que correrlas de lado, sin mover las demás. */
+  shift?: number;
+  /** Títulos: hueco hasta el filete de debajo. */
+  below?: number;
   /** Solo cuadros de texto: su hoja. El sitio exacto lo dicen sus medidas. */
   corner?: Corner;
   picture?: Picture;
@@ -120,6 +126,8 @@ export interface Leaf {
   node: Node;
   /** Nodo más externo que empieza en esta hoja: recibe el margen superior. */
   unit: number;
+  /** Posición de la columna que lo contiene, o `null` en el texto corrido. */
+  column: number | null;
 }
 
 /** Párrafo que no deja rastro en el LaTeX. Un espacio duro sí cuenta. */
@@ -148,23 +156,30 @@ export function blankLines(doc: Node): Set<number> {
 export function leaves(doc: Node): Leaf[] {
   const out: Leaf[] = [];
   const printed = blankLines(doc);
-  const visit = (node: Node, pos: number, unit: number) => {
-    const push = (kind: Leaf["kind"]) => out.push({ kind, pos, node, unit });
+  const visit = (node: Node, pos: number, unit: number, column: number | null) => {
+    const push = (kind: Leaf["kind"]) => out.push({ kind, pos, node, unit, column });
     if (node.type.name === "title_block") push("title");
     else if (node.type.name === "raw_block") push("raw");
-    // Las columnas se colocan enteras, como en `Document::leaves`.
-    else if (node.type.name === "columns") push("box");
+    // La fila y, detrás, lo que hay en cada columna, como en `Document::leaves`.
+    else if (node.type.name === "columns") {
+      if (column === null) push("box");
+      node.forEach((box, offset) => {
+        const at = pos + 1 + offset;
+        if (box.type.name !== "box") return;
+        box.forEach((child, inner) => visit(child, at + 1 + inner, at + 1 + inner, at));
+      });
+    }
     else if (node.type.name === "text_box") push("text_box");
     else if (node.isTextblock) {
       push(isBlank(node) && !printed.has(pos) ? "empty" : (node.type.name as Leaf["kind"]));
     } else {
       node.forEach((child, offset, index) => {
         const at = pos + 1 + offset;
-        visit(child, at, index === 0 ? unit : at);
+        visit(child, at, index === 0 ? unit : at, column);
       });
     }
   };
-  doc.forEach((node, pos) => visit(node, pos, pos));
+  doc.forEach((node, pos) => visit(node, pos, pos, null));
   return out;
 }
 
@@ -196,14 +211,18 @@ function decorations(doc: Node, { marks, lines, gaps }: Parts): Decoration[] {
       mark.margin !== undefined && `margin-top:${px(mark.margin)}`,
       mark.indent !== undefined && `text-indent:${px(mark.indent)}`,
       mark.spacing && `word-spacing:${mark.spacing}em`,
-      mark.line !== undefined && `line-height:${px(mark.line)}`,
+      // También manda sobre el de un `\\small` suelto (looks.ts).
+      mark.line !== undefined && `line-height:${px(mark.line)} !important`,
       mark.height !== undefined && `height:${px(mark.height)}`,
       mark.minHeight !== undefined && `min-height:${px(mark.minHeight)}`,
+      mark.below !== undefined && `padding-bottom:${px(mark.below)}`,
+      mark.shift && `position:relative;left:${px(mark.shift)}`,
       mark.top !== undefined && `position:absolute;left:0;right:0;margin:0;top:${px(mark.top)}`,
       mark.far !== undefined && `contain-intrinsic-block-size:auto ${px(mark.far)}`,
     ];
     const attrs: Record<string, string> = { style: style.filter(Boolean).join(";") };
     if (mark.silent) attrs.class = "silent";
+    if (mark.followed) attrs.class = "followed";
     if (mark.far !== undefined) attrs.class = "far";
     return [Decoration.node(mark.pos, mark.pos + node.nodeSize, attrs, { picture: mark.picture })];
   });
@@ -363,15 +382,24 @@ function baseline(style: CSSStyleDeclaration, lineHeight: number): number {
   return lineHeight / 2 + ratio * size;
 }
 
-/** Distancia entre líneas base seguidas de la misma hoja (la mediana), en píxeles. */
-function pitch(lines: [number, number][], at: (line: [number, number]) => number): number | null {
+/**
+ * Distancia entre líneas base seguidas de la misma hoja (la mediana), en píxeles. `written`: lo
+ * que añade cada salto escrito; si alguno añade algo, el renglón es la distancia menor.
+ */
+function pitch(
+  lines: [number, number][],
+  at: (line: [number, number]) => number,
+  written: number[],
+): number | null {
+  const all = written.length === lines.length - 1;
+  const least = written.some((space) => space > 0);
   const steps: number[] = [];
   for (let i = 1; i < lines.length; i++) {
-    if (lines[i][0] === lines[i - 1][0]) steps.push(at(lines[i]) - at(lines[i - 1]));
+    if (lines[i][0] === lines[i - 1][0]) steps.push(at(lines[i]) - at(lines[i - 1]) - (all ? written[i - 1] : 0));
   }
   if (!steps.length) return null;
   steps.sort((a, b) => a - b);
-  return steps[Math.floor(steps.length / 2)];
+  return steps[least ? 0 : Math.floor(steps.length / 2)];
 }
 
 /** Mayor tamaño de letra del párrafo, en puntos. */
@@ -398,16 +426,26 @@ function single(node: Node, body: number): number | null {
   return points(value, body) * 1.2 * PX;
 }
 
-/** Mide texto con la fuente de la página. */
-function measureWith(fontFamily: string, size: number, body: number): Measure {
+/** Letra base de un párrafo: la de la página o la del grupo en que está. */
+interface Face {
+  family: string;
+  /** Tamaño, en píxeles. */
+  size: number;
+  bold?: boolean;
+  italic?: boolean;
+}
+
+/** Mide texto con una letra; `full` es el tamaño del cuerpo del documento, en píxeles. */
+function measureWith({ family: fontFamily, size, bold, italic }: Face, full: number, body: number): Measure {
   const context = document.createElement("canvas").getContext("2d")!;
   const known = new Map<string, number>();
   return (text, marks) => {
     const has = (name: string) => marks.some((mark) => mark.type.name === name);
     const sized = marks.find((mark) => mark.type.name === "size");
-    const small = (has("sub") || has("sup") ? 0.75 : 1) * (sized ? points(sized.attrs.value, body) / body : 1);
+    const small = has("sub") || has("sup") ? 0.75 : 1;
+    const base = sized ? (full * points(sized.attrs.value, body)) / body : size;
     const family = has("code") ? "LMMono" : fontFamily;
-    const font = `${has("em") ? "italic" : "normal"} ${has("strong") ? 700 : 400} ${size * small}px ${family}`;
+    const font = `${has("em") !== !!italic ? "italic" : "normal"} ${has("strong") || bold ? 700 : 400} ${base * small}px ${family}`;
     const id = `${font}|${text}`;
     let width = known.get(id);
     if (width === undefined) {
@@ -441,6 +479,17 @@ interface Fit {
   /** Líneas que ocupa en la página. */
   count: number;
   line: number;
+  /** Alto que añaden los saltos de línea escritos. */
+  extra: number;
+}
+
+/** Alto que añade cada salto de línea escrito (`\\[5pt]`), en píxeles. */
+function writtenBreaks(node: Node): number[] {
+  const out: number[] = [];
+  node.forEach((child) => {
+    if (isBreak(child)) out.push(breakSpace(child.attrs.latex ?? "") * PX);
+  });
+  return out;
 }
 
 /** TeX reparte las palabras mejor que el navegador: ajusta los párrafos que no cuadran. */
@@ -465,7 +514,7 @@ function fit(view: EditorView, items: Fit[]): void {
       i < 0 ? 0 : (item.count > item.lines ? TIGHTER : LOOSER)[i],
     );
     pending.forEach(({ clone }, n) => (clone.style.wordSpacing = `${options[n]}em`));
-    const counts = pending.map(({ clone, item }) => Math.round(clone.offsetHeight / item.line));
+    const counts = pending.map(({ clone, item }) => Math.round((clone.offsetHeight - item.extra) / item.line));
     pending = pending.filter((entry, n) => {
       const off = Math.abs(counts[n] - entry.item.lines);
       if (i < 0) entry.item.count = counts[n];
@@ -483,7 +532,8 @@ function fit(view: EditorView, items: Fit[]): void {
 
 const photo = (latex: string) => latex.includes("\\includegraphics");
 
-function picture(latex: string, areas: Area[], tops: number[], sheets: Sheets): Picture {
+/** `shift`: de lado, lo que se aparta su columna del comienzo del texto, en píxeles. */
+function picture(latex: string, areas: Area[], tops: number[], sheets: Sheets, shift = 0): Picture {
   const { flow, generation, scale } = sheets;
   const bleed = 1.5;
   const start = tops[areas[0].page] + areas[0].top * PX;
@@ -500,7 +550,7 @@ function picture(latex: string, areas: Area[], tops: number[], sheets: Sheets): 
       const [left, top, right, bottom] = crop.map(Number);
       return {
         url: `${pageUrl(generation, area.page, scale)}/${crop.join("/")}`,
-        left: (left - flow.sheets[area.page].left) * PX,
+        left: (left - flow.sheets[area.page].left) * PX - shift,
         top: tops[area.page] + top * PX - start,
         width: (right - left) * PX,
         height: (bottom - top) * PX,
@@ -544,10 +594,12 @@ export function place(view: EditorView, sheets: Sheets): boolean {
   const body = getComputedStyle(view.dom);
   const chapters = view.dom.closest(".chapters") !== null;
   const small = Number.parseFloat(body.getPropertyValue("--small-line"));
-  const bases = new Map<number, number>();
-  const baseOf = (dom: HTMLElement, lineHeight: number) => {
-    if (!bases.has(lineHeight)) bases.set(lineHeight, baseline(getComputedStyle(dom), lineHeight));
-    return bases.get(lineHeight)!;
+  const bases = new Map<string, number>();
+  const baseOf = (dom: HTMLElement, lineHeight: number, column: boolean) => {
+    // En una columna cada grupo puede llevar otra letra.
+    const id = column ? `${lineHeight}:${getComputedStyle(dom).font}` : `${lineHeight}`;
+    if (!bases.has(id)) bases.set(id, baseline(getComputedStyle(dom), lineHeight));
+    return bases.get(id)!;
   };
   const element = (pos: number) => view.nodeDOM(pos) as HTMLElement;
   const height = (dom: HTMLElement) => dom.getBoundingClientRect().height / zoom;
@@ -562,6 +614,8 @@ export function place(view: EditorView, sheets: Sheets): boolean {
     const inside = leaf.kind === "paragraph" ? gapsIn(leaf) : [];
     const own = inside.reduce((sum, gap) => sum + gap.height, 0);
     const unit = leaf.unit === leaf.pos ? dom : element(leaf.unit);
+    const column = leaf.column !== null;
+    const style = column && leaf.kind === "paragraph" ? getComputedStyle(dom) : null;
     const abstract = !chapters && doc.resolve(leaf.pos).node(1)?.type.name === "abstract";
     return {
       leaf,
@@ -570,7 +624,14 @@ export function place(view: EditorView, sheets: Sheets): boolean {
       inside,
       /** Lo que hay antes del texto dentro de la misma unidad: el rótulo del resumen. */
       lead: unit === dom ? 0 : (dom.getBoundingClientRect().top - unit.getBoundingClientRect().top) / zoom,
-      line: abstract ? small : line,
+      line: style ? Number.parseFloat(style.lineHeight) || line : abstract ? small : line,
+      face: style && {
+        family: style.fontFamily,
+        size: Number.parseFloat(style.fontSize),
+        bold: Number(style.fontWeight) >= 600,
+        italic: style.fontStyle === "italic",
+      },
+      extra: leaf.kind === "paragraph" ? writtenBreaks(leaf.node).reduce((a, b) => a + b, 0) : 0,
       width: dom.getBoundingClientRect().width / zoom,
       own: false,
       abstract,
@@ -579,17 +640,21 @@ export function place(view: EditorView, sheets: Sheets): boolean {
   });
 
   const size = Number.parseFloat(body.fontSize);
-  const measure = measureWith(body.fontFamily, size, flow.metrics.font);
-  const measureSmall = measureWith(
-    body.fontFamily,
-    Number.parseFloat(body.getPropertyValue("--small")),
-    flow.metrics.font,
-  );
+  const measure = measureWith({ family: body.fontFamily, size }, size, flow.metrics.font);
+  const tiny = Number.parseFloat(body.getPropertyValue("--small"));
+  const measureSmall = measureWith({ family: body.fontFamily, size: tiny }, tiny, flow.metrics.font);
+  const faces = new Map<string, Measure>();
+  const measureFace = (face: Face) => {
+    const id = Object.values(face).join();
+    if (!faces.has(id)) faces.set(id, measureWith(face, size, flow.metrics.font));
+    return faces.get(id)!;
+  };
   // Un párrafo con otro tamaño de letra tiene otra distancia entre líneas: la de LaTeX.
   for (const item of items) {
     if (item.leaf.kind !== "paragraph" || !item.place?.lines.length) continue;
-    const own = pitch(item.place.lines, at) ?? single(item.leaf.node, flow.metrics.font);
-    if (own !== null && Math.abs(own - item.line) > 0.3) {
+    const own = pitch(item.place.lines, at, writtenBreaks(item.leaf.node)) ?? single(item.leaf.node, flow.metrics.font);
+    // En una columna, el alto leído puede ser ya el de la compilación anterior: se fija siempre.
+    if (own !== null && (item.face || Math.abs(own - item.line) > 0.3)) {
       item.line = layoutUnit(own);
       item.own = true;
     }
@@ -604,43 +669,82 @@ export function place(view: EditorView, sheets: Sheets): boolean {
     const exactFont = /\bLM/.test(body.fontFamily);
     const biggest = largest(leaf.node, flow.metrics.font) / flow.metrics.font;
     const tolerance = (exactFont ? 0.7 : 1.6) * Math.max(1, biggest);
-    const found = cutsOf(leaf.node, place, item.width, item.abstract ? measureSmall : measure, tolerance);
+    const found = cutsOf(leaf.node, place, item.width, item.face ? measureFace(item.face) : item.abstract ? measureSmall : measure, tolerance);
     if (found) {
       exact.set(leaf.pos, { ...found, end: leaf.pos + 1 + leaf.node.content.size });
       continue;
     }
-    const count = Math.round(item.height / item.line);
+    const count = Math.round((item.height - item.extra) / item.line);
     const current = oldSpacing.get(leaf.pos) ?? 0;
     if (count === place.lines.length) spacing.set(leaf.pos, current);
-    else misfits.push({ pos: leaf.pos, dom: item.dom, lines: place.lines.length, spacing: 0, count, line: item.line });
+    else misfits.push({ pos: leaf.pos, dom: item.dom, lines: place.lines.length, spacing: 0, count, line: item.line, extra: item.extra });
   }
   fit(view, misfits);
   for (const misfit of misfits) spacing.set(misfit.pos, misfit.spacing);
-  const refitted = new Map(misfits.map((item) => [item.pos, item.count * item.line]));
+  const refitted = new Map(misfits.map((item) => [item.pos, item.count * item.line + item.extra]));
 
   const marks = new Map<number, Mark>();
   const mark = (pos: number, values: Omit<Mark, "pos">) =>
     marks.set(pos, { ...marks.get(pos), pos, ...values });
   const breaks: { leaf: Leaf; line: number; after: number; height: number }[] = [];
-  let bottom = 0;
+  /** El texto corrido o una columna: hasta dónde llega lo colocado. */
+  interface Track {
+    bottom: number;
+    placed: boolean;
+    /** Elemento que lo contiene y el último colocado en él. */
+    dom: HTMLElement;
+    last: HTMLElement | null;
+    parent: Track | null;
+  }
+  const root: Track = { bottom: 0, placed: false, dom: view.dom, last: null, parent: null };
+  const tracks = new Map<number, Track>();
+  /** Columna en `pos`: empieza donde empieza su fila. */
+  const trackOf = (pos: number): Track => {
+    const known = tracks.get(pos);
+    if (known) return known;
+    const $pos = doc.resolve(pos);
+    let depth = $pos.depth - 1;
+    while (depth > 0 && !($pos.node(depth).type.name === "box" && $pos.node(depth).attrs.env)) depth--;
+    const parent = depth > 0 ? trackOf($pos.before(depth)) : root;
+    const dom = element(pos);
+    // Dentro de otra columna, detrás de lo que ya hay en ella.
+    const above = !depth ? null : parent.last ? parent.last.getBoundingClientRect().bottom : parent.dom.getBoundingClientRect().top;
+    const gap = above === null ? 0 : Math.max(0, dom.getBoundingClientRect().top - above) / zoom;
+    const track = { bottom: (depth ? parent.bottom : rowTop) + gap, placed: false, dom, last: null, parent };
+    tracks.set(pos, track);
+    return track;
+  };
+  let rowTop = 0;
+  const areasLeft = areas.map((sheet) => sheet.left);
+  let track = root;
   /** Alto de las filas vacías del título: LaTeX no las imprime y lo siguiente puede subir. */
   let spare = 0;
-  let placed = false;
   let page = 0;
   /** Sitúa el borde superior de un nodo y avanza hasta su final. */
   const put = (unit: number, top: number | null, size: number, on: number) => {
     // Nada que pisar encima del primer bloque: su línea puede empezar sobre el margen.
-    const floor = placed ? -0.3 * line - spare : -Infinity;
-    const margin = top === null ? 0 : layoutUnit(Math.max(top - bottom, floor));
+    // En una columna, una letra grande con poco interlineado deja subir bastante lo siguiente.
+    const floor = track.placed ? (track === root ? -0.3 : -2) * line - spare : -Infinity;
+    const margin = top === null ? 0 : layoutUnit(Math.max(top - track.bottom, floor));
     if (top !== null) spare = 0;
-    placed = true;
+    track.placed = true;
     mark(unit, { margin, ...(on > page ? { opens: true } : {}) });
     page = Math.max(page, on);
-    bottom += margin + size;
+    track.last = element(unit);
+    grow(margin + size);
+  };
+  /** Lo que crece una columna hace crecer a la que la contiene y a la fila. */
+  const grow = (size: number) => {
+    track.bottom += size;
+    for (let at = track; at.parent; at = at.parent) {
+      if (at.bottom > at.parent.bottom) at.parent.bottom = at.bottom;
+      at.parent.last = at.dom.parentElement;
+    }
   };
 
   for (const item of items) {
     const { leaf, place, dom, line, lead } = item;
+    track = leaf.column === null ? root : trackOf(leaf.column);
     if (leaf.kind === "text_box") {
       // Fuera del texto: no empuja ni ocupa.
       const corner = place?.areas.length
@@ -656,34 +760,46 @@ export function place(view: EditorView, sheets: Sheets): boolean {
     const { lines, areas } = place;
     if (leaf.kind === "box") {
       if (!areas.length) {
+        rowTop = track.bottom;
         put(leaf.unit, null, height(dom), page);
         continue;
       }
       const top = at([areas[0].page, areas[0].top]);
       const last = areas[areas.length - 1];
       const size = at([last.page, last.bottom]) - top;
-      mark(leaf.pos, { minHeight: size });
-      put(leaf.unit, top, Math.max(size, height(dom)), areas[0].page);
+      mark(leaf.pos, { minHeight: size, followed: true });
+      put(leaf.unit, top, size, areas[0].page);
+      rowTop = track.bottom - size;
       page = last.page;
       continue;
     }
     if (leaf.kind === "raw") {
       const { latex } = leaf.node.attrs;
       if (!areas.length) {
-        mark(leaf.pos, { silent: true });
+        // En una columna los separadores dejan su hueco y lo que no se encontró se dibuja.
+        if (track === root) mark(leaf.pos, { silent: true });
+        else put(leaf.unit, null, height(dom), page);
         continue;
       }
       const top = at([areas[0].page, areas[0].top]);
       const last = areas[areas.length - 1];
       const size = at([last.page, last.bottom]) - top;
-      const shown = { height: size, picture: picture(latex, areas, tops, sheets) };
-      if (place.floating) mark(leaf.pos, { ...shown, top });
+      const shift = track === root ? 0 : (dom.getBoundingClientRect().left - view.dom.getBoundingClientRect().left) / zoom;
+      const shown = { height: size, picture: picture(latex, areas, tops, sheets, shift) };
+      if (place.floating && track === root) mark(leaf.pos, { ...shown, top });
       else {
         mark(leaf.pos, shown);
         put(leaf.unit, top, size, areas[0].page);
         page = last.page;
       }
       continue;
+    }
+    const holder = leaf.column;
+    if (holder !== null && leaf.unit === leaf.pos && lines.length && doc.resolve(leaf.pos).before() === holder && !marks.has(holder)) {
+      const here = (dom.getBoundingClientRect().left - view.dom.getBoundingClientRect().left) / zoom;
+      const before = old.marks.find((mark) => mark.pos === holder)?.shift ?? 0;
+      const off = (place.left - areasLeft[lines[0][0]]) * PX - here;
+      if (Math.abs(off) < 4 * line) mark(holder, { shift: Math.abs(before + off) < 0.3 ? 0 : before + off });
     }
     if (!lines.length || place.kind === "raw") {
       put(leaf.unit, null, item.height, page);
@@ -698,7 +814,12 @@ export function place(view: EditorView, sheets: Sheets): boolean {
       const style = getComputedStyle(dom);
       const own = Number.parseFloat(style.lineHeight);
       const last = lines[lines.length - 1];
-      put(leaf.unit, at(last) + own - baseline(style, own) - item.height, item.height, last[0]);
+      const padding = Number.parseFloat(style.paddingBottom) || 0;
+      // El filete acaba donde lo imprime LaTeX; la línea del título ya ocupa parte.
+      const below = place.rule ? Math.max(0, place.rule * PX - (own - baseline(style, own))) : 0;
+      if (place.rule) mark(leaf.pos, { below });
+      const text = item.height - padding;
+      put(leaf.unit, at(last) + own - baseline(style, own) - text, text + (place.rule ? below : padding), last[0]);
       continue;
     }
     const fitted = spacing.get(leaf.pos) ?? 0;
@@ -708,10 +829,10 @@ export function place(view: EditorView, sheets: Sheets): boolean {
       ...(leaf.node.attrs.align ? {} : { indent: place.indent * PX }),
     });
     let size = exact.has(leaf.pos)
-      ? lines.length * line
-      : (refitted.get(leaf.pos) ?? item.height);
+      ? lines.length * line + item.extra
+      : (refitted.get(leaf.pos) ?? (item.own ? lines.length * line + item.extra : item.height));
     let first = lines[0][0];
-    put(leaf.unit, at(lines[0]) - baseOf(dom, line) - lead, lead, first);
+    put(leaf.unit, at(lines[0]) - baseOf(dom, line, track !== root) - lead, lead, first);
     for (let i = 1; i < lines.length; i++) {
       if (lines[i][0] === first) continue;
       first = lines[i][0];
@@ -723,7 +844,7 @@ export function place(view: EditorView, sheets: Sheets): boolean {
     if (leaf.unit === leaf.pos && doc.resolve(leaf.pos).depth === 0 && dom.matches(SKIPPABLE)) {
       mark(leaf.pos, { far: size });
     }
-    bottom += size;
+    grow(size);
   }
 
   function placeTitle(leaf: Leaf, dom: HTMLElement, lines: [number, number][]) {
@@ -748,13 +869,21 @@ export function place(view: EditorView, sheets: Sheets): boolean {
     });
   }
 
-  const cut = [...exact].map(([pos, { breaks, squeeze, end }]) => ({
-    pos: pos + 1,
-    end,
-    squeeze,
-    whole: true,
-    breaks: breaks.map(({ offset, hyphen }) => ({ pos: pos + 1 + offset, hyphen })),
-  }));
+  // Cada tramo entre saltos escritos se ajusta por su cuenta: su última línea no se justifica.
+  const cut = [...exact].flatMap(([pos, { breaks, squeeze, end }]) => {
+    const out: Lines[] = [];
+    let piece: Lines = { pos: pos + 1, end, squeeze, whole: true, breaks: [] };
+    for (const { offset, hyphen, forced, squeeze: own } of breaks) {
+      const at = pos + 1 + offset;
+      if (!forced) {
+        piece.breaks.push({ pos: at, hyphen });
+        continue;
+      }
+      out.push({ ...piece, end: at - 1, squeeze: own ?? 0 });
+      piece = { pos: at, end, squeeze, whole: true, breaks: [] };
+    }
+    return [...out, piece];
+  });
   const publish = (gaps: Gap[]) =>
     view.dispatch(
       view.state.tr
@@ -1053,7 +1182,7 @@ export function paginate(view: EditorView): void {
     marks = old ? marks.map((mark) => (mark === old ? moved : mark)) : [...marks, moved];
   } else {
     const index = Math.round((top - blockTop) / line);
-    const at = middleOfLine(view, { kind: "paragraph", pos, node, unit: pos }, index, line * zoom);
+    const at = middleOfLine(view, { kind: "paragraph", pos, node, unit: pos , column: null }, index, line * zoom);
     if (at === null) return;
     gaps = [...gaps, { pos: at, height: next - top }].sort((a, b) => a.pos - b.pos);
   }

@@ -136,7 +136,7 @@ await step("el asistente propone cambios y se aceptan o se deshacen", async () =
   // Mientras se revisa, el documento no cambia.
   assert.ok(!tex().includes("Párrafo propuesto"));
   await shot("3-asistente");
-  await changes.getByRole("button", { name: "Aceptar los cambios" }).click();
+  await changes.getByRole("button", { name: "Aceptar todo" }).click();
   await paper().locator("p", { hasText: "Párrafo propuesto por el asistente." }).waitFor();
   await changes.waitFor({ state: "detached" });
   await page.keyboard.press("Control+z");
@@ -144,7 +144,7 @@ await step("el asistente propone cambios y se aceptan o se deshacen", async () =
   // Una segunda propuesta que se descarta no deja rastro.
   await pane.getByLabel("Mensaje para el asistente").fill("Otra vez.");
   await page.keyboard.press("Enter");
-  await changes.getByRole("button", { name: "Descartar" }).click();
+  await changes.getByRole("button", { name: "Descartar todo" }).click();
   await changes.waitFor({ state: "detached" });
   await status("Guardado");
   assert.ok(!tex().includes("Párrafo propuesto"));

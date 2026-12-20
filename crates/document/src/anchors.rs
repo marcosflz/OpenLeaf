@@ -226,6 +226,13 @@ const ENVIRONMENTS: [&str; 19] = [
     "wrapfigure",
 ];
 
+/// Solo cambia la letra o deja espacio: no imprime nada.
+pub(crate) fn unprinted(latex: &str) -> bool {
+    let latex = latex.trim();
+    let rest = latex[loose(latex).unwrap_or(0)..].trim_start();
+    rest.is_empty() || is_spacer(&Block::Raw(rest.to_string()))
+}
+
 fn block_reason(latex: &str) -> Option<&'static str> {
     let latex = latex.trim();
     if latex.starts_with("$$")

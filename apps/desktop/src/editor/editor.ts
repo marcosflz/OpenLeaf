@@ -36,6 +36,8 @@ import { fillsPlugin } from "./fills";
 import { looksPlugin } from "./looks";
 import { flowPlugin, holdSheets, keepCaretShown, LOOSE, paginate, place, type Sheets } from "./flow";
 import {
+  describe,
+  type Hunk,
   acceptHunk,
   rejectHunk,
   isRewrite,
@@ -254,9 +256,9 @@ export class PageEditor {
         looksPlugin(),
         counterpartPlugin(() => events.onSelect?.()),
         reviewPlugin({
-          accept: (i) => this.acceptChange(i),
+          accept: (i) => void this.acceptChange(i),
           reject: (i) => this.rejectChange(i),
-          toggle: () => this.view.dispatch(toggleOld(this.view.state)),
+          show: (i) => this.showChange(i, false),
         }),
       ]),
     });
@@ -623,16 +625,20 @@ export class PageEditor {
   }
 
   /** Lleva la página al cambio `index`. */
-  showChange(index: number): void {
+  showChange(index: number, scroll = true): void {
     const review = this.reviewing();
     if (!review?.hunks.length) return;
     const current = (index + review.hunks.length) % review.hunks.length;
     this.view.dispatch(showHunk(this.view.state.tr, current).setMeta("addToHistory", false));
-    // Sus botones están siempre a la vista, aunque el texto anterior esté plegado.
-    this.view.dom.querySelectorAll(".review-buttons")[current]?.scrollIntoView({ block: "center" });
+    // Sus botones siempre tienen sitio, aunque el texto anterior esté plegado.
+    if (scroll) this.view.dom.querySelector(`[data-pill="${current}"]`)?.scrollIntoView({ block: "center" });
   }
 
-  acceptChange(index: number): void {
+  /** Lo que hay que hacer antes de aceptar el primero: imágenes y preámbulo que necesite. */
+  beforeAccept: (() => Promise<void>) | null = null;
+
+  async acceptChange(index: number): Promise<void> {
+    await this.beforeAccept?.();
     const tr = acceptHunk(this.view.state, index);
     if (tr) this.view.dispatch(tr);
     this.afterChange(index);
@@ -642,6 +648,18 @@ export class PageEditor {
     const tr = rejectHunk(this.view.state, index);
     if (tr) this.view.dispatch(tr);
     this.afterChange(index);
+  }
+
+  /** Enseña o pliega el texto anterior de lo que se sustituye. */
+  toggleOldText(): void {
+    this.view.dispatch(toggleOld(this.view.state));
+  }
+
+  /** Cada cambio pendiente, para la lista del panel. */
+  changes(): { kind: Hunk["kind"]; before: string; after: string }[] {
+    const review = this.reviewing();
+    if (!review) return [];
+    return review.hunks.map((hunk) => ({ kind: hunk.kind, ...describe(this.view.state.doc, review.target, hunk) }));
   }
 
   /** Acepta todo lo que queda por decidir. */

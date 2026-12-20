@@ -43,3 +43,14 @@ export function sizeVariables(body: number): Record<string, number> {
 
 /** Número para la lista de tamaños: sin decimales que no se vean. */
 export const shown = (value: number) => String(Math.round(value * 10) / 10).replace(".", ",");
+
+const UNITS: Record<string, number> = { pt: 1, mm: 2.845, cm: 28.45, in: 72.27, ex: 4.3, em: 10 };
+
+/** Medida de LaTeX en puntos TeX, si no depende de otra. */
+export function length(text: string): number | null {
+  const match = /^\s*(-?[\d.]+)\s*(pt|mm|cm|in|ex|em)\s*$/.exec(text);
+  return match ? Number(match[1]) * UNITS[match[2]] : null;
+}
+
+/** Alto que añade un salto de línea (`\\\\[5pt]`), en puntos TeX. */
+export const breakSpace = (latex: string): number => length(/^\\\\\*?\[([^\]]*)\]/.exec(latex.trim())?.[1] ?? "") ?? 0;

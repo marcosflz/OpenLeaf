@@ -415,7 +415,12 @@ pub(crate) fn canonical_inlines(content: Vec<Inline>) -> Vec<Inline> {
                 if latex.starts_with(r"\footnote") || latex.starts_with('%') {
                     inline.marks.without_lines();
                 }
-                after_space = latex.ends_with(char::is_whitespace);
+                // `\\[5pt]` salta de línea: lo que lo rodea tampoco deja espacio.
+                let breaks = latex.starts_with(r"\\[") || latex.starts_with(r"\\*");
+                if breaks {
+                    trim_end(&mut out);
+                }
+                after_space = breaks || latex.ends_with(char::is_whitespace);
             }
             InlineKind::Break => {
                 inline.marks.without_lines();

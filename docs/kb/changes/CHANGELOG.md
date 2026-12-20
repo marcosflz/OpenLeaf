@@ -17,6 +17,19 @@ verified: true
 > Formato: `CHG-NNNN`. Estado: `planned` · `doing` · `done` · `reverted`.
 > El estado vivo de las tareas está en `PLAN-0.2.md`; aquí queda la historia.
 
+## CHG-0051 — Columnas como en el PDF y cambios aprobados por trozos
+
+2026-12-20 · lsx-document (`parse.rs`, `model.rs`, `anchors.rs`, `lib.rs`, `settings/design.rs`), apps/desktop (`flow.rs`, `assistant.rs`, `editor/flow.ts`, `editor/lines.ts`, `editor/review.ts`, `editor/editor.ts`, `editor/raw.ts`, `editor/schema.ts`, `editor/sizes.ts`, `ui/AssistantPane.tsx`, `ui/DocumentScreen.tsx`, `ui/views.tsx`, `styles.css`) · Un CV de dos columnas salía bien en impresión y con los márgenes mal en edición. Además, una propuesta entera era un único cambio, y el aviso repetía botones y tapaba la página.
+
+- Cada párrafo, título y elemento de lista de una columna está donde lo imprime LaTeX, con sus mismos cortes de línea. Antes solo se colocaba la fila entera.
+- Corregido: los `\hspace` entre columnas no dejaban hueco, el ancho de las columnas se encogía con Helvetica, `\\[5pt]` perdía su espacio, los márgenes de lista en `em` no seguían el tamaño de letra y el filete de los títulos salía pegado.
+- Corregido, también fuera de las columnas: la primera línea de un párrafo pegado a una lista se atribuía al elemento anterior.
+- Una propuesta se divide en trozos pequeños que se aceptan o descartan uno a uno, también dentro de columnas nuevas.
+- Corregido: tras «Aceptar todo», un Ctrl+Z rápido podía deshacer otra cosa, porque la revisión se cerraba antes de aplicar el texto. Y un mensaje enviado justo después de escribir hacía trabajar al asistente sobre el texto anterior.
+- Los cambios salen en una lista en el panel, con el preámbulo y los demás archivos. Desaparecen la barra flotante y los botones repetidos.
+
+Evidencia: `apps/desktop/e2e/columns.mjs` 2/2 (menos de un píxel respecto a SyncTeX, también después de escribir) y `review.mjs` 5/5; en el CV que lo motivó, 42 de 42 párrafos y títulos a 0,30 pt o menos. Otras 18 suites pasan; `code.mjs` fallaba de forma intermitente por el Ctrl+Z y acierta 4 de 4 tras corregirlo. `live.mjs` falla por tiempo, igual que la versión anterior medida a la vez (medianas de 1491 y 1601 ms; antes, 1499 y 1606). Workspace fmt, clippy y tests; Vitest 84/84. Límite: mientras se revisa una propuesta que rehace la página no se ven sus franjas de color.
+
 ## CHG-0050 — Tres vistas y árbol de archivos
 
 2026-12-20 · apps/desktop (`tree.rs`, `package.rs`, `session.rs`, `preview.rs`, `assistant.rs`, `main.rs`, `ui/FileTree.tsx`, `ui/files.ts`, `ui/CodeEditor.tsx`, `ui/DocumentScreen.tsx`, `ui/StatusBar.tsx`, `ui/AssistantPane.tsx`, `prefs.ts`, `api.ts`, `styles.css`) · El usuario pidió dejar tres vistas y un visor de archivos con carpetas como el de VS Code.

@@ -110,9 +110,15 @@ estimación de `Layout::read`.
 - `minipage` seguidas, con `\noindent`, `\hfill`, `\quad` o `\hspace{…}` entre ellas, forman
   una fila de columnas (`Block::Box`, `model::rows`): en la página son el nodo `columns` con
   una `box` editable por caja, del ancho escrito (`{0.3\textwidth}` → 30 %, `{50mm}` → su medida). Los separadores
-  no se ven. Una caja con comentarios sigue siendo LaTeX protegido.
-- La fila se coloca entera (`LeafKind::Box`): SyncTeX da su área y la fila ocupa al menos ese
-  alto; dentro, el texto fluye con las reglas del navegador, sin el corte de líneas del PDF.
+  no se ven, pero dejan su ancho. Una caja con comentarios sigue siendo LaTeX protegido.
+- La fila ocupa el área que da SyncTeX y lo de dentro se sigue línea a línea: `Document::leaves`
+  da la fila (`LeafKind::Box`) y detrás su contenido, con `inside`. `flow.rs` lee esas líneas de
+  las cajas anidadas y `place` lleva la cuenta de hasta dónde llega cada columna (`Track`).
+- Todas las líneas de un párrafo llevan en SyncTeX la misma línea de cabecera, la de su cierre
+  (`Line::closes`). Es lo que dice si una línea sigue el párrafo anterior; la mayoría de los
+  números de dentro engaña cuando el párrafo va pegado a una lista o a un título.
+- Un `\rule` en el código final de `\titleformat` es una línea más del título: `Place::rule` da
+  su distancia y no cuenta como texto.
 - En el texto, `\hfill`, `\quad`, `\hspace{…}`, `\\[4pt]` y los cambios de tamaño o letra
   sueltos (`\small\bfseries`) se ven por su efecto, no como código (`raw.ts`, `spacing`); su
   LaTeX queda en la descripción emergente.
@@ -191,11 +197,16 @@ estimación de `Layout::read`.
   panel. Al acabar el turno, los archivos de texto cambiados se ofrecen como diferencias para
   aceptar, que entra en el historial de deshacer, o descartar.
 - Los cambios al archivo principal se revisan en la propia página (`editor/review.ts`):
-  `page_of` convierte la propuesta en página sin aplicarla y se compara por bloques. Lo quitado
-  sale tachado en rojo y lo añadido en verde; un párrafo cambiado marca solo sus palabras. Cada
-  cambio tiene sus botones aceptar y descartar en el margen, y una barra da «N de M» con
-  anterior, siguiente, aceptar todo y descartar todo. Mientras dura la revisión la página no se
-  edita. El preámbulo y los demás archivos se revisan en el panel.
+  `page_of` convierte la propuesta en página sin aplicarla y `diffBlocks` la compara en
+  profundidad: párrafos, títulos, elementos de lista y grupos de palabras, también dentro de
+  columnas. Lo quitado sale tachado en rojo y lo añadido en verde. Mientras dura la revisión la
+  página no se edita.
+- Cada trozo (`Hunk`) se acepta o descarta por separado, en la página, en la lista del panel o con
+  Ctrl+Intro y Ctrl+Retroceso; Alt+Flecha pasa de uno a otro. De unas columnas nuevas se puede
+  aceptar una parte: el documento recibe su armazón solo con ella (`prune`). Aceptar cambia el
+  documento; descartar cambia la propuesta.
+- El preámbulo y los demás archivos son filas de la misma lista. Aceptar algo de la página trae
+  antes las imágenes y el preámbulo (`beforeAccept`): sin él puede no compilar.
 - Si la propuesta rehace partes enteras (`isRewrite`), la página toma su aspecto mientras se
   revisa, sin las hojas del PDF actual, y el texto anterior queda plegado.
 - El agente compila con el mismo TeX que la aplicación: `assistant.rs` le pasa `PATH` y las

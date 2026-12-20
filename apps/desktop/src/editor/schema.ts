@@ -15,7 +15,7 @@ const line = (tag: string, className: string, name: string): NodeSpec => ({
 
 /** Ancho de una columna: tanto por ciento del texto o una medida de LaTeX. */
 const boxWidth = (width: number | string) =>
-  typeof width === "number" ? `${width}%` : `calc(${width} * var(--scale, 1))`;
+  typeof width === "number" ? `${width}%` : width;
 
 /** Aspecto de un grupo con formato. El color llega ya en CSS si lo define el documento. */
 const groupStyle = (args: string, size: string | null, color: string | null): Record<string, string> => {

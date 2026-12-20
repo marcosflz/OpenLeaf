@@ -47,7 +47,7 @@ const FAMILIES: Record<string, [body: string, heading: string, display: string, 
 /** Títulos y listas con el aspecto que les da el documento (`titlesec`, `enumitem`). */
 function ownStyle(layout: Layout): Record<string, string> {
   const out: Record<string, string> = {};
-  for (const { level, color, size, bold, italic, uppercase, caps, unnumbered, rule, align, before, after } of layout.headings) {
+  for (const { level, color, size, bold, italic, uppercase, caps, unnumbered, rule, below, align, before, after } of layout.headings) {
     const set = (name: string, value: string) => (out[`--h${level}-${name}`] = value);
     if (color) set("color", cssColor(color));
     set("size", `var(--s-${size ?? "normalsize"})`);
@@ -56,17 +56,21 @@ function ownStyle(layout: Layout): Record<string, string> {
     if (italic) set("style", "italic");
     if (uppercase) set("case", "uppercase");
     if (rule) set("rule", "linear-gradient(currentColor, currentColor)");
+    // El filete va en su propia línea: baja casi un renglón desde la línea base.
+    if (rule && below != null) set("below", `calc(.9em + ${layoutUnit(below * PX)}px)`);
     if (align) set("align", align);
     if (caps) set("caps", "small-caps");
     if (before !== null) set("before", `${layoutUnit(before * PX)}px`);
     if (after !== null) set("after", `${layoutUnit(after * PX)}px`);
   }
-  const { marker, color: bullet, ...spaces } = layout.lists ?? {};
+  const { marker, color: bullet, em, ...spaces } = layout.lists ?? {};
   if (marker) out["--marker"] = JSON.stringify(marker);
   if (bullet) out["--marker-color"] = cssColor(bullet);
   for (const [name, value] of Object.entries(spaces)) {
     if (value != null) out[`--list-${name}`] = `${layoutUnit(value * PX)}px`;
   }
+  // `em` depende de la letra de cada lista.
+  if (em != null) out["--list-left"] = `${em}em`;
   return out;
 }
 

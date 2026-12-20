@@ -3,7 +3,7 @@ import katex from "katex";
 import type { Node } from "prosemirror-model";
 import type { Decoration, NodeViewConstructor } from "prosemirror-view";
 import { type Picture, pictureOf } from "./flow";
-import { PX } from "./sizes";
+import { PX, breakSpace, length } from "./sizes";
 import { formula } from "./formula";
 import { fileUrl } from "../api";
 import { parseFrame, parseImage, parseLink, parseTable } from "./objects";
@@ -76,14 +76,7 @@ const HORIZONTAL = /\\(hfill|quad|qquad)(?![a-zA-Z])|\\hspace\*?\{[^{}]*\}/g;
 /** Solo separa, alinea o cambia la letra: se ve su efecto, no su código. */
 export const isSpacer = (latex: string) => SWITCH.test(latex.replace(HORIZONTAL, "\\par "));
 
-const UNITS: Record<string, number> = { pt: 1, mm: 2.845, cm: 28.45, in: 72.27, ex: 4.3, em: 10 };
 const SKIPS: Record<string, number> = { smallskip: 3, medskip: 6, bigskip: 12 };
-
-/** Medida de LaTeX en puntos TeX, si no depende de otra. */
-function length(text: string): number | null {
-  const match = /^\s*(-?[\d.]+)\s*(pt|mm|cm|in|ex|em)\s*$/.exec(text);
-  return match ? Number(match[1]) * UNITS[match[2]] : null;
-}
 
 /** Espacio vertical que dejan esas órdenes, en puntos TeX. */
 export function verticalSpace(latex: string): number {
@@ -94,10 +87,23 @@ export function verticalSpace(latex: string): number {
   return Math.max(0, total);
 }
 
+/** Ancho que deja un separador de columnas: puntos TeX, o `fill` si reparte lo que sobra. */
+export function horizontalSpace(latex: string): number | "fill" {
+  if (/\\hfill(?![a-zA-Z])|\\hspace\*?\{\\fill\}/.test(latex)) return "fill";
+  let total = 0;
+  for (const [, value, quad] of latex.matchAll(/\\hspace\*?\{([^{}]*)\}|\\(qquad|quad)(?![a-zA-Z])/g)) {
+    total += quad ? (quad === "quad" ? 10 : 20) : (length(value) ?? 0);
+  }
+  return total;
+}
+
 /** Marca un separador y le da el hueco que deja. */
 function space(dom: HTMLElement, latex: string): void {
   dom.dataset.spacer = "";
   dom.style.setProperty("--space", `${verticalSpace(latex) * PX}px`);
+  const across = horizontalSpace(latex);
+  dom.style.setProperty("--across", across === "fill" ? "0" : `${across * PX}px`);
+  dom.style.setProperty("--fill", across === "fill" ? "1" : "0");
 }
 
 /** Medida de LaTeX en CSS; vacía si no se conoce. */
@@ -229,6 +235,7 @@ function draw(dom: HTMLElement, latex: string, block: boolean): void {
     const layout = spacing(text);
     if (layout) {
       dom.className = `latex-${layout}`;
+      if (layout === "break" && breakSpace(text)) dom.style.height = `${breakSpace(text) * PX}px`;
       dom.title = text;
       delete dom.dataset.number;
       return;

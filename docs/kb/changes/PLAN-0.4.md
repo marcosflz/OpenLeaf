@@ -2,7 +2,7 @@
 id: kb/changes/plan-0.4
 title: Plan 0.4 — OpenLeaf como procesador de textos sobre LaTeX
 status: draft
-updated: 2026-12-18
+updated: 2026-12-20
 source:
   - docs/decisions/ADR-002-interfaz-tauri-fluent.md
   - apps/desktop/
@@ -341,7 +341,7 @@ editores visuales, y comprueba que el editor de LaTeX no se abre nunca. Límites
 
 Límites:
 
-- Resuelto después: la revisión se hace sobre la página (CHG-0036) y el asistente está probado
+- Resuelto después: la revisión se hace sobre la página (CHG-0036), trozo a trozo (CHG-0051), y el asistente está probado
   con un proveedor real y un documento real (CHG-0043 y CHG-0044).
 
 ### F6 — Sustitución

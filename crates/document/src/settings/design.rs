@@ -124,6 +124,8 @@ pub struct HeadingStyle {
     pub unnumbered: bool,
     /// Filete debajo.
     pub rule: bool,
+    /// El filete es un `\\rule` en su propia línea, con este espacio añadido, en puntos.
+    pub below: Option<f32>,
     /// `center` o `right`.
     pub align: Option<String>,
     /// Espacio encima y debajo, en puntos, si lo fija `\\titlespacing`.
@@ -178,7 +180,24 @@ pub(crate) fn heading_styles(preamble: &str, colors: &Map<String, Value>) -> Vec
             at = after;
         }
         let after = super::options(&text, skip(at)).0.filter(|_| !star);
+        let below = after.clone().and_then(|range| {
+            let code = &text[range];
+            let mut extra = 0.0;
+            for (name, at) in commands(code) {
+                match name {
+                    "rule" => return Some(extra),
+                    "vspace" => {
+                        let at = at + usize::from(code[at..].starts_with('*'));
+                        let value = scan::argument(code, at).map(|(range, _)| &code[range]);
+                        extra += value.and_then(points).unwrap_or(0.0);
+                    }
+                    _ => {}
+                }
+            }
+            None
+        });
         let mut style = HeadingStyle {
+            below,
             level: level as u8 + 1,
             unnumbered,
             uppercase,
@@ -273,6 +292,8 @@ fn points(value: &str) -> Option<f32> {
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct ListStyle {
     pub left: Option<f32>,
+    /// La sangría en `em` de la letra de la lista, si se fijó así.
+    pub em: Option<f32>,
     /// Entre elementos.
     pub item: Option<f32>,
     /// Antes y después de la lista.
@@ -320,7 +341,11 @@ pub(crate) fn list_style(preamble: &str, colors: &Map<String, Value>) -> Option<
                         .map(Into::into);
                 }
                 "leftmargin" if value.trim() == "*" => style.left = Some(13.0),
-                "leftmargin" => style.left = points(value).or(style.left),
+                "leftmargin" => {
+                    style.left = points(value).or(style.left);
+                    let em = value.trim().strip_suffix("em");
+                    style.em = em.and_then(|value| value.trim().parse().ok());
+                }
                 _ => {}
             }
         }

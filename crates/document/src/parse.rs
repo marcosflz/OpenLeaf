@@ -232,7 +232,6 @@ impl Parser<'_> {
     }
 
     fn leaves(&self, blocks: &[(Block, Range<usize>)], out: &mut Vec<Leaf>) {
-        // Una fila de columnas se coloca entera: sus líneas no siguen el orden de la página.
         let plain: Vec<Block> = blocks.iter().map(|(block, _)| block.clone()).collect();
         let rows = crate::model::rows(&plain);
         for (i, (block, range)) in blocks.iter().enumerate() {
@@ -241,7 +240,27 @@ impl Parser<'_> {
                     out.push(Leaf {
                         kind: LeafKind::Box,
                         range: range.start..blocks[row.end - 1].1.end,
+                        inside: false,
+                        blank: false,
                     });
+                }
+                if let Block::Box { blocks: inner, .. } = block
+                    && !inner.is_empty()
+                    && let Some((name, start)) = scan::environment(self.s, range.start, "begin")
+                    && let Some((end, _)) = scan::environment_end(self.s, name, start, range.end)
+                    && let Some(start) = self.minipage_body(start..end)
+                {
+                    let from = out.len();
+                    self.leaves(&self.range(start..end).0, out);
+                    // Una fila dentro de otra no se coloca aparte: solo su contenido.
+                    let mut at = 0;
+                    out.retain(|leaf| {
+                        at += 1;
+                        at <= from || leaf.kind != LeafKind::Box
+                    });
+                    for leaf in &mut out[from..] {
+                        leaf.inside = true;
+                    }
                 }
                 continue;
             }
@@ -282,6 +301,8 @@ impl Parser<'_> {
             out.push(Leaf {
                 kind,
                 range: range.clone(),
+                inside: false,
+                blank: matches!(block, Block::Raw(latex) if crate::anchors::unprinted(latex)),
             });
         }
     }
@@ -360,6 +381,12 @@ impl Parser<'_> {
                 return (self.raw(at..at + skip), at + skip);
             }
             (Block::paragraph(content), end)
+        } else if !self.lone(at)
+            && let Some(skip) = loose(text)
+            && crate::model::is_spacer(&self.raw(at + skip..end))
+        {
+            // `\vspace{0pt}\hspace*{1cm}` ante una caja: lo segundo es de su fila.
+            (self.raw(at..at + skip), at + skip)
         } else {
             (self.raw(at..end), end)
         }
@@ -413,6 +440,17 @@ impl Parser<'_> {
         Some((block, end))
     }
 
+    /// Dónde empieza el contenido de una `minipage`, tras su posición y su ancho.
+    fn minipage_body(&self, inner: Range<usize>) -> Option<usize> {
+        let s = self.s;
+        let mut at = inner.start;
+        while s[at..inner.end].starts_with('[') {
+            at += s[at..inner.end].find(']')? + 1;
+        }
+        let (_, after) = scan::argument(s, at)?;
+        (after <= inner.end).then_some(after)
+    }
+
     /// Entornos editables. `None` si algo de su interior obliga a protegerlo.
     fn environment(&self, name: &str, inner: Range<usize>) -> Option<Block> {
         if let Some(align) = Align::ALL.into_iter().find(|a| a.environment() == name) {
@@ -438,14 +476,7 @@ impl Parser<'_> {
                 .map(|blocks| Block::Abstract(without_ranges(blocks))),
             "minipage" => {
                 let s = self.s;
-                let mut at = inner.start;
-                while s[at..inner.end].starts_with('[') {
-                    at += s[at..inner.end].find(']')? + 1;
-                }
-                let (_, after) = scan::argument(s, at)?;
-                if after > inner.end {
-                    return None;
-                }
+                let after = self.minipage_body(inner.clone())?;
                 // Vacía reserva el hueco de su columna (la barra lateral de la segunda hoja).
                 let blocks = if s[after..inner.end].trim().is_empty() {
                     Vec::new()

@@ -937,6 +937,7 @@ export function DocumentScreen({ opened, onClosed, onOptions }: Props) {
             editor={editor}
             preview={preview}
             autosave={getPrefs().autosave}
+            onFlush={flushAll}
             onApplied={(opened) => update(opened.info)}
             onNotice={setNotice}
             onProposed={setProposed}

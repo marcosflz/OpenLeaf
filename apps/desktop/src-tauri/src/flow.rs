@@ -123,10 +123,14 @@ pub struct Place {
     pub words: Vec<Words>,
     /// Sangría de la primera línea.
     pub indent: f32,
+    /// Borde izquierdo de la primera línea, desde el de la hoja.
+    pub left: f32,
     /// Bloques protegidos, columnas y cuadros: qué parte del PDF ocupan.
     pub areas: Vec<Area>,
     /// Figura o tabla que LaTeX puede llevar a otro sitio.
     pub floating: bool,
+    /// Títulos: de la línea base al filete que llevan debajo en su propia línea; 0 si no hay.
+    pub rule: f32,
 }
 
 /// Composición completa.
@@ -146,15 +150,26 @@ pub struct Part {
     first: u32,
     last: u32,
     floating: bool,
+    /// En una columna: sus líneas están dentro de otras.
+    inside: bool,
+    blank: bool,
+    /// Saltos de línea escritos: al menos tantas líneas, y una más.
+    breaks: usize,
 }
 
 /// Partes de `document` con sus líneas.
 pub fn parts(document: &Document) -> Vec<Part> {
     let source = document.source();
     let (mut at, mut line) = (0, 1);
-    // Los rangos son crecientes: basta un recorrido.
+    // Los rangos son casi siempre crecientes: basta un recorrido. El contenido de una fila de
+    // columnas empieza antes de que ella acabe.
     let mut line_of = |to: usize| {
-        line += source[at..to].bytes().filter(|byte| *byte == b'\n').count() as u32;
+        let count = |text: &str| text.bytes().filter(|byte| *byte == b'\n').count() as u32;
+        if to < at {
+            line -= count(&source[to..at]);
+        } else {
+            line += count(&source[at..to]);
+        }
         at = to;
         line
     };
@@ -170,6 +185,9 @@ pub fn parts(document: &Document) -> Vec<Part> {
                 floating: ["\\begin{figure", "\\begin{table", "\\begin{wrapfigure"]
                     .iter()
                     .any(|start| latex.starts_with(start)),
+                inside: leaf.inside,
+                blank: leaf.blank,
+                breaks: latex.matches(r"\\").count(),
             }
         })
         .collect()
@@ -198,6 +216,12 @@ struct Line {
     bottom: f32,
     /// Línea del `.tex`; `None` si viene de otro archivo (índice, `\input`…).
     source: Option<u32>,
+    /// Donde acaba su párrafo: la misma en todas sus líneas.
+    closes: Option<u32>,
+    /// Acaba en un espacio elástico: puede ser la última del párrafo.
+    ended: bool,
+    /// La menor de las que aparecen en ella.
+    earliest: Option<u32>,
     /// Empieza con la caja de sangría o la etiqueta de un párrafo nuevo.
     starts: bool,
     indent: f32,
@@ -206,6 +230,8 @@ struct Line {
     inside: Words,
     /// La línea abre una fórmula que no cierra, o al revés.
     odd: bool,
+    /// Solo lleva un filete de lado a lado.
+    ruled: bool,
 }
 
 /// Cuenta las palabras de la línea abierta.
@@ -284,7 +310,12 @@ fn record(text: &str) -> Option<Record> {
 }
 
 fn compose(metrics: Metrics, synctex: &str, parts: &[Part]) -> Flow {
-    let (sheets, lines, frames) = scan(&metrics, synctex);
+    let Scan {
+        sheets,
+        lines,
+        inner,
+        outside: frames,
+    } = scan(&metrics, synctex);
     let mut flow = Flow {
         places: Vec::new(),
         sheets,
@@ -307,11 +338,41 @@ fn compose(metrics: Metrics, synctex: &str, parts: &[Part]) -> Flow {
             lines: Vec::new(),
             words: Vec::new(),
             indent: 0.0,
+            left: 0.0,
             areas: Vec::new(),
             floating: part.floating,
+            rule: 0.0,
         })
         .collect();
-    assign(&mut flow, &lines, parts);
+    for (inside, lines) in [(false, &lines), (true, &inner)] {
+        let chosen: Vec<usize> = (0..parts.len())
+            .filter(|at| parts[*at].inside == inside && !(inside && parts[*at].blank))
+            .collect();
+        let some: Vec<Part> = chosen.iter().map(|at| parts[*at].clone()).collect();
+        let mut sub = Flow {
+            places: chosen.iter().map(|at| flow.places[*at].clone()).collect(),
+            sheets: flow.sheets.clone(),
+            metrics: flow.metrics.clone(),
+        };
+        assign(&mut sub, lines, &some, inside);
+        if !inside {
+            flow.sheets = sub.sheets;
+        }
+        for (at, place) in chosen.into_iter().zip(sub.places) {
+            flow.places[at] = place;
+        }
+    }
+    for place in &mut flow.places {
+        // `\titleformat{…}[\rule…]`: el filete es una línea sin palabras.
+        if place.kind == "heading"
+            && let [.., (page, base), (below, rule)] = place.lines[..]
+            && place.words.last().is_some_and(|words| words.count == 0)
+        {
+            place.rule = if page == below { rule - base } else { 0.0 };
+            place.lines.pop();
+            place.words.pop();
+        }
+    }
     for (place, part) in flow.places.iter_mut().zip(parts) {
         if part.kind == LeafKind::Frame {
             // `\end{cuadrotexto}` es la línea que lo coloca; la primera puede cerrar otra hoja.
@@ -325,19 +386,141 @@ fn compose(metrics: Metrics, synctex: &str, parts: &[Part]) -> Flow {
 /// Lo que hay fuera de la caja de texto, por línea del `.tex`.
 type Outside = Vec<(u32, Area)>;
 
-/// Cajas de texto y líneas de cada hoja, y lo que ocupa cada línea del `.tex` fuera de ellas.
-fn scan(metrics: &Metrics, synctex: &str) -> (Vec<Sheet>, Vec<Line>, Outside) {
+/// Lo leído de SyncTeX.
+struct Scan {
+    /// Cajas de texto de cada hoja.
+    sheets: Vec<Sheet>,
+    /// Líneas directamente en ellas.
+    lines: Vec<Line>,
+    /// Líneas de los párrafos que van dentro de otras: las de las columnas.
+    inner: Vec<Line>,
+    /// Lo que ocupa cada línea del `.tex` fuera de la caja de texto.
+    outside: Outside,
+}
+
+/// Línea que se está leyendo.
+struct Open {
+    /// Profundidad de su caja.
+    at: usize,
+    line: Line,
+    counters: [Counter; 2],
+    votes: Vec<(Option<u32>, u32)>,
+    /// Lleva columnas: no es texto.
+    columns: bool,
+}
+
+impl Open {
+    fn new(at: usize, page: u32, found: &Record) -> Self {
+        Self {
+            at,
+            line: Line {
+                page,
+                left: found.x,
+                top: found.y - found.height,
+                base: found.y,
+                right: found.x + found.width,
+                bottom: found.y + found.depth,
+                source: found.main.then_some(found.line),
+                closes: found.main.then_some(found.line),
+                ended: false,
+                earliest: None,
+                starts: false,
+                words: Words::default(),
+                inside: Words::default(),
+                odd: false,
+                indent: 0.0,
+                ruled: false,
+            },
+            counters: [Counter::new(found.x), Counter::inside(found.x)],
+            votes: Vec::new(),
+            columns: false,
+        }
+    }
+
+    /// Tiene en cuenta un registro de dentro de la línea, a profundidad `depth`.
+    fn feed(&mut self, kind: u8, found: &Record, depth: usize, font: f32) {
+        let line = &mut self.line;
+        // Solo cuenta lo que está directamente en la línea, no dentro de otras cajas.
+        let level = depth - usize::from(matches!(kind, b'[' | b'('));
+        if level == self.at {
+            self.columns |= kind == b'[';
+            // Sin sitio que rellenar se escribe como un ajuste, con la línea del cierre.
+            line.ended = kind == b'g' || (kind == b'k' && line.closes == Some(found.line));
+            // `\rule` llega suelto o en una caja a su medida.
+            line.ruled |= matches!(kind, b'r' | b'(')
+                && found.width > 0.8 * (line.right - line.left)
+                && (0.01..2.0).contains(&(found.height + found.depth));
+            if !matches!(kind, b'x' | b'r') && self.counters[0].letters == 0 {
+                // El texto empieza donde acaban la sangría y la etiqueta.
+                line.indent = found.x
+                    + if kind == b'(' || kind == b'h' {
+                        found.width
+                    } else {
+                        0.0
+                    }
+                    - line.left;
+            }
+            for counter in &mut self.counters {
+                counter.letters += u32::from(kind == b'x');
+                let far = found.x - counter.end > 0.15 * font;
+                match kind {
+                    b'$' => counter.math = !counter.math,
+                    b'x' => counter.ink(found.x),
+                    b'(' | b'[' if found.width > 0.0 => counter.ink(found.x + found.width),
+                    b'h' if counter.letters == 0 => {
+                        let start = found.x + found.width;
+                        (counter.end, counter.word) = (start, start);
+                        (counter.count, counter.space) = (0, None);
+                    }
+                    // Los ajustes entre letras son mucho menores que un espacio.
+                    b'k' | b'g' if !counter.math && far => counter.space = Some(found.x),
+                    _ => {}
+                }
+            }
+        }
+        if kind == b'r' {
+            return; // Las reglas llevan la línea en que se cerró la hoja.
+        }
+        if self.votes.is_empty() {
+            line.starts = matches!(kind, b'h' | b'(');
+        }
+        // Los bordes de un párrafo llevan líneas vecinas: decide la mayoría.
+        let source = found.main.then_some(found.line);
+        match self.votes.iter_mut().find(|(voted, _)| *voted == source) {
+            Some((_, count)) => *count += 1,
+            None => self.votes.push((source, 1)),
+        }
+    }
+
+    /// La línea acabada; `None` si es una caja vacía, un ajuste de espacio.
+    fn finish(self) -> Option<Line> {
+        let mut line = self.line;
+        // Con empate gana la primera, que es la más cercana al principio.
+        if let Some((source, _)) = self.votes.iter().rev().max_by_key(|(_, count)| *count) {
+            line.source = *source;
+        }
+        line.earliest = self.votes.iter().filter_map(|(line, _)| *line).min();
+        line.words = self.counters[0].words();
+        line.inside = self.counters[1].words();
+        line.odd = self.counters[0].math;
+        (line.bottom - line.top > 0.01).then_some(line)
+    }
+}
+
+fn scan(metrics: &Metrics, synctex: &str) -> Scan {
     let mut outside: Outside = Vec::new();
     // Ya se encontró la caja de texto de la hoja: un cuadro puede medir lo mismo.
     let mut seen = false;
     let mut sheets: Vec<Sheet> = Vec::new();
     let mut lines = Vec::new();
+    let mut inner = Vec::new();
     let mut depth = 0usize;
-    // Profundidad de la caja de texto de la hoja y de la línea abiertas.
+    // Profundidad de la caja de texto de la hoja, y línea abierta en ella.
     let mut body: Option<usize> = None;
-    let mut open: Option<(usize, Line)> = None;
-    let mut counters = [Counter::default(), Counter::default()];
-    let mut votes: Vec<(Option<u32>, u32)> = Vec::new();
+    let mut open: Option<Open> = None;
+    // Cajas abiertas dentro de esa línea, y las que son líneas de un párrafo.
+    let mut boxes: Vec<u8> = Vec::new();
+    let mut nested: Vec<Open> = Vec::new();
     let content = synctex
         .split_once("\nContent:")
         .map_or("", |(_, rest)| rest);
@@ -355,26 +538,19 @@ fn scan(metrics: &Metrics, synctex: &str) -> (Vec<Sheet>, Vec<Line>, Outside) {
                     bottom: 0.0,
                 }));
                 (depth, body, open, seen) = (0, None, None, false);
-                votes.clear();
+                boxes.clear();
+                nested.clear();
                 continue;
             }
             b']' | b')' => {
-                if let Some((at, mut line)) = open
-                    && at == depth
+                boxes.pop();
+                if let Some(line) = nested.pop_if(|line| line.at == depth)
+                    && !line.columns
                 {
-                    // Con empate gana la primera, que es la más cercana al principio.
-                    if let Some((source, _)) = votes.iter().rev().max_by_key(|(_, count)| *count) {
-                        line.source = *source;
-                    }
-                    votes.clear();
-                    line.words = counters[0].words();
-                    line.inside = counters[1].words();
-                    line.odd = counters[0].math;
-                    // Las cajas vacías son ajustes de espacio.
-                    if line.bottom - line.top > 0.01 {
-                        lines.push(line);
-                    }
-                    open = None;
+                    inner.extend(line.finish());
+                }
+                if let Some(line) = open.take_if(|line| line.at == depth) {
+                    lines.extend(line.finish());
                 }
                 if body == Some(depth) {
                     body = None;
@@ -387,49 +563,18 @@ fn scan(metrics: &Metrics, synctex: &str) -> (Vec<Sheet>, Vec<Line>, Outside) {
             _ => continue,
         }
         let Some(found) = record(rest) else { continue };
-        if let Some((at, line)) = &mut open {
-            // Solo cuenta lo que está directamente en la línea, no dentro de otras cajas.
-            let level = depth - usize::from(matches!(kind, b'[' | b'('));
-            if level == *at {
-                if !matches!(kind, b'x' | b'r') && counters[0].letters == 0 {
-                    // El texto empieza donde acaban la sangría y la etiqueta.
-                    line.indent = found.x
-                        + if kind == b'(' || kind == b'h' {
-                            found.width
-                        } else {
-                            0.0
-                        }
-                        - line.left;
+        let page = sheets.len().saturating_sub(1) as u32;
+        if let Some(line) = &mut open {
+            line.feed(kind, &found, depth, metrics.font);
+            if let Some(line) = nested.last_mut() {
+                line.feed(kind, &found, depth, metrics.font);
+            }
+            if matches!(kind, b'[' | b'(') {
+                // Las líneas de un párrafo son las cajas que van directamente en una vertical.
+                if kind == b'(' && boxes.last() == Some(&b'[') {
+                    nested.push(Open::new(depth, page, &found));
                 }
-                for counter in &mut counters {
-                    counter.letters += u32::from(kind == b'x');
-                    let far = found.x - counter.end > 0.15 * metrics.font;
-                    match kind {
-                        b'$' => counter.math = !counter.math,
-                        b'x' => counter.ink(found.x),
-                        b'(' | b'[' if found.width > 0.0 => counter.ink(found.x + found.width),
-                        b'h' if counter.letters == 0 => {
-                            let start = found.x + found.width;
-                            (counter.end, counter.word) = (start, start);
-                            (counter.count, counter.space) = (0, None);
-                        }
-                        // Los ajustes entre letras son mucho menores que un espacio.
-                        b'k' | b'g' if !counter.math && far => counter.space = Some(found.x),
-                        _ => {}
-                    }
-                }
-            }
-            if kind == b'r' {
-                continue; // Las reglas llevan la línea en que se cerró la hoja.
-            }
-            if votes.is_empty() {
-                line.starts = matches!(kind, b'h' | b'(');
-            }
-            // Los bordes de un párrafo llevan líneas vecinas: decide la mayoría.
-            let source = found.main.then_some(found.line);
-            match votes.iter_mut().find(|(voted, _)| *voted == source) {
-                Some((_, count)) => *count += 1,
-                None => votes.push((source, 1)),
+                boxes.push(kind);
             }
             continue;
         }
@@ -451,7 +596,7 @@ fn scan(metrics: &Metrics, synctex: &str) -> (Vec<Sheet>, Vec<Line>, Outside) {
                 }
             } else if found.main && matches!(kind, b'[' | b'(') {
                 let area = Area {
-                    page: sheets.len().saturating_sub(1) as u32,
+                    page,
                     left: found.x,
                     top,
                     right: found.x + found.width,
@@ -466,28 +611,17 @@ fn scan(metrics: &Metrics, synctex: &str) -> (Vec<Sheet>, Vec<Line>, Outside) {
                 }
             }
         } else if kind == b'(' {
-            counters = [Counter::new(found.x), Counter::inside(found.x)];
-            open = Some((
-                depth,
-                Line {
-                    page: sheets.len().saturating_sub(1) as u32,
-                    left: found.x,
-                    top,
-                    base: found.y,
-                    right: found.x + found.width,
-                    bottom,
-                    source: found.main.then_some(found.line),
-                    starts: false,
-                    words: Words::default(),
-                    inside: Words::default(),
-                    odd: false,
-                    indent: 0.0,
-                },
-            ));
+            open = Some(Open::new(depth, page, &found));
         }
     }
     settle_formulas(&mut lines);
-    (sheets, lines, outside)
+    settle_formulas(&mut inner);
+    Scan {
+        sheets,
+        lines,
+        inner,
+        outside,
+    }
 }
 
 fn join(a: Area, b: Area) -> Area {
@@ -516,7 +650,8 @@ fn settle_formulas(lines: &mut [Line]) {
 }
 
 /// Reparte las líneas impresas entre las partes del documento.
-fn assign(flow: &mut Flow, lines: &[Line], parts: &[Part]) {
+/// `inside`: las de las columnas, donde no hay notas al pie y se vuelve a empezar arriba.
+fn assign(flow: &mut Flow, lines: &[Line], parts: &[Part], inside: bool) {
     // Lo protegido y las filas de columnas ocupan un área; no se siguen línea a línea.
     let text = |part: &Part| !matches!(part.kind, LeafKind::Raw | LeafKind::Box | LeafKind::Frame);
     // Un cuadro no está en el texto: lo que se imprime en sus líneas es del párrafo anterior.
@@ -524,15 +659,35 @@ fn assign(flow: &mut Flow, lines: &[Line], parts: &[Part]) {
         part.kind != LeafKind::Frame && (part.first..=part.last).contains(&line)
     };
     let mut current: Option<usize> = None;
+    let mut closes: Option<u32> = None;
+    let mut ended = false;
     let mut notes: Option<u32> = None; // hoja en la que ya empezaron las notas al pie
     for line in lines {
         if notes != Some(line.page) {
             notes = None;
         }
         let next = current.map_or(0, |at| at + 1);
+        // La primera línea de un párrafo lleva también el número de donde acaba, que puede ser
+        // ya de otra parte: si la menor es de una que viene después, empieza ahí.
+        let same = line.closes.is_some()
+            && line.closes == closes
+            && current.is_none_or(|at| {
+                // Un título justo debajo cierra en la misma línea que el párrafo.
+                let later = |source| parts[next..].iter().any(|part| contains(part, source));
+                !ended
+                    || flow.places[at].lines.len() <= parts[at].breaks
+                    || !line.source.is_some_and(later)
+            });
+        (closes, ended) = (line.closes, line.ended);
+        let begins = line.earliest.filter(|early| {
+            !same
+                && current.is_some_and(|at| *early > parts[at].last)
+                && parts.iter().any(|part| contains(part, *early))
+        });
+        let from = begins.or(line.source);
         // Última línea de una sola palabra: solo conserva la línea donde acaba el párrafo.
         let owned = |floating: bool| {
-            line.source.is_some_and(|source| {
+            from.is_some_and(|source| {
                 parts
                     .iter()
                     .any(|part| (part.floating || !floating) && contains(part, source))
@@ -540,11 +695,14 @@ fn assign(flow: &mut Flow, lines: &[Line], parts: &[Part]) {
         };
         let continues = current.filter(|at| {
             !line.starts
+                && begins.is_none()
                 && parts[*at].kind == LeafKind::Paragraph
-                && line.source.is_some_and(|source| source > parts[*at].last)
+                && from.is_some_and(|source| source > parts[*at].last)
                 && !owned(true)
                 && flow.places[*at].lines.last().is_some_and(|(page, base)| {
-                    if line.page == *page {
+                    if same {
+                        true
+                    } else if line.page == *page {
                         line.base - base < 1.3 * flow.metrics.line
                     } else {
                         // Al cambiar de hoja no hay distancia que comparar.
@@ -552,7 +710,7 @@ fn assign(flow: &mut Flow, lines: &[Line], parts: &[Part]) {
                     }
                 })
         });
-        let target = match line.source {
+        let target = match from {
             Some(_) if continues.is_some() => continues,
             Some(source) => {
                 let float = parts
@@ -574,7 +732,7 @@ fn assign(flow: &mut Flow, lines: &[Line], parts: &[Part]) {
             }),
         };
         if let Some(at) = target.filter(|at| parts[*at].floating) {
-            add_area(flow, at, line);
+            add_area(flow, at, line, inside);
             continue;
         }
         if notes.is_some() {
@@ -585,11 +743,10 @@ fn assign(flow: &mut Flow, lines: &[Line], parts: &[Part]) {
             && previous.is_some_and(|(page, base)| {
                 *page == line.page && line.base - base > 1.8 * flow.metrics.line
             });
-        let behind = line
-            .source
-            .is_some_and(|source| parts[..next].iter().any(|part| contains(part, source)));
+        let behind =
+            from.is_some_and(|source| parts[..next].iter().any(|part| contains(part, source)));
         let Some(at) = target.filter(|_| !separated) else {
-            if separated || behind {
+            if !inside && (separated || behind) {
                 notes = Some(line.page);
                 let sheet = &mut flow.sheets[line.page as usize];
                 sheet.bottom = sheet.bottom.min(line.top - 3.0);
@@ -600,11 +757,16 @@ fn assign(flow: &mut Flow, lines: &[Line], parts: &[Part]) {
         let place = &mut flow.places[at];
         if place.lines.is_empty() {
             place.indent = line.indent.max(0.0);
+            place.left = line.left;
         }
         place.lines.push((line.page, line.base));
-        place.words.push(line.words);
+        place.words.push(if line.ruled {
+            Words::default()
+        } else {
+            line.words
+        });
         if !text(&parts[at]) {
-            add_area(flow, at, line);
+            add_area(flow, at, line, inside);
         }
     }
     // Dos partes en la misma línea del .tex son indistinguibles para SyncTeX.
@@ -618,13 +780,22 @@ fn assign(flow: &mut Flow, lines: &[Line], parts: &[Part]) {
     }
 }
 
-fn add_area(flow: &mut Flow, at: usize, line: &Line) {
+fn add_area(flow: &mut Flow, at: usize, line: &Line, inside: bool) {
     let sheet = flow.sheets[line.page as usize];
+    // En una columna, la línea ya dice qué ancho tiene.
+    let (left, right) = if inside {
+        (line.left, line.right)
+    } else {
+        (
+            line.left.min(sheet.left),
+            line.right.max(sheet.left + flow.metrics.width),
+        )
+    };
     let full = Area {
         page: line.page,
-        left: line.left.min(sheet.left),
+        left,
         top: line.top,
-        right: line.right.max(sheet.left + flow.metrics.width),
+        right,
         bottom: line.bottom,
     };
     let areas = &mut flow.places[at].areas;
@@ -757,6 +928,79 @@ mod tests {
     }
 
     #[test]
+    fn las_lineas_de_una_columna_son_de_su_parrafo() {
+        let source = "\\begin{document}\n\\noindent\\begin{minipage}[t]{5cm}\n\\vspace{0pt}\n\
+            \\hspace*{1cm}\\begin{minipage}[t]{4cm}\n\\section*{A}\nUno.\n\nDos.\n\
+            \\end{minipage}\\end{minipage}\n\nFuera.\n\\end{document}";
+        let document = Document::parse(source).expect("documento");
+        let kinds: Vec<_> = document
+            .leaves()
+            .iter()
+            .filter(|leaf| !leaf.blank)
+            .map(|leaf| (leaf.kind, leaf.inside))
+            .collect();
+        assert_eq!(
+            kinds,
+            [
+                (LeafKind::Box, false),
+                (LeafKind::Heading, true),
+                (LeafKind::Paragraph, true),
+                (LeafKind::Paragraph, true),
+                (LeafKind::Paragraph, false),
+            ]
+        );
+        // La fila es una línea con una caja vertical; dentro, otra línea con otra caja.
+        let rule = format!(
+            "(1,5:{},{}:{},{},0\nr1,9:{},{}:{},{},0\n)\n",
+            sp(146.0),
+            sp(140.0),
+            sp(100.0),
+            sp(1.0),
+            sp(146.0),
+            sp(140.0),
+            sp(100.0),
+            sp(1.0),
+        );
+        let row = format!(
+            "(1,2:{x},{y}:{w},{h},0\n[1,2:{x},{y}:{w},{h},0\n(1,4:{x},{y}:{w},{h},0\n\
+            [1,4:{x},{y}:{w},{h},0\n{}{rule}{}{}]\n)\n]\n)\n",
+            printed(1, 5, 130.0),
+            printed(1, 6, 150.0),
+            printed(1, 8, 162.0),
+            x = sp(118.0),
+            y = sp(170.0),
+            w = sp(140.0),
+            h = sp(50.0),
+        );
+        let synctex = format!("\nContent:\n{}", page(&[row, printed(1, 11, 190.0)]));
+        let metrics = Metrics::read(LOG).expect("medidas");
+        let flow = compose(metrics, &synctex, &parts(&document));
+        let lines: Vec<(&str, Vec<i32>)> = flow
+            .places
+            .iter()
+            .filter(|place| place.kind != "raw")
+            .map(|place| {
+                (
+                    place.kind,
+                    place.lines.iter().map(|(_, y)| y.round() as i32).collect(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            lines,
+            [
+                ("box", vec![]),
+                ("heading", vec![130]),
+                ("paragraph", vec![150]),
+                ("paragraph", vec![162]),
+                ("paragraph", vec![190]),
+            ]
+        );
+        let heading = flow.places.iter().find(|place| place.kind == "heading");
+        assert_eq!(heading.map(|place| place.rule.round()), Some(10.0));
+    }
+
+    #[test]
     fn dos_partes_en_una_linea_no_se_adivinan() {
         let document = Document::parse("\\begin{document}\n\\section{A} Texto.\n\\end{document}")
             .expect("documento");
@@ -764,6 +1008,26 @@ mod tests {
         let synctex = format!("\nContent:\n{}", page(&[printed(1, 2, 120.0)]));
         let flow = compose(metrics, &synctex, &parts(&document));
         assert!(flow.places.iter().all(|place| place.lines.is_empty()));
+    }
+
+    #[test]
+    fn un_parrafo_pegado_a_una_lista_no_es_su_final() {
+        let source = "\\begin{document}\nUno.\n\n\\noindent Dos\nsigue.\n\nTres.\n\\end{document}";
+        let document = Document::parse(source).expect("documento");
+        // La línea de «Dos» lleva más veces el número de donde acaba el párrafo.
+        let (x, y, w) = (sp(118.0), sp(142.0), sp(361.0));
+        let second = format!(
+            "(1,7:{x},{y}:{w},{},0\nx1,7:{x},{y}\nx1,4:{x},{y}\nx1,7:{x},{y}\n)\n",
+            sp(7.0)
+        );
+        let synctex = format!(
+            "\nContent:\n{}",
+            page(&[printed(1, 2, 130.0), second, printed(1, 7, 166.0)])
+        );
+        let metrics = Metrics::read(LOG).expect("medidas");
+        let flow = compose(metrics, &synctex, &parts(&document));
+        let counts: Vec<usize> = flow.places.iter().map(|place| place.lines.len()).collect();
+        assert_eq!(counts, [1, 1, 1]);
     }
 
     #[test]
@@ -776,6 +1040,9 @@ mod tests {
             right: 0.0,
             bottom: 0.0,
             source: None,
+            closes: None,
+            ended: false,
+            earliest: None,
             starts: false,
             words: Words {
                 count: 1,
@@ -786,6 +1053,7 @@ mod tests {
                 last: 0.0,
             },
             odd,
+            ruled: false,
             indent: 0.0,
         };
         let counts = |odd: &[bool]| {

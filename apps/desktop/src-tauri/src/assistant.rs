@@ -1056,7 +1056,16 @@ fn fake_finish(state: &mut State) {
     if let Some(main) = main
         && let Ok(text) = fs::read_to_string(state.work.join(&main))
     {
+        // «Propón:» y un documento entero: eso es lo que propone.
+        let given = state
+            .snapshot
+            .messages
+            .iter()
+            .rfind(|line| line.user)
+            .and_then(|line| line.text.strip_prefix("Propón:\n"))
+            .map(str::to_string);
         let next = match &image {
+            _ if given.is_some() => given.unwrap_or_default(),
             Some(image) => {
                 let text = if text.contains("{graphicx}") {
                     text

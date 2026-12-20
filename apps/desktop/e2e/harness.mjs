@@ -113,7 +113,7 @@ await step("lo que cambia se revisa en la página y se acepta", async () => {
   await type("pon Primer cambio.");
   await pane.getByText("Cambios propuestos").waitFor({ timeout: 15_000 });
   await page.screenshot({ path: join(process.env.SHOTS ?? box.home, "harness-claro.png") });
-  await pane.getByRole("button", { name: "Aceptar los cambios" }).click();
+  await pane.getByRole("button", { name: "Aceptar todo" }).click();
   await pane.getByText("Cambios propuestos").waitFor({ state: "detached" });
   await page.locator(".page-text", { hasText: "Primer cambio." }).waitFor();
   await page.waitForTimeout(3500);
@@ -123,7 +123,7 @@ await step("lo que cambia se revisa en la página y se acepta", async () => {
 await step("lo descartado también se quita de su copia", async () => {
   await type("pon Segundo cambio.");
   await pane.getByText("Cambios propuestos").waitFor({ timeout: 15_000 });
-  await pane.getByRole("region", { name: "Cambios propuestos" }).getByRole("button", { name: "Descartar" }).click();
+  await pane.getByRole("region", { name: "Cambios propuestos" }).getByRole("button", { name: "Descartar todo" }).click();
   await pane.getByText("Cambios propuestos").waitFor({ state: "detached" });
   await type("tiene Segundo");
   await says("NO ESTA");

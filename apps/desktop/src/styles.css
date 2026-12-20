@@ -231,6 +231,7 @@ kbd { font: 12px "Segoe UI Variable Text", "Segoe UI"; color: var(--muted); }
 .page-text .l3 { counter-increment: l3; font-size: 1em; line-height: var(--line); margin-top: var(--h3-before, 1.35em); }
 /* Lo que `titlesec` diga de cada nivel (views.tsx); el color elegido en Diseño manda. */
 .page-text :is(.l1, .l2, .l3) { background-repeat: no-repeat; background-position: bottom; background-size: 100% .6px; }
+.page-text .l1 { padding-bottom: var(--h1-below, 0); } .page-text .l2 { padding-bottom: var(--h2-below, 0); } .page-text .l3 { padding-bottom: var(--h3-below, 0); }
 .page-text .l1 { font-size: calc(var(--h1-size, var(--x-large)) * var(--scale, 1)); font-weight: var(--h1-weight, 700); font-style: var(--h1-style, normal); text-transform: var(--h1-case, none); font-variant-caps: var(--h1-caps, normal); text-align: var(--h1-align, left); color: var(--headings-color, var(--h1-color, var(--loose, inherit))); background-image: var(--h1-rule, none); }
 .page-text .l2 { font-size: calc(var(--h2-size, var(--large)) * var(--scale, 1)); font-weight: var(--h2-weight, 700); font-style: var(--h2-style, normal); text-transform: var(--h2-case, none); font-variant-caps: var(--h2-caps, normal); text-align: var(--h2-align, left); color: var(--headings-color, var(--h2-color, var(--loose, inherit))); background-image: var(--h2-rule, none); }
 .page-text .l3 { font-size: calc(var(--h3-size, var(--font)) * var(--scale, 1)); font-weight: var(--h3-weight, 700); font-style: var(--h3-style, normal); text-transform: var(--h3-case, none); font-variant-caps: var(--h3-caps, normal); text-align: var(--h3-align, left); color: var(--headings-color, var(--h3-color, var(--loose, inherit))); background-image: var(--h3-rule, none); }
@@ -499,33 +500,66 @@ kbd { font: 12px "Segoe UI Variable Text", "Segoe UI"; color: var(--muted); }
 .update-bar { margin-bottom: 16px; }
 
 /* Revisión de cambios propuestos en la página (editor/review.ts) */
-.page-text .review-removed { background: #c50f1f26; color: #a80000; text-decoration: line-through; text-decoration-color: #c50f1f; }
-.page-text .review-added { background: #1a7f4b2e; color: inherit; border-radius: 2px; }
-.page-text .review-removed-block { background: #c50f1f1a; text-decoration: line-through; text-decoration-color: #c50f1f99; box-shadow: -14px 0 0 -11px #c50f1f; }
-.page-text .review-added-block { margin-top: 8px; background: #1a7f4b1f; box-shadow: -14px 0 0 -11px var(--green); cursor: default; }
+.page-text { --add: #1a7f4b; --del: #c50f1f; }
+.dark .page-text { --del: #ff99a4; }
+.page-text .review-removed { background: color-mix(in srgb, var(--del) 14%, transparent); color: var(--del); text-decoration: line-through; }
+.page-text .review-added { background: color-mix(in srgb, var(--add) 20%, transparent); border-radius: 2px; }
+.page-text [data-hunk] { cursor: pointer; }
+.page-text :is(.review-removed-block, .review-added-block, .review-new) { position: relative; box-shadow: -3px 0 0 var(--page), -6px 0 0 var(--mark); background: var(--tint); }
+.page-text :is(.review-added-block, .review-new) { --mark: var(--add); --tint: color-mix(in srgb, var(--add) 9%, transparent); }
+.page-text .review-removed-block { --mark: var(--del); --tint: color-mix(in srgb, var(--del) 9%, transparent); text-decoration: line-through; text-decoration-color: var(--del); }
+.page-text .review-added-block { margin-top: 8px; }
 .page-text .review-added-block > * { margin-top: 0; }
-.page-text .review-changed { box-shadow: -14px 0 0 -11px #c8620e; }
-.page-text :is(.review-changed, .review-removed-block, .review-added-block).active { outline: 1px dashed var(--acc); outline-offset: 3px; }
-.dark .page-text .review-removed { color: #ff99a4; }
-/* Partes rehechas enteras: se lee la propuesta tal como quedará, con lo anterior plegado. */
+.page-text :is(.review-removed-block, .review-added-block, .review-new).active { --tint: color-mix(in srgb, var(--mark) 18%, transparent); }
+.page-text :is(.review-removed, .review-added).active { box-shadow: 0 2px 0 currentColor; }
+.page-text .review-added.active { box-shadow: 0 2px 0 var(--add); }
+/* Lo anterior de una parte que se sustituye, plegado. */
 .page-text .review-folded { display: none; }
-.page-text .review-added-block.rewrite { background: none; }
-.review-old-toggle { display: block; margin: 0 0 8px; padding: 2px 10px; border: 1px solid var(--control-line); border-radius: 4px; background: var(--card); color: var(--fg); font: 12px/1.6 "Segoe UI Variable Text", "Segoe UI"; cursor: pointer; }
-.review-old-toggle:hover { background: var(--hover); }
 .page:has(> div > .loose) { background: var(--page); outline: 1px solid var(--page-line); box-shadow: 0 2px 10px #00000024; }
 .page:has(> div > .loose) .sheet-back { display: none; }
-.review-buttons { position: absolute; right: calc(-1 * var(--left) + 8px); display: inline-flex; gap: 2px; margin-top: -2px; z-index: 2; text-indent: 0; font: 13px "Segoe UI Variable Text", "Segoe UI"; }
-.review-buttons button { width: 24px; height: 22px; padding: 0; border: 1px solid var(--control-line); border-radius: 4px; background: var(--card); color: var(--fg); cursor: pointer; line-height: 1; }
-.review-buttons button:first-child { color: var(--green); }
+/* Los botones salen en el cambio señalado y en el que está bajo el ratón. */
+.review-buttons { position: absolute; right: 2px; margin-top: -14px; z-index: 4; display: inline-flex; overflow: hidden; border: 1px solid var(--control-line); border-radius: 6px; background: var(--card); box-shadow: 0 2px 6px #00000030; text-indent: 0; line-height: 1; opacity: 0; pointer-events: none; }
+:is(.review-added-block, .review-new) > .review-buttons { top: 0; }
+.review-anchor { position: relative; display: inline-block; width: 0; height: 0; vertical-align: baseline; }
+.review-anchor > .review-buttons { top: 8px; left: -24px; right: auto; margin: 0; }
+.review-buttons.active, .review-buttons:hover, [data-hunk]:hover > .review-buttons, .review-buttons:has(+ [data-hunk]:hover), [data-hunk]:hover + .review-anchor > .review-buttons { opacity: 1; pointer-events: auto; }
+.review-buttons.active { z-index: 5; }
+.review-buttons button { display: grid; place-items: center; width: 26px; height: 22px; padding: 0; border: 0; background: none; color: var(--green); cursor: pointer; }
+.review-buttons button + button { border-left: 1px solid var(--control-line); color: #c50f1f; }
+.dark .review-buttons button + button { color: #ff99a4; }
 .review-buttons button:hover { background: var(--hover); }
 .page-text[contenteditable="false"] { cursor: default; }
-.review-bar {
-  /* Cuelga del panel: se centra en lo que queda a su izquierda. */
-  position: absolute; left: calc((100% - 100vw) / 2); bottom: 18px; width: max-content; transform: translateX(-50%); z-index: 5;
-  display: flex; align-items: center; gap: 6px; padding: 6px 8px; border-radius: 8px;
-  background: var(--status); box-shadow: 0 4px 16px #00000038; border: 1px solid var(--line);
-}
-.review-count { padding: 0 6px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* Los mismos cambios, en lista, en el panel. */
+.changes { flex: none; display: flex; flex-direction: column; max-height: 45%; min-height: 0; border: 1px solid var(--line); border-radius: 8px; background: var(--card); overflow: hidden; }
+.changes-head { display: flex; align-items: center; gap: 2px; padding: 4px 4px 4px 10px; min-height: 26px; }
+.changes-head strong { flex: 1; }
+.changes-count { padding: 0 4px; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.changes-list { margin: 0; padding: 0; list-style: none; overflow: auto; border-block: 1px solid var(--line); }
+.changes-list li { position: relative; display: flex; align-items: flex-start; min-height: 28px; }
+.changes-list li + li { border-top: 1px solid color-mix(in srgb, var(--line) 55%, transparent); }
+.changes-list li:hover { background: var(--hover); }
+.changes-list li.current { background: var(--sel); box-shadow: inset 2px 0 0 var(--acc); }
+.changes-go, .changes-list summary { flex: 1; min-width: 0; display: flex; gap: 8px; padding: 5px 6px 5px 10px; border: 0; background: none; color: inherit; font: inherit; font-size: 12px; line-height: 18px; text-align: left; cursor: pointer; }
+.changes-go > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.changes-go s { margin-right: 6px; color: var(--muted); }
+.changes-go:focus-visible, .changes-list summary:focus-visible { outline: 2px solid var(--acc); outline-offset: -2px; }
+.changes-list i { flex: none; width: 10px; font: 700 13px/18px Consolas, monospace; text-align: center; color: #c8620e; }
+.changes-list i.add { color: var(--green); }
+.changes-list i.remove { color: #c50f1f; }
+.changes-list details { flex: 1; min-width: 0; }
+.changes-list summary { list-style: none; }
+.changes-list summary small { display: block; color: var(--muted); }
+.changes-list .assistant-diff { padding: 0 8px 8px; }
+.changes-decide { flex: none; display: flex; padding: 3px 4px 0 0; }
+.changes-decide button { display: grid; place-items: center; width: 24px; height: 22px; padding: 0; border: 0; border-radius: 4px; background: none; color: var(--muted); cursor: pointer; }
+.changes-decide .yes:hover, .current .changes-decide .yes { color: var(--green); }
+.changes-decide .no:hover, .current .changes-decide .no { color: #c50f1f; }
+.dark :is(.changes-list i.remove, .changes-decide .no:hover, .current .changes-decide .no) { color: #ff99a4; }
+.changes-decide button:hover { background: color-mix(in srgb, currentColor 14%, transparent); }
+.changes-decide button:focus-visible { outline: 2px solid var(--acc); }
+.changes-foot { display: flex; align-items: center; gap: 6px; padding: 6px 8px; }
+.changes-foot .spacer { flex: 1; }
 
 /* Diseño y Disposición */
 .two-lines { display: flex; flex-direction: column; line-height: 1.25; }
@@ -562,8 +596,8 @@ kbd { font: 12px "Segoe UI Variable Text", "Segoe UI"; color: var(--muted); }
 
 /* Columnas (minipage seguidas): cajas en fila, como en el PDF. Los separadores no se ven. */
 /* Si los anchos suman más que el texto, la caja baja de línea, como en TeX. */
-.page-text .columns { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; align-content: flex-start; gap: 0; }
-.page-text .columns > [data-spacer] { display: none; }
+.page-text .columns { display: flex; flex-wrap: wrap; align-items: flex-start; align-content: flex-start; margin-right: -1px; --indent: 0px; --skip: 0px; }
+.page-text .columns > [data-spacer] { flex: var(--fill, 0) 0 var(--across, 0); height: 0; }
 .page-text [data-spacer] { height: var(--space, 0); margin: 0; }
 .page-text [data-spacer] > * { display: none; }
 .page-text .caps { font-variant-caps: small-caps; }
@@ -587,9 +621,9 @@ kbd { font: 12px "Segoe UI Variable Text", "Segoe UI"; color: var(--muted); }
 .page-text .latex-break { display: block; height: 0; }
 .page-text .latex-switch { display: inline-block; width: 0; height: 1em; vertical-align: middle; }
 .page-text .ProseMirror-selectednode.latex-switch { width: 2px; background: var(--accent, #0f6cbd); }
-/* En las columnas no manda el PDF línea a línea: la letra grande separa sus líneas, como
+/* Hasta que una columna se coloca como en el PDF, la letra grande separa sus líneas, como
    hace TeX con \lineskip cuando se montarían. */
-.page-text .box [data-size] { line-height: 1.1 !important; }
+.page-text .columns:not(.followed, .followed *) .box [data-size] { line-height: 1.1 !important; }
 
 /* Cuadros de texto (editor/box-view.ts) */
 .page-text > .text-box { position: absolute; z-index: 1; box-sizing: border-box; margin: 0; display: flex; contain: none; --indent: 0px; --skip: 0px; }

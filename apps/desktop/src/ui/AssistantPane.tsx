@@ -5,6 +5,7 @@ import {
   Add20Regular,
   ArrowDown16Regular,
   Attach16Regular,
+  Checkmark16Regular,
   ArrowUp16Regular,
   Dismiss16Regular,
   Send16Regular,
@@ -22,6 +23,8 @@ interface Props {
   editor: PageEditor;
   preview: PreviewState | null;
   autosave: boolean;
+  /** Espera a que lo escrito en la página o en el código llegue al documento. */
+  onFlush(): Promise<void>;
   onApplied(opened: Pick<Opened, "info">): void;
   onNotice(text: string): void;
   /** Aspecto con el que se enseña una propuesta que rehace el documento; `null` al acabar. */
@@ -75,7 +78,7 @@ const SUGGESTIONS = [
   "Mejora la redacción de la introducción.",
 ];
 
-export function AssistantPane({ info, editor, preview, autosave, onApplied, onNotice, onProposed, onClose, onError }: Props) {
+export function AssistantPane({ info, editor, preview, autosave, onFlush, onApplied, onNotice, onProposed, onClose, onError }: Props) {
   const [state, setState] = useState<Assistant | null>(null);
   const [text, setText] = useState("");
   const [applying, setApplying] = useState(false);
@@ -144,6 +147,8 @@ export function AssistantPane({ info, editor, preview, autosave, onApplied, onNo
     setPending([]);
     for (const item of pending) if (item.url) URL.revokeObjectURL(item.url);
     try {
+      // El asistente parte de lo que se ve, también de lo escrito o deshecho hace un instante.
+      await onFlush();
       await api.assistantPrompt(id, clean, names);
     } catch (e) {
       onError(e);
@@ -168,17 +173,23 @@ export function AssistantPane({ info, editor, preview, autosave, onApplied, onNo
   const reviewed = useRef<string | null>(null);
   /** Se está aceptando o descartando todo: no hace falta cerrar la revisión por separado. */
   const closing = useRef(false);
+  /** Lo ya decidido que no se ve en la página: el preámbulo (`PREAMBLE`) y otros archivos. */
+  const [settled, setSettled] = useState<Record<string, "accepted" | "rejected">>({});
+  /** Las imágenes de la propuesta ya están en el documento. */
+  const adopted = useRef(false);
   const proposal = state && state.state !== "busy" ? state.proposal : [];
   const main = proposal.find((change) => change.name === info.main);
-  const others = proposal.filter((change) => change !== main);
+  const others = proposal.filter((change) => change !== main && !settled[change.name]);
   const preambleChanged =
-    !!main && normal(splitPreamble(main.before)[0]) !== normal(splitPreamble(main.after)[0]);
+    !!main && !settled[PREAMBLE] && normal(splitPreamble(main.before)[0]) !== normal(splitPreamble(main.after)[0]);
   const marked = !!main && reviewed.current === main.after;
 
   useEffect(() => {
     if (!main || reviewed.current === main.after) return;
     reviewed.current = main.after;
     closing.current = false;
+    adopted.current = false;
+    setSettled({});
     let current = true;
     void api.pageOf(main.after).then(({ page, layout }) => {
       if (!current) return;
@@ -199,21 +210,70 @@ export function AssistantPane({ info, editor, preview, autosave, onApplied, onNo
     editor.endReview();
     // La siguiente propuesta se revisa aunque traiga el mismo texto.
     reviewed.current = null;
+    adopted.current = false;
+    setSettled({});
   }, [proposal.length]);
 
-  // Todo decidido en la página: si no queda nada más, la propuesta se da por cerrada.
-  const wasReviewing = useRef(false);
+  // Todo decidido, trozo a trozo: la propuesta se da por cerrada.
+  const pendingRest = preambleChanged || others.length > 0;
+  const decidedSome = useRef(false);
   useEffect(() => {
-    if (review) wasReviewing.current = true;
-    else if (wasReviewing.current) {
-      wasReviewing.current = false;
-      if (marked && !closing.current && !preambleChanged && !others.length) {
-        void api
-          .assistantAdopt(id)
-          .then(() => api.assistantDo(id, "settle"))
-          .then(() => onNotice("Revisión terminada."), onError);
+    if (review?.touched || Object.keys(settled).length) decidedSome.current = true;
+    if (!proposal.length) decidedSome.current = false;
+    if (review || pendingRest || !decidedSome.current || closing.current || applying || (main && !marked)) return;
+    closing.current = true;
+    void (async () => {
+      try {
+        await adopt();
+        await finish();
+        onNotice("Revisión terminada.");
+      } catch (e) {
+        onError(e);
       }
-    }
+    })();
+  }, [review, pendingRest, settled, proposal.length, applying]);
+
+  // El primer cambio que se acepta trae consigo las imágenes y el preámbulo que pueda necesitar.
+  useEffect(() => {
+    editor.beforeAccept = async () => {
+      try {
+        await adopt();
+        if (preambleChanged) {
+          await acceptPreamble();
+          onNotice("También se ha aceptado el preámbulo: los cambios de la página lo necesitan.");
+        }
+      } catch (e) {
+        onError(e);
+      }
+    };
+    return () => {
+      editor.beforeAccept = null;
+    };
+  });
+
+  // Como en un editor de código: se decide y se pasa al siguiente sin soltar el teclado.
+  useEffect(() => {
+    if (!review) return;
+    const onKey = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement;
+      if (target.closest("input, textarea, .terminal, .cm-editor, [role=dialog]")) return;
+      const run =
+        event.ctrlKey && event.key === "Enter"
+          ? () => void editor.acceptChange(review.current)
+          : event.ctrlKey && event.key === "Backspace"
+            ? () => editor.rejectChange(review.current)
+            : event.altKey && event.key === "ArrowDown"
+              ? () => editor.showChange(review.current + 1)
+              : event.altKey && event.key === "ArrowUp"
+                ? () => editor.showChange(review.current - 1)
+                : null;
+      if (!run) return;
+      event.preventDefault();
+      event.stopPropagation();
+      run();
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
   }, [review]);
 
   const failed = preview?.state === "failed" ? preview.problems : [];
@@ -221,19 +281,39 @@ export function AssistantPane({ info, editor, preview, autosave, onApplied, onNo
   const ready = state?.state === "ready" || busy;
 
   /** Escribe el texto principal y lleva la página a él. */
-  const applyMain = async (text: string) => {
+  const applyMain = async (text: string, whole = false) => {
     const opened = await api.setSource(id, text, autosave);
+    // Hasta aquí la página sigue en revisión: sin ella, un Ctrl+Z desharía otra cosa.
+    if (whole) editor.endReview();
     editor.replaceDocument(opened.page);
     onApplied(opened);
   };
 
+  const adopt = async () => {
+    if (adopted.current) return;
+    adopted.current = true;
+    await api.assistantAdopt(id);
+  };
+
+  const decide = (name: string, how: "accepted" | "rejected") => setSettled((old) => ({ ...old, [name]: how }));
+
+  const acceptPreamble = async () => {
+    if (!main) return;
+    await onFlush();
+    await applyMain(splitPreamble(main.after)[0] + splitPreamble(await api.source(id))[1]);
+    decide(PREAMBLE, "accepted");
+  };
+
+  const acceptFile = async (change: { name: string; after: string }) => {
+    await adopt();
+    await api.writeFile(id, change.name, change.after);
+    decide(change.name, "accepted");
+  };
+
   /** Lo que no se ve en la página: el preámbulo y los demás archivos. */
   const acceptRest = async () => {
-    if (main && preambleChanged) {
-      const current = await api.source(id);
-      await applyMain(splitPreamble(main.after)[0] + splitPreamble(current)[1]);
-    }
-    for (const change of others) await api.writeFile(id, change.name, change.after);
+    if (preambleChanged) await acceptPreamble();
+    for (const change of others) await acceptFile(change);
   };
 
   /** Los demás archivos también se guardan. */
@@ -248,43 +328,58 @@ export function AssistantPane({ info, editor, preview, autosave, onApplied, onNo
     closing.current = true;
     try {
       // Las imágenes adjuntas que use la propuesta pasan al documento antes que su texto.
-      await api.assistantAdopt(id);
-      if (editor.reviewing()?.rejected) {
-        // Hay cambios descartados: se acepta lo que queda tal como está marcado.
+      await adopt();
+      const untouched = !Object.keys(settled).length && !editor.reviewing()?.touched && (!marked || !!editor.reviewing() || preambleChanged);
+      if (main && !untouched) {
+        // Hay cosas ya decididas: se acepta lo que queda tal como está marcado.
+        await acceptRest();
         editor.acceptAllChanges();
-        await acceptRest();
-        await finish();
-        onNotice("Cambios del asistente aplicados. Ctrl+Z los deshace.");
-        return;
-      }
-      if (!editor.reviewing() && marked) {
-        // La página ya está decidida: solo falta lo demás.
-        await acceptRest();
-        await finish();
-        onNotice("Cambios del asistente aplicados. Ctrl+Z los deshace.");
-        return;
-      }
-      editor.endReview();
-      for (const change of state.proposal) {
-        if (change.name === info.main) {
+        await onFlush();
+      } else {
+        if (main) {
+          await onFlush();
           const current = await api.source(id);
-          if (current.replace(/\r\n/g, "\n") !== change.before.replace(/\r\n/g, "\n")) {
+          if (normal(current) !== normal(main.before)) {
             onNotice("El documento cambió mientras el asistente trabajaba: los cambios se aplican sobre la versión nueva.");
           }
-          await applyMain(change.after);
-        } else {
-          await api.writeFile(id, change.name, change.after);
+          await applyMain(main.after, true);
         }
+        for (const change of others) await acceptFile(change);
       }
+      // Antes de guardar: un Ctrl+Z justo después ya tiene que llegar a la página.
+      editor.view.focus();
       await finish();
       onNotice("Cambios del asistente aplicados. Ctrl+Z los deshace.");
-      editor.view.focus();
     } catch (e) {
       onError(e);
     } finally {
       setApplying(false);
     }
   };
+
+  const discard = () => {
+    closing.current = true;
+    const some = decidedSome.current;
+    editor.endReview();
+    void (async () => {
+      // Lo que ya se aceptó se queda.
+      if (some) await finish();
+      else await api.assistantDo(id, "settle");
+    })().catch(onError);
+  };
+
+  const changes = review ? editor.changes() : [];
+  const left = changes.length + (preambleChanged ? 1 : 0) + others.length;
+  const rest = [
+    ...(main && preambleChanged
+      ? [{ name: PREAMBLE, title: "Preámbulo", note: "colores, márgenes y paquetes; no se ve en la página", before: splitPreamble(main.before)[0], after: splitPreamble(main.after)[0], accept: acceptPreamble }]
+      : []),
+    ...others.map((change) => ({ ...change, title: change.name, note: change.before ? "" : "archivo nuevo", accept: () => acceptFile(change) })),
+  ];
+  const current = useRef<HTMLLIElement>(null);
+  useEffect(() => {
+    current.current?.scrollIntoView({ block: "nearest" });
+  }, [review?.current, changes.length]);
 
   return (
     <aside
@@ -478,81 +573,86 @@ export function AssistantPane({ info, editor, preview, autosave, onApplied, onNo
             </div>
           ),
         )}
-        {state && state.proposal.length > 0 && !busy && (
-          <section className="assistant-card" aria-label="Cambios propuestos">
-            <strong>Cambios propuestos</strong>
-            {main && marked && (
-              <p className="muted">
-                {review
-                  ? `${review.hunks.length === 1 ? "Queda 1 cambio marcado" : `Quedan ${review.hunks.length} cambios marcados`} en la página: acéptalos o descártalos uno a uno, o todos a la vez.`
-                  : "Los cambios de la página ya están decididos."}
-                {preambleChanged && " También cambia el preámbulo, que no se ve en la página."}
-              </p>
-            )}
-            {state.proposal.map((change) =>
-              change === main && marked ? (
-                <details key={change.name}>
-                  <summary>Ver el LaTeX de {change.name}</summary>
-                  <Changes name={change.name} before={change.before} after={change.after} />
-                </details>
-              ) : (
-                <Changes key={change.name} name={change.name} before={change.before} after={change.after} />
-              ),
-            )}
-            <div className="assistant-actions">
-              <Button appearance="primary" size="small" disabled={applying} onClick={() => void accept()}>
-                Aceptar los cambios
-              </Button>
-              <Button
-                size="small"
-                disabled={applying}
-                onClick={() => {
-                  closing.current = true;
-                  editor.endReview();
-                  void api.assistantDo(id, "settle").catch(onError);
-                }}
-              >
-                Descartar
-              </Button>
-            </div>
-          </section>
-        )}
       </div>
 
-      {review && review.hunks.length > 0 && (
-        <div className="review-bar" role="toolbar" aria-label="Cambios del asistente">
-          <Button appearance="primary" size="small" disabled={applying} onClick={() => void accept()}>
-            Aceptar
-          </Button>
-          <Button
-            size="small"
-            disabled={applying}
-            onClick={() => {
-              closing.current = true;
-              editor.endReview();
-              void api.assistantDo(id, "settle").catch(onError);
-            }}
-          >
-            Descartar
-          </Button>
-          <span className="review-count" aria-live="polite">
-            {review.current + 1} de {review.hunks.length}
-          </span>
-          <Button
-            size="small"
-            appearance="subtle"
-            icon={<ArrowUp16Regular />}
-            aria-label="Cambio anterior"
-            onClick={() => editor.showChange(review.current - 1)}
-          />
-          <Button
-            size="small"
-            appearance="subtle"
-            icon={<ArrowDown16Regular />}
-            aria-label="Cambio siguiente"
-            onClick={() => editor.showChange(review.current + 1)}
-          />
-        </div>
+      {proposal.length > 0 && !(main && marked && !left) && (
+        <section className="changes" aria-label="Cambios propuestos">
+          <div className="changes-head" role="toolbar" aria-label="Cambios del asistente">
+            <strong>Cambios propuestos</strong>
+            {review && changes.length > 0 && (
+              <>
+                <span className="changes-count" aria-live="polite">
+                  {review.current + 1} de {changes.length}
+                </span>
+                <Button
+                  size="small"
+                  appearance="subtle"
+                  icon={<ArrowUp16Regular />}
+                  aria-label="Cambio anterior"
+                  title="Cambio anterior (Alt+Flecha arriba)"
+                  onClick={() => editor.showChange(review.current - 1)}
+                />
+                <Button
+                  size="small"
+                  appearance="subtle"
+                  icon={<ArrowDown16Regular />}
+                  aria-label="Cambio siguiente"
+                  title="Cambio siguiente (Alt+Flecha abajo)"
+                  onClick={() => editor.showChange(review.current + 1)}
+                />
+              </>
+            )}
+          </div>
+          <ul className="changes-list">
+            {changes.map((change, i) => (
+              <li key={i} ref={i === review?.current ? current : undefined} className={i === review?.current ? "current" : ""}>
+                <button type="button" className="changes-go" title={change.after || change.before} onClick={() => editor.showChange(i)}>
+                  <i className={change.kind} aria-label={KINDS[change.kind]}>
+                    {SIGNS[change.kind]}
+                  </i>
+                  <span>
+                    {change.kind === "change" && change.before && <s>{change.before}</s>}
+                    {change.kind === "remove" ? <s>{change.before}</s> : change.after || "(sin texto)"}
+                  </span>
+                </button>
+                <Decide label="este cambio" onAccept={() => void editor.acceptChange(i)} onReject={() => editor.rejectChange(i)} />
+              </li>
+            ))}
+            {rest.map((item) => (
+              <li key={item.name} className="file">
+                <details>
+                  <summary>
+                    <i className="change">{SIGNS.change}</i>
+                    <span>
+                      {item.title}
+                      {item.note && <small>{item.note}</small>}
+                    </span>
+                  </summary>
+                  <Changes name={item.title} before={item.before} after={item.after} />
+                </details>
+                <Decide
+                  label={item.title}
+                  onAccept={() => void item.accept().catch(onError)}
+                  onReject={() => decide(item.name, "rejected")}
+                />
+              </li>
+            ))}
+          </ul>
+          <div className="changes-foot">
+            <Button appearance="primary" size="small" disabled={applying} onClick={() => void accept()}>
+              Aceptar todo
+            </Button>
+            <Button size="small" disabled={applying} onClick={discard}>
+              Descartar todo
+            </Button>
+            <span className="spacer" />
+            {review && editor.rewriting() && changes.some((change) => change.kind === "change") && (
+              <Button size="small" appearance="subtle" onClick={() => editor.toggleOldText()}>
+                {review.open ? "Ocultar lo anterior" : "Ver lo anterior"}
+              </Button>
+            )}
+          </div>
+        </section>
       )}
 
       {!program && <form
@@ -640,6 +740,24 @@ export function AssistantPane({ info, editor, preview, autosave, onApplied, onNo
 function splitPreamble(text: string): [string, string] {
   const at = text.indexOf("\\begin{document}");
   return at < 0 ? [text, ""] : [text.slice(0, at), text.slice(at)];
+}
+
+/** Nombre del preámbulo entre lo decidido: no puede ser el de un archivo. */
+const PREAMBLE = "\\preámbulo";
+const KINDS = { add: "Nuevo", remove: "Se quita", change: "Cambia" };
+const SIGNS = { add: "+", remove: "−", change: "~" };
+
+function Decide({ label, onAccept, onReject }: { label: string; onAccept(): void; onReject(): void }) {
+  return (
+    <span className="changes-decide">
+      <button type="button" className="yes" title={`Aceptar ${label}`} aria-label={`Aceptar ${label} (lista)`} onClick={onAccept}>
+        <Checkmark16Regular />
+      </button>
+      <button type="button" className="no" title={`Descartar ${label}`} aria-label={`Descartar ${label} (lista)`} onClick={onReject}>
+        <Dismiss16Regular />
+      </button>
+    </span>
+  );
 }
 
 const normal = (text: string) => text.replace(/\r\n/g, "\n");

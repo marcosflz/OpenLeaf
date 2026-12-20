@@ -36,10 +36,12 @@ export interface Layout {
     after: number | null;
     unnumbered: boolean;
     rule: boolean;
+    /** El filete es una línea aparte, con este espacio añadido en puntos. */
+    below: number | null;
     align: string | null;
   }[];
   /** Sangría y espacios de las listas, en puntos, si los fija el documento. */
-  lists: { left: number | null; item: number | null; top: number | null; marker: string | null; color: string | null } | null;
+  lists: { left: number | null; em: number | null; item: number | null; top: number | null; marker: string | null; color: string | null } | null;
   /** Letra: `modern`, `sans`, `times`, `helvetica` u `other`; `null` si no se puede cambiar. */
   font: string | null;
   size: number | null;
@@ -63,8 +65,12 @@ export interface Place {
   /** Palabras por línea y ancho de la última (o de su trozo). */
   words: { count: number; last: number }[];
   indent: number;
+  /** Borde izquierdo de la primera línea desde el de la hoja. */
+  left: number;
   areas: Area[];
   floating: boolean;
+  /** Títulos: de la línea base al filete que llevan en su propia línea; 0 si no hay. */
+  rule: number;
 }
 export interface Flow {
   metrics: Metrics;
