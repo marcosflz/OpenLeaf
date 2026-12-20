@@ -2,7 +2,7 @@
 id: kb/changes/changelog
 title: Changelog incremental de OpenLeaf
 status: stable
-updated: 2026-12-18
+updated: 2026-12-20
 source:
   - docs/kb/changes/PLAN-0.2.md
   - git log
@@ -16,6 +16,18 @@ verified: true
 > Registro incremental de cambios con **porqué**, **territorio** y **evidencia**.
 > Formato: `CHG-NNNN`. Estado: `planned` · `doing` · `done` · `reverted`.
 > El estado vivo de las tareas está en `PLAN-0.2.md`; aquí queda la historia.
+
+## CHG-0049 — Claude Code, Codex y OpenCode en el panel del asistente
+
+2026-12-20 · apps/desktop (`harness.rs`, `assistant.rs`, `main.rs`, `ui/HarnessTerminal.tsx`, `ui/AssistantPane.tsx`, `prefs.ts`, `api.ts`, `styles.css`), python (`mcp_server.py`, `__main__.py`) · El usuario quería poder usar otros agentes y no depender solo del propio.
+
+- El panel del asistente deja elegir quién atiende: OpenLeaf, Claude Code, Codex, OpenCode o un terminal. Cada uno se abre ahí mismo y sigue en marcha al cerrar el panel.
+- Trabajan sobre la copia del documento. Lo que cambian se propone cuando dejan de escribir y se revisa en la página como lo del asistente propio. La copia sigue lo que escribe la persona.
+- `openleaf-desktop --mcp <carpeta>` sirve por MCP las herramientas que esos programas no tienen: ver la página, comprobar qué se edita, compilar, guías, paquetes y Python. Se les pasa solo en esa sesión, sin tocar su configuración.
+- Los archivos arrastrados o pegados van a `adjuntos/` y su ruta se escribe en el terminal. El ancho del panel se arrastra.
+- La aplicación ya no busca DLL en la carpeta actual, que al abrir un documento es la suya.
+
+Evidencia: `apps/desktop/e2e/harness.mjs` 11/11 con un programa simulado que usa el servidor MCP real; Claude Code, Codex y OpenCode reales llaman a `check_page` con la misma configuración. Las demás suites pasan salvo `live.mjs`, que falla por tiempo como antes del cambio (mediana de 1505 ms; antes, 1441 y 1509). Queda fuera: cada programa pide confiar en la carpeta la primera vez con cada documento.
 
 ## CHG-0048 — Página y código enlazados, y el asistente sabe qué se puede editar
 

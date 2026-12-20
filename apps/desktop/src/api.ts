@@ -198,6 +198,13 @@ export const api = {
   assistantAdopt: (id: string) => invoke<string[]>("assistant_adopt", { id }),
   assistantDo: (id: string, action: "abort" | "new" | "settle" | "model" | "allow" | "always" | "deny", value?: string) =>
     invoke<void>("assistant_do", { id, action, value }),
+  harnessPrograms: () => invoke<Program[]>("harness_programs"),
+  harnessOpen: (id: string, program: string, columns: number, rows: number, restart: boolean) =>
+    invoke<Screen>("harness_open", { id, program, columns, rows, restart }),
+  harnessWrite: (id: string, program: string, text: string) => invoke<void>("harness_write", { id, program, text }),
+  harnessResize: (id: string, program: string, columns: number, rows: number) =>
+    invoke<void>("harness_resize", { id, program, columns, rows }),
+  harnessClose: (id: string, program: string) => invoke<void>("harness_close", { id, program }),
   openTerminal: (id: string) => invoke<void>("open_terminal", { id }),
   aiProviders: () => invoke<AiProviders>("ai_providers"),
   aiChange: (provider: string, action: "key" | "forget" | "enable" | "disable" | "login" | "logout" | "default", value?: string) =>
@@ -249,6 +256,31 @@ export const bandsUrl = (generation: number, page: number, top: number, bottom: 
 export const fileUrl = (path: string) => `http://page.localhost/file/${path.split("/").map(encodeURIComponent).join("/")}`;
 
 export const templateUrl = (id: string) => `http://page.localhost/template/${id}`;
+
+/** Programa que se puede abrir en el panel del asistente (Claude Code, Codex, un terminal…). */
+export interface Program {
+  id: string;
+  name: string;
+  installed: boolean;
+}
+
+/** Lo que lleva escrito un programa al abrir su terminal. */
+export interface Screen {
+  /** Acaba de arrancar; si no, la salida es repetida. */
+  fresh: boolean;
+  running: boolean;
+  /** Bytes escritos en total: lo que llegue antes de esta posición ya está en `bytes`. */
+  end: number;
+  bytes: number[];
+}
+
+/** Salida de un programa (evento `terminal`). */
+export interface TerminalChunk {
+  program: string;
+  at: number;
+  bytes: number[];
+  running: boolean;
+}
 
 /** Estado del asistente de IA (evento `assistant`). */
 export interface Assistant {

@@ -9,6 +9,10 @@
 //! puede usarlos en el documento. Lo que la propuesta aceptada usa (adjuntos o figuras que
 //! generó el agente, p. ej. con Python) pasa a ser archivo del documento (`adopt`).
 //!
+//! Otros agentes (Claude Code, Codex…) pueden trabajar en la misma copia desde un terminal del
+//! panel (`harness.rs`). Como no avisan al acabar, se vigila la copia: lo que cambien se propone
+//! cuando dejan de escribir, y mientras no haya nada pendiente la copia sigue al documento.
+//!
 //! Editar la copia no pide permiso (se revisa después en la página); ejecutar Python, sí: la
 //! tarjeta enseña el script.
 
@@ -17,7 +21,7 @@ use std::env;
 use std::fs;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::time::Duration;
 
 use lsx_chat::conversation::{Conversation, Part, Role};
@@ -28,10 +32,11 @@ use lsx_chat::sidecar::ServerState;
 use lsx_core::config::Settings;
 use lsx_core::root::PortableRoot;
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, EventTarget};
+use tauri::{AppHandle, Emitter, EventTarget, Manager};
 
+use crate::harness::{Screen, Terminal};
 use crate::session::{AppError, Result, safe_name};
-use crate::{inspect, preview};
+use crate::{App, inspect, preview};
 
 /// Lo que la página pinta del asistente.
 #[derive(Debug, Clone, Default, Serialize)]
@@ -106,13 +111,21 @@ struct State {
     attachments: BTreeMap<String, Vec<u8>>,
     /// Huella de cada archivo de la copia al prepararla: lo distinto lo creó el agente.
     originals: BTreeMap<String, u64>,
+    /// Cambios vistos en la última vuelta de la vigilancia y cuántas llevan iguales.
+    seen: (Vec<Change>, u32),
 }
+
+/// Cada cuánto se mira la copia con un terminal abierto, y vueltas sin cambios para proponerlos.
+const WATCH: Duration = Duration::from_millis(700);
+const QUIET: u32 = 3;
 
 /// Asistente de una ventana.
 pub struct Assistant {
     service: Option<ChatService>,
     state: Arc<Mutex<State>>,
     output: Output,
+    /// Terminales abiertos, por programa.
+    terminals: BTreeMap<String, Terminal>,
 }
 
 #[derive(Clone)]
@@ -174,6 +187,7 @@ impl Assistant {
             work: work.clone(),
             attachments: BTreeMap::new(),
             originals: BTreeMap::new(),
+            seen: Default::default(),
         }));
         if fake() {
             lock(&state).snapshot.state = "ready".into();
@@ -181,6 +195,7 @@ impl Assistant {
                 service: None,
                 state,
                 output,
+                terminals: BTreeMap::new(),
             };
         }
         let Some((root, python, python_path)) = agent_root() else {
@@ -189,6 +204,7 @@ impl Assistant {
                 service: None,
                 state,
                 output,
+                terminals: BTreeMap::new(),
             };
         };
         let (settings, _) = Settings::load(&root);
@@ -242,6 +258,7 @@ impl Assistant {
             service: Some(service),
             state,
             output,
+            terminals: BTreeMap::new(),
         }
     }
 
@@ -305,7 +322,12 @@ impl Assistant {
         }
         // Con cambios sin revisar el agente sigue sobre su copia.
         if state.snapshot.proposal.is_empty() {
-            refresh(&mut state, files)?;
+            if self.terminals.is_empty() {
+                refresh(&mut state, files)?;
+            } else {
+                // Hay programas trabajando en la carpeta: no se puede rehacer entera.
+                resettle(&mut state, &[], files);
+            }
         }
         state.snapshot.proposal.clear();
         let attached: Vec<&String> = attached
@@ -413,13 +435,187 @@ impl Assistant {
         self.output.emit(&state.snapshot);
     }
 
-    /// La propuesta ya se aplicó o se descartó.
-    pub fn settle(&self) {
+    /// La propuesta ya se aplicó o se descartó. `files`: el documento tal como ha quedado.
+    pub fn settle(&self, files: Vec<(String, Vec<u8>)>) {
         let mut state = lock(&self.state);
-        state.snapshot.proposal.clear();
-        state.base.clear();
+        let settled = std::mem::take(&mut state.snapshot.proposal);
+        if self.terminals.is_empty() {
+            state.base.clear();
+        } else {
+            resettle(&mut state, &settled, files);
+        }
         self.output.emit(&state.snapshot);
     }
+
+    /// Abre `program` sobre la copia, o devuelve lo que lleva escrito si ya estaba abierto.
+    /// `restart` lo arranca otra vez si había terminado.
+    pub fn terminal(
+        &mut self,
+        program: &str,
+        size: (u16, u16),
+        restart: bool,
+        styles: &Path,
+        files: impl FnOnce() -> Vec<(String, Vec<u8>)>,
+    ) -> Result<Screen> {
+        if let Some(open) = self.terminals.get(program)
+            && (open.running() || !restart)
+        {
+            open.resize(size.0, size.1);
+            return Ok(open.opened(false));
+        }
+        let first = self.terminals.is_empty();
+        let work = {
+            let mut state = lock(&self.state);
+            if first && state.base.is_empty() {
+                refresh(&mut state, files())?;
+            }
+            state.work.clone()
+        };
+        let terminal = Terminal::start(
+            self.output.app.clone(),
+            self.output.window.clone(),
+            program.to_string(),
+            &work,
+            &work.with_file_name("assistant-mcp"),
+            styles,
+            size,
+        )?;
+        let opened = terminal.opened(true);
+        self.terminals.insert(program.to_string(), terminal);
+        if first {
+            watch(Arc::downgrade(&self.state), self.output.clone());
+        }
+        Ok(opened)
+    }
+
+    pub fn running(&self, program: &str) -> Option<&Terminal> {
+        self.terminals.get(program)
+    }
+
+    pub fn close_terminal(&mut self, program: &str) {
+        self.terminals.remove(program);
+    }
+
+    /// Al cerrar el documento: los programas trabajan en una carpeta que puede desaparecer.
+    pub fn close_terminals(&mut self) {
+        self.terminals.clear();
+    }
+
+    /// La persona ha cambiado un archivo del documento: la copia lo sigue.
+    pub fn follow(&self, name: &str, text: &str) {
+        if !self.terminals.is_empty() {
+            follow(&mut lock(&self.state), name, text);
+        }
+    }
+}
+
+/// Mira la copia hasta que se cierre el asistente.
+fn watch(state: Weak<Mutex<State>>, output: Output) {
+    std::thread::spawn(move || {
+        loop {
+            std::thread::sleep(WATCH);
+            let Some(state) = state.upgrade() else {
+                break;
+            };
+            let app = output.app.state::<App>();
+            // Siempre en este orden: primero la aplicación y luego el asistente.
+            let mut work = app.lock();
+            let mut state = lock(&state);
+            if let Some(session) = work.session(&output.window) {
+                let (main, text) = (session.main_file(), session.source());
+                if state.base.get(main).is_some_and(|base| base != text) {
+                    follow(&mut state, main, text);
+                }
+            }
+            drop(work);
+            if look(&mut state) {
+                output.emit(&state.snapshot);
+            }
+        }
+    });
+}
+
+/// Propone lo que ha cambiado en la copia cuando lleva un momento quieto.
+fn look(state: &mut State) -> bool {
+    // El turno del agente propio ya avisa cuando acaba.
+    if state.snapshot.state == "busy" {
+        return false;
+    }
+    let changes = proposal(state);
+    if changes == state.snapshot.proposal {
+        state.seen = Default::default();
+        return false;
+    }
+    if changes != state.seen.0 || state.seen.1 == 0 {
+        state.seen = (changes, 1);
+        return false;
+    }
+    state.seen.1 += 1;
+    if state.seen.1 < QUIET {
+        return false;
+    }
+    state.snapshot.proposal = changes;
+    state.seen = Default::default();
+    true
+}
+
+/// Pasa a la copia un archivo del documento, salvo que el agente lo haya cambiado.
+fn follow(state: &mut State, name: &str, text: &str) {
+    let path = state.work.join(name);
+    let untouched = state
+        .base
+        .get(name)
+        .is_some_and(|base| fs::read_to_string(&path).is_ok_and(|now| unix(&now) == unix(base)));
+    if untouched && fs::write(&path, text).is_ok() {
+        state.base.insert(name.to_string(), text.to_string());
+    }
+}
+
+/// Pone la copia al día sin rehacerla. Lo que el agente haya escrito después de `settled` (la
+/// propuesta que se acaba de decidir) se queda: será la siguiente.
+fn resettle(state: &mut State, settled: &[Change], files: Vec<(String, Vec<u8>)>) {
+    let as_expected = |state: &State, name: &str| {
+        let Ok(now) = fs::read_to_string(state.work.join(name)) else {
+            return true;
+        };
+        let expected = settled
+            .iter()
+            .find(|change| change.name == name)
+            .map(|change| &change.after)
+            .or_else(|| state.base.get(name));
+        expected.is_none_or(|expected| unix(expected) == unix(&now))
+    };
+    for change in settled {
+        let kept = files.iter().any(|(name, _)| *name == change.name);
+        if !kept && as_expected(state, &change.name) {
+            let _ = fs::remove_file(state.work.join(&change.name));
+        }
+    }
+    let mut base = BTreeMap::new();
+    state.originals.clear();
+    for (name, bytes) in files {
+        let path = state.work.join(&name);
+        if (!is_text(&name) || as_expected(state, &name))
+            && fs::read(&path).ok().as_deref() != Some(&bytes)
+        {
+            if let Some(parent) = path.parent() {
+                let _ = fs::create_dir_all(parent);
+            }
+            // Si falla, la diferencia se verá como una propuesta: no se pierde nada.
+            let _ = fs::write(&path, &bytes);
+        }
+        state.originals.insert(name.clone(), fingerprint(&bytes));
+        if is_text(&name)
+            && let Ok(text) = String::from_utf8(bytes)
+        {
+            base.insert(name, text);
+        }
+    }
+    state.base = base;
+}
+
+fn unix(text: &str) -> String {
+    text.replace("\r\n", "\n")
 }
 
 impl Drop for Assistant {
@@ -531,6 +727,10 @@ fn files_in(root: &Path, dir: &Path, out: &mut Vec<String>) {
     for entry in entries.flatten() {
         let path = entry.path();
         if path.is_dir() {
+            // Lo que guardan ahí otros agentes (`.claude`, `.git`) no es del documento.
+            if entry.file_name().to_string_lossy().starts_with('.') {
+                continue;
+            }
             files_in(root, &path, out);
         } else if let Ok(relative) = path.strip_prefix(root) {
             out.push(relative.to_string_lossy().replace('\\', "/"));
@@ -891,6 +1091,7 @@ mod tests {
             work: work.clone(),
             attachments: BTreeMap::new(),
             originals: BTreeMap::new(),
+            seen: Default::default(),
         };
         refresh(
             &mut state,
@@ -926,6 +1127,55 @@ mod tests {
             .map(|(name, _)| name)
             .collect();
         assert_eq!(adopted, ["figuras/grafica.pdf"]);
+        let _ = fs::remove_dir_all(work);
+    }
+
+    #[test]
+    fn la_copia_sigue_al_documento_mientras_trabaja_otro_agente() {
+        let work = env::temp_dir().join(format!("openleaf-terminal-{}", std::process::id()));
+        let mut state = State {
+            snapshot: Snapshot::default(),
+            conversation: Conversation::default(),
+            base: BTreeMap::new(),
+            work: work.clone(),
+            attachments: BTreeMap::new(),
+            originals: BTreeMap::new(),
+            seen: Default::default(),
+        };
+        let file = |text: &str| vec![("main.tex".to_string(), text.as_bytes().to_vec())];
+        let main = || fs::read_to_string(work.join("main.tex")).unwrap();
+        refresh(&mut state, file("uno\r\n")).unwrap();
+
+        // La persona escribe y no hay nada pendiente: la copia se pone al día.
+        follow(&mut state, "main.tex", "dos\r\n");
+        assert_eq!(main(), "dos\r\n");
+        assert!(!look(&mut state));
+
+        // El agente escribe: se propone cuando lleva un rato quieto, y entonces no se pisa.
+        fs::write(work.join("main.tex"), "dos\ntres\n").unwrap();
+        fs::write(work.join("nuevo.bib"), "@book{a}").unwrap();
+        assert!(!look(&mut state) && !look(&mut state) && look(&mut state));
+        assert_eq!(state.snapshot.proposal.len(), 2);
+        follow(&mut state, "main.tex", "de la persona");
+        assert_eq!(main(), "dos\ntres\n");
+
+        // Se descarta: la copia vuelve al documento y lo nuevo desaparece.
+        let settled = std::mem::take(&mut state.snapshot.proposal);
+        resettle(&mut state, &settled, file("dos\r\n"));
+        assert_eq!(main(), "dos\r\n");
+        assert!(!work.join("nuevo.bib").exists());
+        assert!(proposal(&state).is_empty());
+
+        // Se acepta, pero el agente ya había seguido: lo último queda para la siguiente.
+        fs::write(work.join("main.tex"), "cuatro").unwrap();
+        let settled = proposal(&state);
+        fs::write(work.join("main.tex"), "cuatro y cinco").unwrap();
+        resettle(&mut state, &settled, file("cuatro"));
+        let next = proposal(&state);
+        assert_eq!(
+            (next[0].before.as_str(), next[0].after.as_str()),
+            ("cuatro", "cuatro y cinco")
+        );
         let _ = fs::remove_dir_all(work);
     }
 

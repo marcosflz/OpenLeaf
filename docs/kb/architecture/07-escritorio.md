@@ -2,7 +2,7 @@
 id: kb/architecture/escritorio
 title: Aplicación de escritorio (Tauri)
 status: draft
-updated: 2026-12-19
+updated: 2026-12-20
 source:
   - apps/desktop/src-tauri/src/main.rs
   - apps/desktop/src-tauri/src/session.rs
@@ -272,6 +272,24 @@ Dentro de `\uline`, `\sout` o `\resaltado` un `\textsubscript` suelto rompe la c
   `editor/raw.ts`: lo que aprenda a dibujar uno lo tiene que saber el otro.
 - El agente llama a ese análisis con `openleaf-desktop --inspect archivo.tex` (la variable
   `OPENLEAF_INSPECT` le da el ejecutable). Sus herramientas son funciones de su propio proceso
-  (`python/lsx_agent/tools.py`), no un servidor MCP.
+  (`python/lsx_agent/tools.py`); a otros agentes les llegan por MCP (ver «Otros agentes»).
 - Si la carpeta de un documento suelto no es ASCII, `preview.rs` compila a través de la unión
   `<borrador>/recursos`: TeX encuentra los archivos por esa ruta, pero no los puede abrir.
+
+## Otros agentes
+
+- `harness.rs` abre Claude Code, Codex, OpenCode o una consola en un seudoterminal (ConPTY), en la
+  misma copia del documento que usa el asistente propio. `ui/HarnessTerminal.tsx` lo pinta con
+  xterm.js; Rust guarda los últimos 256 KB para repintar al reabrir el panel.
+- No avisan al acabar: `assistant.rs` mira la copia cada 0,7 s y propone lo cambiado tras tres
+  vueltas iguales. Sin nada pendiente, la copia sigue al documento (`follow`). Al decidir una
+  propuesta, `resettle` la pone al día sin pisar lo que el agente haya escrito después.
+- `openleaf-desktop --mcp <carpeta>` prepara LaTeX, guías y `--inspect`, y deja la entrada y la
+  salida a `lsx_agent.mcp_server`. No ofrece leer, buscar ni editar: esos programas ya lo hacen.
+  Sirve para cualquier cliente MCP.
+- La configuración va solo en esa sesión: `--mcp-config` (Claude Code), `-c mcp_servers…` (Codex) y
+  `OPENCODE_CONFIG_CONTENT` con `--standalone` (OpenCode: su servicio de fondo no la vería).
+  Solo se aprueban de antemano las herramientas que no salen de la copia (`SAFE`).
+- Cada agente tiene, aparte, los permisos que la persona le dé: no está limitado a la copia.
+- `mcp` necesita pywin32, que se activa con un `.pth`; con las librerías en `PYTHONPATH` hay que
+  cargarlo a mano (`_load_pywin32`).

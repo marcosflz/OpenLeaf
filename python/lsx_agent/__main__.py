@@ -3,19 +3,23 @@
     python -P -s -m lsx_agent --data-dir <dir> [--secrets <json>] [--skills <dir>] [--log <file>]
     python -P -s -m lsx_agent --probe <proveedor/modelo> --data-dir <dir> [--secrets <json>]
     python -P -s -m lsx_agent --list-models <proveedor> --data-dir <dir> [--secrets <json>]
+    python -P -s -m lsx_agent --mcp <carpeta> --data-dir <dir> [--skills <dir>]
 
 Sin ``--probe`` sirve el protocolo NDJSON por stdio. Con ``--probe`` hace una
 petición mínima al modelo e imprime ``{"ok": true, "text": ...}`` o
 ``{"ok": false, "error": ...}`` (botón «Probar» de Ajustes › IA). Con
 ``--list-models`` imprime el catálogo del proveedor, ``{"ok": true, "models":
-[{"id", "name"}]}``, para elegir los modelos activos.
+[{"id", "name"}]}``, para elegir los modelos activos. Con ``--mcp`` ofrece las herramientas
+sobre esa carpeta a otros agentes (ver ``mcp_server``).
 """
 
 from __future__ import annotations
 
 import argparse
 import asyncio
+import importlib.util
 import json
+import site
 import sys
 from pathlib import Path
 
@@ -50,6 +54,16 @@ async def probe(target: str, secrets: Secrets) -> dict[str, object]:
         await model.aclose()
 
 
+def _load_pywin32() -> None:
+    """``mcp`` usa pywin32, que se activa con un ``.pth``. Python solo los lee en sus propias
+    carpetas, y en la aplicación empaquetada las librerías llegan por ``PYTHONPATH``."""
+    if sys.platform != "win32" or importlib.util.find_spec("pywintypes"):
+        return
+    for folder in list(sys.path):
+        if (Path(folder) / "pywin32.pth").is_file():
+            site.addsitedir(folder)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="lsx_agent", description="Agente LaTeX de OpenLeaf")
     parser.add_argument("--data-dir", type=Path, required=True, help="sesiones y checkpoints")
@@ -62,7 +76,15 @@ def main(argv: list[str] | None = None) -> int:
         "--chatgpt-login", action="store_true", help="vincula el plan de ChatGPT (navegador)"
     )
     parser.add_argument("--chatgpt-logout", action="store_true", help="desvincula ChatGPT")
+    parser.add_argument("--mcp", type=Path, default=None, help="sirve MCP sobre esa carpeta")
     args = parser.parse_args(argv)
+
+    if args.mcp:
+        _load_pywin32()
+        from .mcp_server import serve
+
+        serve(args.mcp, args.skills, args.data_dir)
+        return 0
 
     if args.list_models:
         result = list_models(args.list_models, Secrets(args.secrets))

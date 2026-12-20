@@ -6,6 +6,7 @@
 mod ai;
 mod assistant;
 mod flow;
+mod harness;
 mod inspect;
 mod library;
 mod locate;
@@ -21,11 +22,13 @@ mod update;
 
 use std::collections::HashMap;
 use std::env;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use assistant::{Assistant, Snapshot};
+use harness::{Program, Screen};
 use library::{Entry, Library};
 use preview::{Preview, PreviewState};
 use serde::Serialize;
@@ -62,6 +65,10 @@ impl App {
 }
 
 impl Work {
+    fn session(&mut self, label: &str) -> Option<&Session> {
+        self.windows.get(label)?.session.as_ref()
+    }
+
     fn window(&mut self, window: &WebviewWindow) -> &mut Window {
         self.windows.entry(window.label().into()).or_default()
     }
@@ -343,8 +350,11 @@ fn open_recent(app: State<'_, App>, window: WebviewWindow, id: &str) -> Result<O
 #[tauri::command]
 fn close_document(app: State<'_, App>, window: WebviewWindow, discard: bool) -> Result<()> {
     let mut work = app.lock();
-    let session = work.window(&window).session.take();
-    match session {
+    let open = work.window(&window);
+    if let Some((_, assistant)) = &mut open.assistant {
+        assistant.close_terminals();
+    }
+    match open.session.take() {
         Some(session) if discard => session.discard(&mut work.library),
         _ => Ok(()),
     }
@@ -454,7 +464,11 @@ fn ai_change(
 }
 
 /// Asistente del documento: lo arranca la primera vez.
-fn assistant<'a>(work: &'a mut Work, window: &WebviewWindow, id: &str) -> Result<&'a Assistant> {
+fn assistant<'a>(
+    work: &'a mut Work,
+    window: &WebviewWindow,
+    id: &str,
+) -> Result<&'a mut Assistant> {
     let (session, library) = work.current(window, id)?;
     let folder = library.folder(id).join("assistant");
     let styles = library.styles();
@@ -470,7 +484,7 @@ fn assistant<'a>(work: &'a mut Work, window: &WebviewWindow, id: &str) -> Result
         );
         open.assistant = Some((id.to_string(), started));
     }
-    Ok(&open.assistant.as_ref().expect("recién creado").1)
+    Ok(&mut open.assistant.as_mut().expect("recién creado").1)
 }
 
 #[tauri::command]
@@ -552,18 +566,104 @@ fn assistant_do(
     value: Option<String>,
 ) -> Result<()> {
     let mut work = app.lock();
+    if action == "settle" {
+        let proposed = assistant(&mut work, &window, id)?.snapshot().proposal;
+        let (session, library) = work.current(&window, id)?;
+        let mut files = session.all_files(library);
+        // Lo recién aceptado puede no salir aún en la lista (la da el registro de LaTeX).
+        for change in proposed {
+            if files.iter().all(|(name, _)| *name != change.name)
+                && let Ok(text) = session.file_text(&change.name, library)
+            {
+                files.push((change.name, text.into_bytes()));
+            }
+        }
+        assistant(&mut work, &window, id)?.settle(files);
+        return Ok(());
+    }
     let assistant = assistant(&mut work, &window, id)?;
     let value = value.unwrap_or_default();
     match action {
         "abort" => assistant.abort(),
         "new" => assistant.new_conversation(),
-        "settle" => assistant.settle(),
         "model" => assistant.set_model(&value),
         "allow" => assistant.permission(&value, "once"),
         "always" => assistant.permission(&value, "always"),
         "deny" => assistant.permission(&value, "reject"),
         _ => return Err(AppError::new("Orden del asistente desconocida.")),
     }
+    Ok(())
+}
+
+/// Programas que se pueden abrir en el panel del asistente.
+#[tauri::command(async)]
+fn harness_programs() -> Vec<Program> {
+    harness::programs()
+}
+
+/// Abre un programa en el panel, o devuelve lo que lleva escrito si ya estaba abierto.
+#[tauri::command(async)]
+fn harness_open(
+    app: State<'_, App>,
+    window: WebviewWindow,
+    id: &str,
+    program: &str,
+    columns: u16,
+    rows: u16,
+    restart: bool,
+) -> Result<Screen> {
+    let mut work = app.lock();
+    let (session, library) = work.current(&window, id)?;
+    let (files, styles) = (session.all_files(library), library.styles());
+    assistant(&mut work, &window, id)?
+        .terminal(program, (columns, rows), restart, &styles, || files)
+}
+
+/// Lo que se teclea o se pega en el terminal.
+#[tauri::command(async)]
+fn harness_write(
+    app: State<'_, App>,
+    window: WebviewWindow,
+    id: &str,
+    program: &str,
+    text: &str,
+) -> Result<()> {
+    let writer = assistant(&mut app.lock(), &window, id)?
+        .running(program)
+        .map(harness::Terminal::writer);
+    if let Some(writer) = writer {
+        // Si el programa ya ha terminado no hay a quién escribir.
+        let _ = writer
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .write_all(text.as_bytes());
+    }
+    Ok(())
+}
+
+#[tauri::command(async)]
+fn harness_resize(
+    app: State<'_, App>,
+    window: WebviewWindow,
+    id: &str,
+    program: &str,
+    columns: u16,
+    rows: u16,
+) -> Result<()> {
+    if let Some(open) = assistant(&mut app.lock(), &window, id)?.running(program) {
+        open.resize(columns, rows);
+    }
+    Ok(())
+}
+
+#[tauri::command(async)]
+fn harness_close(
+    app: State<'_, App>,
+    window: WebviewWindow,
+    id: &str,
+    program: &str,
+) -> Result<()> {
+    assistant(&mut app.lock(), &window, id)?.close_terminal(program);
     Ok(())
 }
 
@@ -755,6 +855,9 @@ fn write_file(
     let mut work = app.lock();
     let (session, _) = work.current(&window, id)?;
     session.write_file(name, text)?;
+    if let Some((_, assistant)) = &work.window(&window).assistant {
+        assistant.follow(name, text);
+    }
     work.compile(&window);
     Ok(())
 }
@@ -1021,11 +1124,25 @@ fn page_response(app: &AppHandle, label: &str, path: &str) -> Response<Vec<u8>> 
 }
 
 fn main() {
+    #[cfg(windows)]
+    // Sin la carpeta actual: al abrir un documento es la suya, y podría traer una DLL.
+    // SAFETY: la cadena es estática y acaba en cero.
+    unsafe {
+        windows_sys::Win32::System::LibraryLoader::SetDllDirectoryW(windows_sys::core::w!(""));
+    }
     let mut arguments = env::args_os().skip(1);
-    if arguments.next().is_some_and(|first| first == "--inspect") {
+    let first = arguments.next();
+    if first.as_ref().is_some_and(|first| first == "--inspect") {
         let path = arguments.next().unwrap_or_default();
         println!("{}", inspect::report(Path::new(&path)));
         return;
+    }
+    if first.is_some_and(|first| first == "--mcp") {
+        let folder = PathBuf::from(arguments.next().unwrap_or_default());
+        let styles = env::var_os("LOCALAPPDATA")
+            .map(|data| PathBuf::from(data).join("app.openleaf.desktop").join("tex"))
+            .unwrap_or_default();
+        std::process::exit(harness::serve(&folder, &styles));
     }
     let isolated = env::var_os("OPENLEAF_DATA");
     let mut builder = tauri::Builder::default();
@@ -1122,6 +1239,11 @@ fn main() {
             assistant_attach,
             assistant_detach,
             assistant_adopt,
+            harness_close,
+            harness_open,
+            harness_programs,
+            harness_resize,
+            harness_write,
             set_favorite,
             set_source,
             source,

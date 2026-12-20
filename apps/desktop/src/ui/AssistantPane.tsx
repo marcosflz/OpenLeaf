@@ -11,10 +11,11 @@ import {
   Stop16Regular,
 } from "@fluentui/react-icons";
 import { listen } from "@tauri-apps/api/event";
-import { type ClipboardEvent, type DragEvent, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { api, type Assistant, type DocumentInfo, type Layout, type Opened, type PreviewState } from "../api";
+import { type ClipboardEvent, type DragEvent, lazy, Suspense, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { api, type Assistant, type DocumentInfo, type Layout, type Opened, type PreviewState, type Program } from "../api";
 import { diffLines, hunks } from "../editor/diff";
 import type { PageEditor } from "../editor/editor";
+import { OPENLEAF, setPrefs, usePrefs } from "../prefs";
 
 interface Props {
   info: DocumentInfo;
@@ -47,7 +48,7 @@ function sizeName(bytes: number): string {
 }
 
 /** Nombre para un archivo pegado: las capturas llegan como «image.png». */
-function attachmentName(file: File): string {
+export function attachmentName(file: File): string {
   if (file.name && !/^image\.(png|jpe?g|gif|bmp|webp)$/i.test(file.name)) return file.name;
   const extension = file.type.split("/")[1]?.replace("jpeg", "jpg") ?? "png";
   const now = new Date();
@@ -56,6 +57,9 @@ function attachmentName(file: File): string {
 }
 
 const hasFiles = (event: DragEvent) => event.dataTransfer.types.includes("Files");
+
+// Solo se carga si se usa: trae el emulador de terminal entero.
+const HarnessTerminal = lazy(() => import("./HarnessTerminal").then((module) => ({ default: module.HarnessTerminal })));
 
 let pendingKeys = 0;
 
@@ -80,6 +84,17 @@ export function AssistantPane({ info, editor, preview, autosave, onApplied, onNo
   const picker = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const id = info.id;
+  const { assistant: chosen, paneWidth } = usePrefs();
+  const [programs, setPrograms] = useState<Program[]>([]);
+  useEffect(() => {
+    void api.harnessPrograms().then(setPrograms, onError);
+  }, []);
+  // Lo elegido puede haberse desinstalado.
+  const program = programs.find((known) => known.id === chosen && known.installed) ?? null;
+  const kind = program ? "terminal" : "chat";
+  const width = paneWidth[kind];
+  const resize = (next: number) =>
+    setPrefs({ paneWidth: { ...paneWidth, [kind]: Math.round(Math.min(Math.max(next, 300), window.innerWidth * 0.7)) } });
 
   useEffect(() => {
     let current = true;
@@ -269,8 +284,10 @@ export function AssistantPane({ info, editor, preview, autosave, onApplied, onNo
     <aside
       className={`assistant ${dragging ? "dropping" : ""}`}
       aria-label="Asistente"
+      style={{ width }}
       onDragOver={(event) => {
-        if (!hasFiles(event) || !ready) return;
+        // El terminal recibe los archivos por su cuenta.
+        if (program || !hasFiles(event) || !ready) return;
         event.preventDefault();
         event.stopPropagation();
         event.dataTransfer.dropEffect = "copy";
@@ -280,7 +297,7 @@ export function AssistantPane({ info, editor, preview, autosave, onApplied, onNo
         if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragging(false);
       }}
       onDrop={(event) => {
-        if (!hasFiles(event)) return;
+        if (program || !hasFiles(event)) return;
         event.preventDefault();
         event.stopPropagation();
         setDragging(false);
@@ -288,21 +305,60 @@ export function AssistantPane({ info, editor, preview, autosave, onApplied, onNo
       }}
     >
       {dragging && <div className="assistant-drop">Suelta los archivos para adjuntarlos</div>}
+      <div
+        className="assistant-edge"
+        role="separator"
+        aria-label="Ancho del asistente"
+        aria-orientation="vertical"
+        aria-valuenow={width}
+        tabIndex={0}
+        onKeyDown={(event) => {
+          if (event.key === "ArrowLeft") resize(width + 20);
+          else if (event.key === "ArrowRight") resize(width - 20);
+        }}
+        onPointerDown={(event) => event.currentTarget.setPointerCapture(event.pointerId)}
+        onPointerMove={(event) => {
+          if (!event.currentTarget.hasPointerCapture(event.pointerId)) return;
+          resize(event.currentTarget.parentElement!.getBoundingClientRect().right - event.clientX);
+        }}
+      />
       <header>
         <strong>Asistente</strong>
-        <span className="spacer" />
-        <Button
+        <Dropdown
           size="small"
-          appearance="subtle"
-          icon={<Add16Regular />}
-          title="Conversación nueva"
-          aria-label="Conversación nueva"
-          disabled={!ready || busy}
-          onClick={() => void api.assistantDo(id, "new").catch(onError)}
-        />
+          className="assistant-who"
+          aria-label="Quién atiende"
+          value={program?.name ?? "OpenLeaf"}
+          selectedOptions={[program?.id ?? OPENLEAF]}
+          onOptionSelect={(_, data) => data.optionValue && setPrefs({ assistant: data.optionValue })}
+        >
+          <Option value={OPENLEAF}>OpenLeaf</Option>
+          {programs.map((known) => (
+            <Option key={known.id} value={known.id} text={known.name} disabled={!known.installed}>
+              {known.installed ? known.name : `${known.name} (no instalado)`}
+            </Option>
+          ))}
+        </Dropdown>
+        <span className="spacer" />
+        {!program && (
+          <Button
+            size="small"
+            appearance="subtle"
+            icon={<Add16Regular />}
+            title="Conversación nueva"
+            aria-label="Conversación nueva"
+            disabled={!ready || busy}
+            onClick={() => void api.assistantDo(id, "new").catch(onError)}
+          />
+        )}
         <Button size="small" appearance="subtle" icon={<Dismiss16Regular />} aria-label="Cerrar el asistente" onClick={onClose} />
       </header>
-      {state && state.models.length > 0 && (
+      {program && (
+        <Suspense fallback={<Spinner size="small" />}>
+          <HarnessTerminal key={`${id}/${program.id}`} id={id} program={program} onError={onError} />
+        </Suspense>
+      )}
+      {!program && state && state.models.length > 0 && (
         <Dropdown
           size="small"
           aria-label="Modelo"
@@ -318,8 +374,8 @@ export function AssistantPane({ info, editor, preview, autosave, onApplied, onNo
         </Dropdown>
       )}
 
-      <div className="assistant-messages" ref={list}>
-        {!state || state.state === "starting" ? (
+      <div className={`assistant-messages ${program ? "only-changes" : ""}`} ref={list}>
+        {program ? null : !state || state.state === "starting" ? (
           <Spinner size="small" label="Arrancando el asistente…" />
         ) : state.state === "missing" ? (
           <p className="muted">
@@ -327,8 +383,8 @@ export function AssistantPane({ info, editor, preview, autosave, onApplied, onNo
             proveedor que la versión 0.3.
           </p>
         ) : null}
-        {state?.error && <p className="assistant-error">{state.error}</p>}
-        {state?.state === "ready" && state.messages.length === 0 && (
+        {!program && state?.error && <p className="assistant-error">{state.error}</p>}
+        {!program && state?.state === "ready" && state.messages.length === 0 && (
           <div className="assistant-suggestions">
             <p className="muted">Pide cambios al documento. El asistente trabaja sobre una copia y te los enseña antes de aplicarlos.</p>
             {failed.length > 0 && (
@@ -352,7 +408,7 @@ export function AssistantPane({ info, editor, preview, autosave, onApplied, onNo
             ))}
           </div>
         )}
-        {state?.messages.map((message, i) => (
+        {!program && state?.messages.map((message, i) => (
           <div key={i} className={`assistant-message ${message.user ? "user" : ""}`}>
             {message.attachments.length > 0 && (
               <ul className="assistant-attached" aria-label="Adjuntos">
@@ -493,7 +549,7 @@ export function AssistantPane({ info, editor, preview, autosave, onApplied, onNo
         </div>
       )}
 
-      <form
+      {!program && <form
         className="assistant-input"
         onSubmit={(event) => {
           event.preventDefault();
@@ -569,7 +625,7 @@ export function AssistantPane({ info, editor, preview, autosave, onApplied, onNo
             </Button>
           )}
         </div>
-      </form>
+      </form>}
     </aside>
   );
 }

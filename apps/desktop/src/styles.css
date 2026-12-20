@@ -451,6 +451,17 @@ kbd { font: 12px "Segoe UI Variable Text", "Segoe UI"; color: var(--muted); }
 .assistant-send { display: flex; align-items: center; gap: 6px; }
 .assistant-send .spacer { flex: 1; }
 .assistant { position: relative; }
+.assistant { box-sizing: border-box; }
+.assistant-edge { position: absolute; left: -3px; top: 0; bottom: 0; width: 7px; z-index: 6; cursor: col-resize; touch-action: none; }
+.assistant-edge:hover, .assistant-edge:focus-visible { background: var(--acc); opacity: .5; outline: none; }
+.assistant-who { min-width: 132px; }
+.assistant-messages.only-changes { flex: 0 1 auto; max-height: 40%; }
+.assistant-messages.only-changes:empty { display: none; }
+.terminal { flex: 1; min-height: 120px; display: flex; flex-direction: column; gap: 6px; position: relative; }
+.terminal-screen { flex: 1; min-height: 0; padding: 6px 0 6px 8px; border-radius: 6px; background: var(--term); overflow: hidden; }
+.terminal.dropping .terminal-screen { outline: 2px dashed var(--acc); }
+.terminal-ended { display: flex; align-items: center; gap: 8px; }
+.terminal-hint { margin: 0; font-size: 12px; }
 .assistant.dropping .assistant-input { outline: 2px dashed var(--acc); outline-offset: 4px; border-radius: 6px; }
 .assistant-drop { position: absolute; inset: 0; z-index: 5; display: grid; place-items: center; background: color-mix(in srgb, var(--status) 82%, transparent); border: 2px dashed var(--acc); border-radius: 8px; font-weight: 600; pointer-events: none; }
 .assistant-pending { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; max-height: 160px; overflow: auto; }

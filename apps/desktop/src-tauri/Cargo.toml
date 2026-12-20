@@ -19,6 +19,7 @@ lsx-document.workspace = true
 lsx-latex.workspace = true
 lsx-pdf.workspace = true
 lsx-setup.workspace = true
+portable-pty = "0.9"
 serde.workspace = true
 serde_json.workspace = true
 tauri = { version = "2.13", features = [] }

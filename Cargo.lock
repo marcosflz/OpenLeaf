@@ -6101,6 +6101,7 @@ dependencies = [
  "lsx-latex",
  "lsx-pdf",
  "lsx-setup",
+ "portable-pty",
  "serde",
  "serde_json",
  "tauri",
