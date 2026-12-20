@@ -1,5 +1,5 @@
 // Código y asistente (fase F5) sobre la app real: editar el LaTeX, errores en su línea,
-// autocompletado, deshacer compartido con la página, vista dividida y cambios del asistente
+// autocompletado, deshacer compartido con la página, la página al lado y cambios del asistente
 // revisables (agente simulado: sin red ni proveedor). Capturas en shots/f5.
 import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
@@ -106,7 +106,7 @@ await step("un error de LaTeX se señala en su línea", async () => {
 });
 
 await step("página y código a la vez", async () => {
-  await view("Página y código");
+  await view("Código");
   await paper().waitFor();
   await code().waitFor();
   await paper().locator("p", { hasText: "Primer párrafo." }).click();
@@ -117,7 +117,7 @@ await step("página y código a la vez", async () => {
   await page.keyboard.type(" Y en el código.");
   await paper().locator("p", { hasText: "Y en el código." }).waitFor({ timeout: 10_000 });
   await pdf();
-  await shot("2-dividida");
+  await shot("2-codigo-y-pagina");
   await view("Edición");
 });
 

@@ -327,10 +327,10 @@ editores visuales, y comprueba que el editor de LaTeX no se abre nunca. Límites
 
 | 0.3 | 0.4 |
 |---|---|
-| Editor de código con resaltado, errores y deshacer | Vista «Código» y «Página y código» |
+| Editor de código con resaltado, errores y deshacer | Vista «Código», con los archivos y la página al lado |
 | Panel PDF y SyncTeX | La página editable es el PDF; «Vista de impresión» |
 | Problemas | Marcas en las líneas del código y aviso en la barra de estado |
-| Árbol de archivos (crear, renombrar, borrar) | Lista de archivos en «Código» y «Abrir la carpeta». **Sin crear, renombrar ni borrar dentro de la app** |
+| Árbol de archivos (crear, renombrar, borrar) | Árbol en «Código»: crear, renombrar, mover y eliminar (CHG-0050) |
 | Terminal integrado (ConPTY) | Terminal externo en la carpeta del documento. **Retirada por acordar** |
 | Chat IA: sesiones, modos, permisos, revertir | Panel «Asistente» con conversación nueva, modelo, permisos y revisión. **Sin lista de sesiones antiguas ni selector de modo** |
 | Ajustes › Claves de API y Suscripciones | Se usan las claves guardadas por 0.3. **Gestionarlas desde 0.4 queda para F6** |

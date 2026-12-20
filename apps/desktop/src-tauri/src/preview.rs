@@ -550,6 +550,18 @@ fn background(rgba: &[u8], width: u32, rows: Range<u32>) -> Vec<u8> {
         .collect()
 }
 
+/// Páginas de un PDF del documento.
+pub fn pdf_pages(bytes: Vec<u8>) -> Option<u32> {
+    Some(PdfRenderer::open(bytes, 0, 0).ok()?.page_count())
+}
+
+/// Una página de un PDF del documento, como BMP.
+pub fn pdf_page(bytes: Vec<u8>, page: u32) -> Option<Vec<u8>> {
+    let renderer = PdfRenderer::open(bytes, 0, 0).ok()?;
+    let bitmap = renderer.render_page(page, 1.6).ok()?;
+    Some(bmp(&bitmap, 0..bitmap.width, 0..bitmap.height))
+}
+
 /// BMP de 32 bits sin comprimir: el navegador lo abre sin coste de codificación.
 fn bmp(bitmap: &PageBitmap, columns: Range<u32>, rows: Range<u32>) -> Vec<u8> {
     const HEADER: u32 = 54;

@@ -324,14 +324,29 @@ kbd { font: 12px "Segoe UI Variable Text", "Segoe UI"; color: var(--muted); }
 .find-bar .count { min-width: 88px; padding: 0 6px; font-size: 12px; }
 
 /* Código */
-.code-pane { flex: 1; min-height: 0; display: flex; }
-.files { width: 220px; flex: none; overflow: auto; padding: 18px 4px 10px 14px; display: flex; flex-direction: column; gap: 2px; }
-.files strong { padding: 0 10px 8px; }
-.files button { display: flex; justify-content: space-between; gap: 8px; text-align: left; padding: 6px 10px; border-radius: 5px; }
-.files button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.files button:not(:disabled):hover { background: var(--hover); }
-.files .on { background: var(--sel); }
-.files small { color: var(--muted); white-space: nowrap; }
+/* Va antes que la página, aunque en el documento esté detrás. */
+.code-pane { flex: 1.25 1 0; min-width: 0; min-height: 0; display: flex; order: -1; }
+.files { width: 210px; flex: none; min-height: 0; padding: 10px 0 8px 8px; display: flex; flex-direction: column; gap: 4px; }
+.files header { display: flex; align-items: center; padding-left: 8px; }
+.files header .fui-Button { min-width: 0; padding: 3px; }
+.files .spacer { flex: 1; }
+.files.target, .file-row.target { background: var(--sel); outline: 1px dashed var(--acc); outline-offset: -1px; border-radius: 5px; }
+.file-list { flex: 1; min-height: 0; overflow: auto; }
+.file-row { display: flex; align-items: center; gap: 5px; height: 26px; padding-right: 6px; border-radius: 5px; cursor: default; user-select: none; white-space: nowrap; }
+.file-row svg { flex: none; }
+.file-row .twist { width: 12px; flex: none; display: inline-flex; color: var(--muted); }
+.file-row .name { overflow: hidden; text-overflow: ellipsis; }
+.file-row:hover { background: var(--hover); }
+.file-row:focus-visible { outline: 2px solid var(--acc); outline-offset: -2px; }
+.file-row.on { background: var(--sel); }
+.file-row.main .name { font-weight: 600; }
+.file-row input { flex: 1; min-width: 0; height: 22px; box-sizing: border-box; padding: 0 4px; font: inherit; color: var(--fg); background: var(--card); border: 1px solid var(--acc); border-radius: 3px; outline: 0; }
+.files-all { justify-content: flex-start; font-weight: 400; }
+.files-note { margin: 0; padding: 0 8px; font-size: 12px; }
+.file-shown { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 16px; }
+.file-shown img { max-width: 100%; background: #fff; box-shadow: 0 1px 4px #00000040; }
+.file-shown .pdf-page { width: 100%; max-width: 900px; min-height: 120px; }
+.code-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .code-view { flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--code); margin: 10px 8px; padding: 0; border-radius: 8px; box-shadow: 0 1px 4px #00000029; overflow: hidden; }
 .code-head { display: flex; align-items: center; gap: 8px; padding: 9px 14px; background: var(--code); border-bottom: 1px solid var(--line); }
 .code-host { flex: 1; min-height: 0; }
@@ -344,7 +359,6 @@ kbd { font: 12px "Segoe UI Variable Text", "Segoe UI"; color: var(--muted); }
 .code-host .cm-selectionBackground, .code-host .cm-focused .cm-selectionBackground { background: var(--sel) !important; }
 .code-host .cm-tooltip { background: var(--card); color: var(--fg); border: 1px solid var(--line); }
 .code-host .cm-panels { background: var(--status); color: var(--fg); }
-.code-pane.compact { flex: 1 1 0; }
 .scroller.half { flex: 1 1 0; }
 :root { --code-command: #0f6cbd; --code-comment: #1a7f4b; --code-math: #9a3f00; }
 .dark { --code-command: #6cb0f5; --code-comment: #6ccb93; --code-math: #f2a25c; }

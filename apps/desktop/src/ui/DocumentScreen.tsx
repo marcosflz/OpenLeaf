@@ -83,7 +83,7 @@ export function DocumentScreen({ opened, onClosed, onOptions }: Props) {
   const [ready, setReady] = useState<Ready | null>(null);
   const [mode, setMode] = useState<Mode>(opened.info.layout.slides ? "print" : "edit");
   /** La página se ve y se edita: sola o junto al código. */
-  const paged = mode === "edit" || mode === "split";
+  const paged = mode !== "print";
   const [tab, setTab] = useState<
     "home" | "insert" | "design" | "layout" | "references" | "review" | "view"
   >("home");
@@ -105,7 +105,15 @@ export function DocumentScreen({ opened, onClosed, onOptions }: Props) {
   const [proposed, setProposed] = useState<Layout | null>(null);
   const [assistantOpen, setAssistantOpen] = useState(false);
   const [marking, setMarking] = useState(true);
-  const [zoom, setZoom] = useState(100);
+  const [pageZoom, setPageZoom] = useState(100);
+  /** Junto al código hay menos sitio: la página tiene ahí su propio zoom, que empieza ajustado. */
+  const [codeZoom, setCodeZoom] = useState<number | null>(null);
+  const zoom = mode === "code" ? (codeZoom ?? pageZoom) : pageZoom;
+  const setZoom = (next: (old: number) => number) => {
+    if (mode === "code") setCodeZoom((old) => next(old ?? pageZoom));
+    else setPageZoom(next);
+  };
+  const [reveal, setReveal] = useState(0);
   const [words, setWords] = useState(0);
   const [marksVisible, setMarksVisible] = useState(false);
   const [find, setFind] = useState<{ replace: boolean; text: string; key: number } | null>(null);
@@ -199,7 +207,7 @@ export function DocumentScreen({ opened, onClosed, onOptions }: Props) {
         onMistake: setMistake,
         onMenu: setMenu,
         onSelect: () => {
-          if (shownMode.current !== "split") return;
+          if (shownMode.current !== "code") return;
           clearTimeout(selecting.current);
           selecting.current = setTimeout(() => setSelected(live.current?.selectedSpots() ?? null), 120);
         },
@@ -264,12 +272,19 @@ export function DocumentScreen({ opened, onClosed, onOptions }: Props) {
   // Edición e impresión enseñan la misma altura del documento.
   useLayoutEffect(() => {
     const scroller = canvas.current?.querySelector(".scroller:not([hidden])");
-    if (scroller && mode !== "code") scroller.scrollTop = scroll.current;
+    if (scroller) scroller.scrollTop = scroll.current;
   }, [mode]);
+
+  const codeFlush = useRef<(() => Promise<void>) | null>(null);
+  /** Lo escrito en el código y en la página llega al documento. */
+  const flushAll = async () => {
+    await codeFlush.current?.();
+    await sync.flush();
+  };
 
   /** Guarda, o pide nombre la primera vez. `then` solo se ejecuta si se guardó. */
   const save = async (force = false, then?: () => void) => {
-    await sync.flush();
+    await flushAll();
     if (!known.current.path) {
       setSaving({ title: "Guardar este documento", then });
       return;
@@ -285,7 +300,7 @@ export function DocumentScreen({ opened, onClosed, onOptions }: Props) {
   };
 
   const saveAs = async (parent: string, name: string) => {
-    await sync.flush();
+    await flushAll();
     const next = await api.saveAs(id.current, parent, name);
     id.current = next.id;
     update(next);
@@ -306,7 +321,7 @@ export function DocumentScreen({ opened, onClosed, onOptions }: Props) {
   };
   /** Cierra el documento; si algo se perdería, antes pregunta. */
   leave.current = async (then) => {
-    await sync.flush();
+    await flushAll();
     if (known.current.unsaved) setLeaving(() => then);
     else await close(!known.current.path, then);
   };
@@ -341,7 +356,7 @@ export function DocumentScreen({ opened, onClosed, onOptions }: Props) {
 
   const exportPdf = async () => {
     try {
-      await sync.flush();
+      await flushAll();
       const target = await api.pickExport(info.name, "pdf");
       if (!target) return;
       if ((await settled()) === "ready") {
@@ -359,7 +374,7 @@ export function DocumentScreen({ opened, onClosed, onOptions }: Props) {
 
   const exportZip = async () => {
     try {
-      await sync.flush();
+      await flushAll();
       const target = await api.pickExport(info.name, "zip");
       if (target) await api.exportZip(id.current, target);
     } catch (e) {
@@ -368,22 +383,38 @@ export function DocumentScreen({ opened, onClosed, onOptions }: Props) {
   };
 
   const changeMode = async (next: Mode) => {
-    if (next !== "edit" && next !== "split") {
+    if (next === "print") {
       setFind(null);
-      await sync.flush();
+      await flushAll();
     }
     const scroller = canvas.current?.querySelector(".scroller:not([hidden])");
-    if (scroller && mode !== "code") scroll.current = scroller.scrollTop;
-    if (next === "split") setSelected(live.current?.selectedSpots() ?? null);
+    if (scroller) scroll.current = scroller.scrollTop;
+    if (next === "code") setSelected(live.current?.selectedSpots() ?? null);
     setMode(next);
-    if (next === "edit" || next === "split") setTimeout(() => live.current?.view.focus());
+    if (next !== "print") setTimeout(() => live.current?.view.focus());
   };
 
   /** Abre el código junto a la página, en lo seleccionado o en el párrafo del cursor. */
   const showCode = async () => {
-    await changeMode("split");
+    await changeMode("code");
+    setReveal((old) => old + 1);
     setSelected(live.current?.selectedSpots(true) ?? null);
   };
+
+  const showFiles = () => {
+    setPrefs({ showFiles: true });
+    void changeMode("code");
+  };
+
+  // La primera vez que se abre el código, la página se ajusta al ancho que le queda.
+  useLayoutEffect(() => {
+    const scroller = canvas.current?.querySelector<HTMLElement>(".scroller");
+    const sheet = scroller?.querySelector<HTMLElement>(".page");
+    if (mode !== "code" || codeZoom !== null || !scroller || !sheet?.offsetWidth) return;
+    // Los márgenes de `.scroller`.
+    const fits = ((scroller.clientWidth - 48) / sheet.offsetWidth) * zoom;
+    setCodeZoom(clampZoom(Math.min(zoom, Math.floor(fits / 5) * 5)));
+  }, [mode]);
 
   const openFind = (replace: boolean, text?: string) => {
     const state = live.current?.view.state;
@@ -447,7 +478,7 @@ export function DocumentScreen({ opened, onClosed, onOptions }: Props) {
     { name: "Guardar como plantilla", run: () => setNaming(true) },
     { name: "Documento nuevo", keys: "Ctrl+N", run: () => void api.openWindow(null).catch(fail) },
     { name: "Abrir", keys: "Ctrl+O", run: () => void openAnother() },
-    { name: "Archivos del documento", run: () => void changeMode("code") },
+    { name: "Archivos del documento", run: () => showFiles() },
     { name: "Exportar proyecto LaTeX", run: () => void exportZip() },
     { name: "Exportar PDF", run: () => void exportPdf() },
     { name: "Negrita", keys: "Ctrl+B", run: run(commands.strong) },
@@ -775,7 +806,7 @@ export function DocumentScreen({ opened, onClosed, onOptions }: Props) {
             ))}
           </Group>
           <Group name="Mostrar">
-            <button type="button" className="big" onClick={() => void changeMode("code")}>
+            <button type="button" className="big" onClick={showFiles}>
               <span className="accent enlarged">
                 <FolderOpen16Regular />
               </span>
@@ -850,7 +881,7 @@ export function DocumentScreen({ opened, onClosed, onOptions }: Props) {
             onClose={() => setFind(null)}
           />
         )}
-        <div className={`scroller ${mode === "split" ? "half" : ""}`} hidden={!paged}>
+        <div className={`scroller ${mode === "code" ? "half" : ""}`} hidden={!paged}>
           <div
             style={{
               ...(proposed
@@ -885,15 +916,16 @@ export function DocumentScreen({ opened, onClosed, onOptions }: Props) {
           </div>
         </div>
         {mode === "print" && <PrintView preview={preview} ready={ready} zoom={zoom / 100} />}
-        {editor && (mode === "code" || mode === "split") && (
+        {editor && mode === "code" && (
           <CodeEditor
-            key={mode}
             info={info}
             editor={editor}
             preview={preview}
-            compact={mode === "split"}
             autosave={getPrefs().autosave}
             selected={selected}
+            reveal={reveal}
+            onNotice={setNotice}
+            flusher={codeFlush}
             onFlush={() => sync.flush()}
             onApplied={(opened) => update(opened.info)}
             onError={fail}
@@ -932,7 +964,7 @@ export function DocumentScreen({ opened, onClosed, onOptions }: Props) {
         mode={mode}
         zoom={zoom}
         onMode={(next) => void changeMode(next)}
-        onZoom={(value) => setZoom(clampZoom(value))}
+        onZoom={(value) => setZoom(() => clampZoom(value))}
       />
 
       {saving && (
@@ -949,7 +981,7 @@ export function DocumentScreen({ opened, onClosed, onOptions }: Props) {
           name={info.name}
           onlyName
           onSave={async (_, name) => {
-            await sync.flush();
+            await flushAll();
             await settled();
             await api.saveTemplate(id.current, name);
             setNaming(false);

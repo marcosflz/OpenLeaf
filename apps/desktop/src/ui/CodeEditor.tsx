@@ -1,5 +1,5 @@
-// Vista de código: el LaTeX del documento, editable, con errores, autocompletado y los mismos
-// cambios que la página (lo escrito aquí entra en su historial de deshacer).
+// Vista de código: los archivos del documento y su LaTeX, editable, con errores, autocompletado y
+// los mismos cambios que la página, que está al lado (lo escrito aquí entra en su historial).
 import { Button } from "@fluentui/react-components";
 import { autocompletion, type Completion, type CompletionContext } from "@codemirror/autocomplete";
 import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
@@ -19,11 +19,15 @@ import {
   lineNumbers,
 } from "@codemirror/view";
 import { tags } from "@lezer/highlight";
-import { useEffect, useRef, useState } from "react";
-import { api, type DocumentInfo, type FileInfo, type Opened, type PreviewState } from "../api";
+import { PanelLeft16Regular } from "@fluentui/react-icons";
+import { type RefObject, useEffect, useRef, useState } from "react";
+import { api, type DocumentInfo, fileUrl, type Opened, pdfUrl, type PreviewState } from "../api";
 import type { Spot } from "../editor/counterpart";
 import type { PageEditor } from "../editor/editor";
 import { labelsIn, parseBib } from "../editor/objects";
+import { setPrefs, usePrefs } from "../prefs";
+import { FileTree, type Listing } from "./FileTree";
+import { kindOf } from "./files";
 
 const COMMANDS = [
   "section{}", "subsection{}", "subsubsection{}", "chapter{}", "paragraph{}", "textbf{}", "textit{}",
@@ -59,6 +63,9 @@ function difference(old: string, next: string) {
   return { from, to: old.length - end, insert: next.slice(from, next.length - end) };
 }
 
+/** Los mismos que `TEXT_FILES` en `session.rs`. */
+const TEXT_FILE = /\.(tex|bib|sty|cls|bst|txt|csv|md|dat)$/i;
+
 const setMark = StateEffect.define<{ from: number; to: number } | null>();
 
 /** Lo seleccionado en la página. */
@@ -85,22 +92,36 @@ interface Props {
   info: DocumentInfo;
   editor: PageEditor;
   preview: PreviewState | null;
-  /** Solo el principal, junto a la página. */
-  compact?: boolean;
   autosave: boolean;
   /** Lo seleccionado en la página, para marcarlo aquí. */
   selected: { from: Spot; to: Spot } | null;
+  /** Cambia con cada «Ver en código»: hay que enseñar el archivo principal. */
+  reveal: number;
   /** Espera a que lo escrito en la página llegue al documento. */
   onFlush(): Promise<void>;
-  onApplied(opened: Opened): void;
+  onApplied(opened: Pick<Opened, "info">): void;
+  /** Aquí se deja cómo enviar ya lo escrito, para guardar o cerrar. */
+  flusher: RefObject<(() => Promise<void>) | null>;
+  onNotice(text: string): void;
   onError(error: unknown): void;
 }
 
-export function CodeEditor({ info, editor, preview, compact, autosave, selected, onFlush, onApplied, onError }: Props) {
+export function CodeEditor(props: Props) {
+  const { info, editor, preview, autosave, selected, reveal, onFlush, onApplied, onNotice, onError, flusher } = props;
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
-  const [files, setFiles] = useState<FileInfo[]>([]);
+  const [files, setFiles] = useState<Listing>({ files: [], loose: false, partial: false });
+  /** Enseñar la carpeta entera de un `.tex` suelto. */
+  const [all, setAll] = useState(false);
+  const { showFiles } = usePrefs();
   const [chosen, setChosen] = useState(info.main);
+  const known = files.files.find((file) => file.name === chosen);
+  // Uno recién creado o movido aún no está en la lista.
+  const kind = kindOf(chosen, chosen === info.main || (known?.text ?? TEXT_FILE.test(chosen)));
+  /** Archivo que tiene abierto `view`: al cambiar de archivo, `chosen` ya es el siguiente. */
+  const shown = useRef(chosen);
+  /** Sube cuando el archivo abierto ha cambiado en el disco. */
+  const [version, setVersion] = useState(0);
   /** Lo escrito aquí que aún no ha llegado al documento. */
   const pending = useRef<ReturnType<typeof setTimeout> | null>(null);
   const citations = useRef<string[]>([]);
@@ -113,20 +134,25 @@ export function CodeEditor({ info, editor, preview, compact, autosave, selected,
   now.current = { info, autosave, onApplied, onError, chosen };
   const main = chosen === info.main;
 
-  const send = async () => {
+  /** Envío en curso: guardar o cerrar lo esperan. */
+  const sending = useRef<Promise<void>>(Promise.resolve());
+  const send = () => (sending.current = deliver());
+  const deliver = async () => {
     pending.current = null;
     const current = view.current;
     if (!current) return;
-    const { info, autosave, onApplied, onError, chosen } = now.current;
+    const { info, autosave, onApplied, onError } = now.current;
+    const file = shown.current;
     const text = current.state.doc.toString();
     try {
-      if (chosen === info.main) {
+      if (file === info.main) {
         const opened = await api.setSource(info.id, text, autosave);
         editor.replaceDocument(opened.page);
         onApplied(opened);
       } else {
-        await api.writeFile(info.id, chosen, text);
-        if (chosen.endsWith(".bib")) citations.current = parseBib(text).map((source) => source.key);
+        await api.writeFile(info.id, file, text);
+        onApplied({ info: await api.storeFiles(info.id, autosave) });
+        if (file.endsWith(".bib")) citations.current = parseBib(text).map((source) => source.key);
       }
     } catch (e) {
       onError(e);
@@ -184,27 +210,66 @@ export function CodeEditor({ info, editor, preview, compact, autosave, selected,
   useEffect(() => {
     let current = true;
     void api
-      .files(info.id)
+      .files(info.id, all)
       .then(async (list) => {
         if (!current) return;
         setFiles(list);
-        const bib = list.find((file) => file.name.endsWith(".bib"));
+        const bib = list.files.find((file) => file.name.endsWith(".bib"));
         if (bib) citations.current = parseBib(await api.fileText(info.id, bib.name)).map((source) => source.key);
       })
       .catch(onError);
     return () => {
       current = false;
     };
-  }, [info.id]);
+    // Al compilar se sabe qué archivos usa, y el asistente u otro programa pueden haber añadido.
+  }, [info.id, all, preview?.state === "ready" ? preview : null]);
+
+  /** Tras crear, mover o eliminar. */
+  const onChanged = async (opened?: Opened | null) => {
+    if (opened) {
+      editor.replaceDocument(opened.page);
+      onApplied(opened);
+    }
+    onApplied({ info: await api.storeFiles(info.id, autosave) });
+    setFiles(await api.files(info.id, all));
+    // Puede haberse corregido el archivo que está abierto.
+    if (!main) setVersion((old) => old + 1);
+  };
+
+  /** Lo escrito, aquí y en la página, llega al documento. */
+  const flushCode = async () => {
+    if (pending.current) {
+      clearTimeout(pending.current);
+      void send();
+    }
+    await sending.current;
+  };
+  const flush = async () => {
+    await flushCode();
+    await onFlush();
+  };
+  useEffect(() => {
+    flusher.current = flushCode;
+    // Lo último se envía al cerrarse esta vista: también hay que esperarlo.
+    return () => {
+      flusher.current = () => sending.current;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (reveal) setChosen(info.main);
+  }, [reveal]);
 
   // Un editor por archivo.
   useEffect(() => {
+    if (kind !== "text") return;
     let current = true;
     const target = host.current!;
     void (async () => {
       const text = main ? await api.source(info.id) : await api.fileText(info.id, chosen);
       if (!current) return;
       view.current?.destroy();
+      shown.current = chosen;
       view.current = new EditorView({
         parent: target,
         state: EditorState.create({
@@ -226,7 +291,7 @@ export function CodeEditor({ info, editor, preview, compact, autosave, selected,
             EditorView.lineWrapping,
             EditorView.contentAttributes.of({ "aria-label": `Código de ${chosen}`, spellcheck: "false" }),
             EditorView.updateListener.of((update) => {
-              if (compact && update.selectionSet && update.view.hasFocus && now.current.chosen === now.current.info.main) {
+              if (update.selectionSet && update.view.hasFocus && now.current.chosen === now.current.info.main) {
                 clearTimeout(lookup.current);
                 lookup.current = setTimeout(() => void showInPage().catch(onError), 120);
               }
@@ -250,7 +315,7 @@ export function CodeEditor({ info, editor, preview, compact, autosave, selected,
       view.current?.destroy();
       view.current = null;
     };
-  }, [info.id, chosen]);
+  }, [info.id, chosen, kind, version]);
 
   // Lo escrito en la página llega al código si aquí no hay nada pendiente.
   useEffect(() => {
@@ -299,44 +364,73 @@ export function CodeEditor({ info, editor, preview, compact, autosave, selected,
   }, [preview, chosen, files]);
 
   return (
-    <div className={`code-pane ${compact ? "compact" : ""}`}>
-      {!compact && (
-        <nav className="files" aria-label="Archivos del documento">
-          <strong>Archivos</strong>
-          {files.map((file) => (
-            <button
-              type="button"
-              key={file.name}
-              className={file.name === chosen ? "on" : ""}
-              aria-current={file.name === chosen}
-              disabled={!file.text}
-              title={file.name}
-              onClick={() => setChosen(file.name)}
-            >
-              <span>{file.name}</span>
-              <small>{size(file.size)}</small>
-            </button>
-          ))}
-        </nav>
+    <div className="code-pane">
+      {showFiles && (
+        <FileTree
+          id={info.id}
+          main={info.main}
+          chosen={chosen}
+          files={files}
+          all={all}
+          autosave={autosave}
+          onAll={setAll}
+          onChoose={setChosen}
+          onFlush={flush}
+          onChanged={onChanged}
+          onNotice={onNotice}
+          onError={onError}
+        />
       )}
       <div className="code-view">
         <div className="code-head">
-          <strong>Código LaTeX</strong>
-          <span className="muted">{chosen}</span>
-          <span className="spacer" />
           <Button
             size="small"
-            onClick={() => void navigator.clipboard.writeText(view.current?.state.doc.toString() ?? "").catch(onError)}
-          >
-            Copiar
-          </Button>
+            appearance="subtle"
+            icon={<PanelLeft16Regular />}
+            title={showFiles ? "Ocultar los archivos" : "Ver los archivos"}
+            aria-label="Panel de archivos"
+            aria-pressed={showFiles}
+            onClick={() => setPrefs({ showFiles: !showFiles })}
+          />
+          <strong className="code-name" title={chosen}>
+            {chosen}
+          </strong>
+          <span className="spacer" />
+          {kind === "text" && (
+            <Button
+              size="small"
+              onClick={() => void navigator.clipboard.writeText(view.current?.state.doc.toString() ?? "").catch(onError)}
+            >
+              Copiar
+            </Button>
+          )}
         </div>
-        <div className="code-host" ref={host} />
+        {kind === "text" ? (
+          <div className="code-host" ref={host} />
+        ) : (
+          <div className="file-shown">
+            {kind === "image" && <img src={fileUrl(chosen)} alt={chosen} />}
+            {kind === "pdf" && <PdfFile key={chosen} id={info.id} path={chosen} />}
+            {kind === "other" && <p className="muted">Este tipo de archivo no se puede ver aquí.</p>}
+          </div>
+        )}
       </div>
     </div>
   );
 }
 
+/** Páginas de un PDF del documento, una debajo de otra; se dibujan al llegar a ellas. */
+function PdfFile({ id, path }: { id: string; path: string }) {
+  const [pages, setPages] = useState<number | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    void api.pdfPages(id, path).then(setPages, () => setFailed(true));
+  }, []);
+  if (failed) return <p className="muted">No se puede leer este PDF.</p>;
+  return Array.from({ length: pages ?? 0 }, (_, i) => (
+    <img key={i} loading="lazy" className="pdf-page" src={pdfUrl(i, path)} alt={`Página ${i + 1}`} />
+  ));
+}
 
 /** Escribe la orden y deja el cursor en su primer argumento vacío. */
 const insertCommand =
@@ -350,9 +444,3 @@ const insertCommand =
 
 /** Cambio que viene de fuera (la página): no se vuelve a enviar. */
 const external = Annotation.define<boolean>();
-
-function size(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
-  return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
-}

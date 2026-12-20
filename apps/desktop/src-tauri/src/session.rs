@@ -30,7 +30,7 @@ impl AppError {
         }
     }
 
-    fn io(action: &str, path: &Path, error: &io::Error) -> Self {
+    pub fn io(action: &str, path: &Path, error: &io::Error) -> Self {
         Self::new(format!("No se pudo {action} «{}»: {error}", path.display()))
     }
 }
@@ -213,6 +213,20 @@ pub struct FileInfo {
     pub text: bool,
 }
 
+impl FileInfo {
+    pub fn of(name: &str, path: &Path) -> Self {
+        Self {
+            size: path.metadata().map_or(0, |data| data.len()),
+            text: Path::new(name).extension().is_some_and(|ext| {
+                TEXT_FILES
+                    .iter()
+                    .any(|known| ext.eq_ignore_ascii_case(known))
+            }),
+            name: name.to_string(),
+        }
+    }
+}
+
 const TEXT_FILES: [&str; 9] = ["tex", "bib", "sty", "cls", "bst", "txt", "csv", "md", "dat"];
 
 fn read_disk(path: &Path) -> Result<(Disk, String)> {
@@ -274,7 +288,8 @@ impl Session {
             .as_ref()
             .filter(|entry| entry.pending)
             .and_then(|entry| library.recovery(&entry.id))
-            .filter(|text| *text != disk.text);
+            // En un paquete lo pendiente puede ser solo un capítulo o una imagen.
+            .filter(|text| package::is_package(&path) || *text != disk.text);
         let recovered = recovery.is_some();
         let id = known
             .as_ref()
@@ -287,6 +302,7 @@ impl Session {
         } else {
             path.parent().unwrap_or(&path).to_path_buf()
         };
+        let added = recovered && package::is_package(&path);
         let session = Self {
             id,
             name: display_name(&path),
@@ -297,7 +313,7 @@ impl Session {
             recovered,
             main,
             files,
-            added: false,
+            added,
         };
         session.record(library)?;
         Ok(session)
@@ -376,7 +392,12 @@ impl Session {
             .extension()
             .map(|ext| ext.to_string_lossy().to_ascii_lowercase())
             .unwrap_or_default();
-        let dir = self.files.join(folder);
+        let dir = if folder.is_empty() {
+            self.files.clone()
+        } else {
+            self.resource(folder)
+                .ok_or_else(|| AppError::new("Esa carpeta no es válida."))?
+        };
         fs::create_dir_all(&dir).map_err(|error| AppError::io("crear", &dir, &error))?;
         let file = (1..)
             .map(|n| {
@@ -396,7 +417,11 @@ impl Session {
         let target = dir.join(&file);
         fs::write(&target, bytes).map_err(|error| AppError::io("guardar", &target, &error))?;
         self.added |= self.packaged();
-        Ok(format!("{folder}/{file}"))
+        Ok(if folder.is_empty() {
+            file
+        } else {
+            format!("{folder}/{file}")
+        })
     }
 
     /// Escribe un archivo del documento con ese nombre exacto (un adjunto del asistente).
@@ -431,8 +456,13 @@ impl Session {
     }
 
     /// Los recursos viajan dentro de un `.leaf` (o del borrador), no en una carpeta ajena.
-    fn packaged(&self) -> bool {
+    pub fn packaged(&self) -> bool {
         self.path.as_deref().is_none_or(package::is_package)
+    }
+
+    /// Han cambiado los archivos que acompañan al texto: hay que guardarlos otra vez.
+    pub fn touched(&mut self) {
+        self.added |= self.packaged();
     }
 
     /// Ruta del archivo principal dentro del documento.
@@ -480,6 +510,21 @@ impl Session {
             self.save(false, library)?;
         }
         Ok(changed)
+    }
+
+    /// Pone a salvo los cambios en los demás archivos, como se hace con los del texto.
+    pub fn store(&mut self, autosave: bool, library: &mut Library) -> Result<()> {
+        if self.is_saved() {
+            return Ok(());
+        }
+        library
+            .write_recovery(&self.id, self.source())
+            .map_err(|error| AppError::new(format!("No se pudo proteger el texto: {error}")))?;
+        self.record(library)?;
+        if autosave && self.path.is_some() {
+            self.save(false, library)?;
+        }
+        Ok(())
     }
 
     /// Sustituye el texto entero (vista de código o asistente). Devuelve si cambió.
@@ -606,15 +651,7 @@ impl Session {
             .contents(&library.folder(&self.id))
             .into_iter()
             .filter(|(name, _)| *name != self.main)
-            .map(|(name, path)| FileInfo {
-                size: path.metadata().map_or(0, |data| data.len()),
-                text: Path::new(&name).extension().is_some_and(|ext| {
-                    TEXT_FILES
-                        .iter()
-                        .any(|known| ext.eq_ignore_ascii_case(known))
-                }),
-                name,
-            });
+            .map(|(name, path)| FileInfo::of(&name, &path));
         std::iter::once(main).chain(others).collect()
     }
 
@@ -670,6 +707,7 @@ impl Session {
         }
         (self.disk, self.main) = (Some(disk), main);
         self.recovered = false;
+        self.added = false;
         self.record(library)
     }
 
@@ -740,7 +778,7 @@ pub(crate) fn safe_name(name: &str) -> String {
     out.trim_end_matches('-').chars().take(60).collect()
 }
 
-fn valid_name(name: &str) -> Result<&str> {
+pub fn valid_name(name: &str) -> Result<&str> {
     let name = name.trim();
     let device = name
         .split('.')
@@ -752,7 +790,7 @@ fn valid_name(name: &str) -> Result<&str> {
             && (device.starts_with("COM") || device.starts_with("LPT"))
             && device.ends_with(|c: char| c.is_ascii_digit()));
     if name.is_empty() {
-        Err(AppError::new("Escribe un nombre para el documento."))
+        Err(AppError::new("Escribe un nombre."))
     } else if reserved || name.ends_with('.') || name.len() > 120 {
         Err(AppError::new("Windows no admite ese nombre."))
     } else if name.contains(['\\', '/', ':', '*', '?', '"', '<', '>', '|'])
@@ -843,6 +881,67 @@ mod tests {
         );
         let again = session.save_as(&temporary.0, "Mi informe", &mut library);
         assert!(again.is_err(), "no pisa un documento existente");
+    }
+
+    #[test]
+    fn lo_cambiado_en_otros_archivos_tambien_se_guarda_y_se_recupera() {
+        let temporary = Temporary::new();
+        let mut library = Library::open(temporary.0.join("app"));
+        let mut session = blank(&library);
+        session.write_file("uno.tex", "original").expect("escribir");
+        session
+            .save_as(&temporary.0, "Libro", &mut library)
+            .expect("guardar");
+        let leaf = temporary.0.join("Libro.leaf");
+
+        // Sin autoguardado cuenta como pendiente, y tras un cierre inesperado sigue ahí.
+        session.write_file("uno.tex", "cambiado").expect("escribir");
+        crate::tree::create(&mut session, "carpeta", true).expect("crear");
+        crate::tree::rename(
+            &mut session,
+            &mut library,
+            "uno.tex",
+            "carpeta/dos.tex",
+            false,
+        )
+        .expect("mover");
+        session.store(false, &mut library).expect("proteger");
+        assert!(session.info().unsaved);
+        drop(session);
+        let mut session = Session::open(&leaf, &mut library).expect("abrir");
+        assert!(session.info().recovered);
+        assert_eq!(
+            session
+                .file_text("carpeta/dos.tex", &library)
+                .expect("leer"),
+            "cambiado"
+        );
+        assert!(session.file_text("uno.tex", &library).is_err());
+
+        // Con autoguardado llega al `.leaf` sin tocar el texto principal.
+        session.store(true, &mut library).expect("guardar");
+        assert!(session.info().saved);
+        let session = Session::open(&leaf, &mut library).expect("abrir");
+        assert!(!session.info().recovered);
+        assert!(session.file_text("carpeta/dos.tex", &library).is_ok());
+
+        // Nada sale de la carpeta ni pisa el principal.
+        let mut session = session;
+        for name in [
+            "../x.tex",
+            "a/../../x.tex",
+            "main.tex",
+            "c:x",
+            "a%b.tex",
+            "",
+        ] {
+            assert!(
+                crate::tree::create(&mut session, name, false).is_err(),
+                "{name}"
+            );
+        }
+        assert!(crate::tree::removable(&session, "main.tex").is_err());
+        assert!(crate::tree::removable(&session, "../Libro.leaf").is_err());
     }
 
     #[test]

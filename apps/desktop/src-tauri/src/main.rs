@@ -18,6 +18,7 @@ mod session;
 mod snap;
 mod spell;
 mod templates;
+mod tree;
 mod update;
 
 use std::collections::HashMap;
@@ -33,7 +34,7 @@ use library::{Entry, Library};
 use preview::{Preview, PreviewState};
 use serde::Serialize;
 use serde_json::Value;
-use session::{AppError, DocumentInfo, FileInfo, Result, Session, inside};
+use session::{AppError, DocumentInfo, Result, Session, inside};
 use tauri::http::{Response, StatusCode, header};
 use tauri::{AppHandle, Manager, State, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_dialog::DialogExt;
@@ -780,10 +781,107 @@ fn spell_learn(app: State<'_, App>, word: &str) -> Result<()> {
 }
 
 #[tauri::command]
-fn files(app: State<'_, App>, window: WebviewWindow, id: &str) -> Result<Vec<FileInfo>> {
+fn files(app: State<'_, App>, window: WebviewWindow, id: &str, all: bool) -> Result<tree::Listing> {
     let mut work = app.lock();
     let (session, library) = work.current(&window, id)?;
-    Ok(session.list_files(library))
+    Ok(tree::list(session, library, all))
+}
+
+/// Tras cambiar los archivos del documento: se vuelve a compilar y la copia de los agentes que
+/// estén trabajando se pone al día.
+fn files_changed(work: &mut Work, window: &WebviewWindow, id: &str) -> Result<()> {
+    let watching = work
+        .window(window)
+        .assistant
+        .as_ref()
+        .is_some_and(|(_, assistant)| assistant.watching());
+    if watching {
+        let (session, library) = work.current(window, id)?;
+        let files = session.all_files(library);
+        assistant(work, window, id)?.update(files);
+    }
+    work.compile(window);
+    Ok(())
+}
+
+#[tauri::command(async)]
+fn create_entry(
+    app: State<'_, App>,
+    window: WebviewWindow,
+    id: &str,
+    name: &str,
+    folder: bool,
+) -> Result<()> {
+    let mut work = app.lock();
+    tree::create(work.current(&window, id)?.0, name, folder)?;
+    files_changed(&mut work, &window, id)
+}
+
+#[derive(Serialize)]
+struct Moved {
+    /// Órdenes de LaTeX corregidas.
+    links: usize,
+    /// El documento, si ha cambiado su archivo principal.
+    opened: Option<Opened>,
+}
+
+#[tauri::command(async)]
+fn move_entry(
+    app: State<'_, App>,
+    window: WebviewWindow,
+    id: &str,
+    from: &str,
+    to: &str,
+    autosave: bool,
+) -> Result<Moved> {
+    let mut work = app.lock();
+    let (session, library) = work.current(&window, id)?;
+    let (links, main) = tree::rename(session, library, from, to, autosave)?;
+    let opened = main.then(|| Opened::new(session));
+    files_changed(&mut work, &window, id)?;
+    Ok(Moved { links, opened })
+}
+
+/// Lleva un archivo o una carpeta del documento a la Papelera.
+#[tauri::command(async)]
+fn delete_entry(app: State<'_, App>, window: WebviewWindow, id: &str, name: &str) -> Result<()> {
+    let path = tree::removable(app.lock().current(&window, id)?.0, name)?;
+    // Sin retener la aplicación: Windows puede tardar.
+    tree::recycle(&path)?;
+    let mut work = app.lock();
+    work.current(&window, id)?.0.touched();
+    files_changed(&mut work, &window, id)
+}
+
+/// Guarda (o protege, sin autoguardado) lo cambiado en archivos que no son el principal.
+#[tauri::command(async)]
+fn store_files(
+    app: State<'_, App>,
+    window: WebviewWindow,
+    id: &str,
+    autosave: bool,
+) -> Result<DocumentInfo> {
+    let mut work = app.lock();
+    let (session, library) = work.current(&window, id)?;
+    session.store(autosave, library)?;
+    Ok(session.info())
+}
+
+/// Veces que el documento carga ese archivo.
+#[tauri::command(async)]
+fn file_uses(app: State<'_, App>, window: WebviewWindow, id: &str, name: &str) -> Result<usize> {
+    let mut work = app.lock();
+    let (session, library) = work.current(&window, id)?;
+    Ok(tree::uses(session, library, name))
+}
+
+/// Páginas de un PDF que acompaña al documento.
+#[tauri::command(async)]
+fn pdf_pages(app: State<'_, App>, window: WebviewWindow, id: &str, name: &str) -> Result<u32> {
+    let path = app.lock().current(&window, id)?.0.resource(name);
+    path.and_then(|path| std::fs::read(path).ok())
+        .and_then(preview::pdf_pages)
+        .ok_or_else(|| AppError::new("No se puede leer ese PDF."))
 }
 
 #[tauri::command]
@@ -813,9 +911,6 @@ fn add_file(
             .unwrap_or_default()
     };
     let (id, folder, name) = (header("x-id"), header("x-folder"), header("x-name"));
-    if !matches!(folder.as_str(), "figuras" | "archivos") {
-        return Err(AppError::new("Carpeta no admitida."));
-    }
     let mut work = app.lock();
     let (session, _) = work.current(&window, &id)?;
     session.add_file(&folder, &name, bytes)
@@ -1073,14 +1168,29 @@ fn page_response(app: &AppHandle, label: &str, path: &str) -> Response<Vec<u8>> 
             let work = app.lock();
             let session = work.windows.get(label)?.session.as_ref()?;
             let name = percent_decode(name);
-            if let Some(path) = session.resource(&name)
-                && let Ok(bytes) = std::fs::read(path)
-            {
-                return Some(bytes);
+            // `\includegraphics` admite el nombre sin extensión.
+            for ext in ["", ".png", ".jpg", ".jpeg"] {
+                if let Some(path) = session.resource(&format!("{name}{ext}"))
+                    && let Ok(bytes) = std::fs::read(path)
+                {
+                    return Some(bytes);
+                }
             }
             // Lo que usa una propuesta del asistente aún está solo en su copia.
             let copy = work.library.folder(session.id()).join("assistant");
             return std::fs::read(inside(&copy, &name)?).ok();
+        }
+        // Una página de un PDF que acompaña al documento.
+        if let Some((page, name)) = path
+            .strip_prefix("/pdf/")
+            .and_then(|rest| rest.split_once('/'))
+        {
+            let file = {
+                let work = app.lock();
+                let session = work.windows.get(label)?.session.as_ref()?;
+                session.resource(&percent_decode(name))?
+            };
+            return preview::pdf_page(std::fs::read(file).ok()?, page.parse().ok()?);
         }
         if let Some(id) = path.strip_prefix("/template/") {
             let folder = templates::folder(&app.lock().library, id)?;
@@ -1199,6 +1309,12 @@ fn main() {
             add_file,
             apply,
             close_document,
+            create_entry,
+            delete_entry,
+            file_uses,
+            store_files,
+            move_entry,
+            pdf_pages,
             default_folder,
             export_pdf,
             export_zip,

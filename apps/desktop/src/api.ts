@@ -101,6 +101,7 @@ export interface Template {
   /** Creada con «Guardar como plantilla». */
   own: boolean;
 }
+/** Las carpetas vacías acaban en `/`. */
 export interface FileInfo {
   name: string;
   size: number;
@@ -214,7 +215,20 @@ export const api = {
   updateInstall: () => invoke<void>("update_install"),
   updatePage: () => invoke<void>("update_page"),
   previewState: () => invoke<PreviewState | null>("preview_state"),
-  files: (id: string) => invoke<FileInfo[]>("files", { id }),
+  /** Archivos del documento. `all`: de un `.tex` suelto, su carpeta entera. */
+  files: (id: string, all = false) =>
+    invoke<{ files: FileInfo[]; loose: boolean; partial: boolean }>("files", { id, all }),
+  createEntry: (id: string, name: string, folder: boolean) => invoke<void>("create_entry", { id, name, folder }),
+  /** Mueve o cambia el nombre y corrige el LaTeX que lo cargaba. */
+  moveEntry: (id: string, from: string, to: string, autosave: boolean) =>
+    invoke<{ links: number; opened: Opened | null }>("move_entry", { id, from, to, autosave }),
+  /** A la Papelera. */
+  deleteEntry: (id: string, name: string) => invoke<void>("delete_entry", { id, name }),
+  /** Guarda lo cambiado en archivos que no son el principal. */
+  storeFiles: (id: string, autosave: boolean) => invoke<DocumentInfo>("store_files", { id, autosave }),
+  /** Veces que el documento lo carga. */
+  fileUses: (id: string, name: string) => invoke<number>("file_uses", { id, name }),
+  pdfPages: (id: string, name: string) => invoke<number>("pdf_pages", { id, name }),
   fileText: (id: string, name: string) => invoke<string>("file_text", { id, name }),
   defaultFolder: () => invoke<string>("default_folder"),
   pickDocument: () => invoke<string | null>("pick_document"),
@@ -235,7 +249,7 @@ export const api = {
   /** Guarda en el documento una imagen pegada o soltada; devuelve su ruta relativa. */
   addFile: async (id: string, file: File, folder = "figuras") =>
     invoke<string>("add_file", new Uint8Array(await file.arrayBuffer()), {
-      headers: { "x-id": encodeURIComponent(id), "x-folder": folder, "x-name": encodeURIComponent(file.name || "imagen.png") },
+      headers: { "x-id": encodeURIComponent(id), "x-folder": encodeURIComponent(folder), "x-name": encodeURIComponent(file.name || "imagen.png") },
     }),
   /** Elige una imagen del equipo y la copia al documento. */
   insertImage: (id: string) => invoke<string | null>("insert_image", { id }),
@@ -254,6 +268,10 @@ export const bandsUrl = (generation: number, page: number, top: number, bottom: 
 
 /** Archivo del documento abierto en esta ventana, como una imagen. */
 export const fileUrl = (path: string) => `http://page.localhost/file/${path.split("/").map(encodeURIComponent).join("/")}`;
+
+/** Página de un PDF que acompaña al documento. */
+export const pdfUrl = (page: number, path: string) =>
+  `http://page.localhost/pdf/${page}/${path.split("/").map(encodeURIComponent).join("/")}`;
 
 export const templateUrl = (id: string) => `http://page.localhost/template/${id}`;
 

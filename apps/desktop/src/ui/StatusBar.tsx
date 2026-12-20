@@ -18,7 +18,6 @@ import {
   BookLetter20Regular,
   CheckmarkCircle16Regular,
   Code16Regular,
-  SplitVertical16Regular,
   DocumentText16Regular,
   ErrorCircle16Regular,
   Print16Regular,
@@ -28,12 +27,11 @@ import type { PreviewState } from "../api";
 import type { SpellingStatus } from "../editor/spelling";
 import { LANGUAGES, languageName, plural } from "./format";
 
-export type Mode = "edit" | "print" | "code" | "split";
+export type Mode = "edit" | "code" | "print";
 export const MODES = [
   { id: "edit", name: "Edición", icon: <DocumentText16Regular /> },
-  { id: "print", name: "Impresión", icon: <Print16Regular /> },
   { id: "code", name: "Código", icon: <Code16Regular /> },
-  { id: "split", name: "Página y código", icon: <SplitVertical16Regular /> },
+  { id: "print", name: "Impresión", icon: <Print16Regular /> },
 ] as const;
 
 interface Props {

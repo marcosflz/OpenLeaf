@@ -7,6 +7,8 @@ source:
   - apps/desktop/src-tauri/src/main.rs
   - apps/desktop/src-tauri/src/session.rs
   - apps/desktop/src-tauri/src/package.rs
+  - apps/desktop/src-tauri/src/tree.rs
+  - apps/desktop/src/ui/FileTree.tsx
   - apps/desktop/src-tauri/src/flow.rs
   - apps/desktop/src/editor/flow.ts
   - apps/desktop/src/editor/boxes.ts
@@ -163,8 +165,19 @@ estimación de `Layout::read`.
   última tecla, `set_source` vuelve a leer el texto entero y la página recibe solo lo distinto
   en una transacción (`PageEditor.replaceDocument`). El cambio es un `ReplaceStep` exacto
   (`replace.ts`): `tr.replace` ajusta el trozo y funde columnas. Así un Ctrl+Z en la página deshace lo
-  escrito en el código. «Página y código» muestra las dos a la vez; lo escrito en la página
-  llega al código si este no tiene cambios pendientes.
+  escrito en el código. La página está al lado, con su propio zoom; lo escrito en ella llega al
+  código si este no tiene cambios pendientes.
+- Hay tres vistas: «Edición», «Código» (archivos, código y página) e «Impresión».
+- El árbol de archivos (`ui/FileTree.tsx`, `tree.rs`) crea, cambia el nombre, mueve arrastrando,
+  recibe archivos del Explorador y elimina, siempre a la Papelera. Imágenes y PDF se ven al
+  pulsarlos. El archivo principal no se mueve ni se elimina.
+- Al mover algo, `package::relink` corrige las órdenes que lo cargan (`LOADERS`) y
+  `\graphicspath`. Resuelve cada argumento antes de mover: un texto que solo coincide no se toca.
+- De un `.tex` suelto se enseña lo que usa el documento; «Ver toda la carpeta» enseña el resto
+  (`folder_files`, hasta 5000 entradas y sin carpetas ocultas).
+- Lo cambiado en archivos que no son el principal se guarda con `store_files`: sin él, ni cuenta
+  como pendiente ni llega al `.leaf`. Guardar, exportar y cerrar esperan antes a lo último
+  escrito en el código (`flushAll`).
 - Los errores de compilación se marcan en su línea: `Problem.file` dice en qué archivo están,
   vacío si es el principal. Los números de línea coinciden porque la sonda de `flow.rs` va en
   la misma línea que el comienzo del texto.
@@ -210,7 +223,7 @@ estimación de `Layout::read`.
   en `img-src` para las miniaturas.
 - `OPENLEAF_ASSISTANT_FAKE` sustituye el agente por uno que añade un párrafo (o la imagen
   adjunta): así las pruebas no usan red ni claves.
-- Herramientas avanzadas (Vista): lista de archivos en «Código», abrir la carpeta y un terminal
+- Herramientas avanzadas (Vista): árbol de archivos en «Código», abrir la carpeta y un terminal
   externo (Windows Terminal o `cmd`) en la carpeta del documento, con TeX en el `PATH`. Con
   un `.leaf`, ese terminal abre la carpeta de trabajo desempaquetada.
 

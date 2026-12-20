@@ -496,6 +496,20 @@ impl Assistant {
         self.terminals.remove(program);
     }
 
+    /// Hay programas trabajando sobre la copia.
+    pub fn watching(&self) -> bool {
+        !self.terminals.is_empty()
+    }
+
+    /// Han cambiado los archivos del documento (nuevos, movidos o eliminados).
+    pub fn update(&self, files: Vec<(String, Vec<u8>)>) {
+        let mut state = lock(&self.state);
+        // Con algo por revisar se pondrá al día al decidirlo.
+        if state.snapshot.proposal.is_empty() {
+            resettle(&mut state, &[], files);
+        }
+    }
+
     /// Al cerrar el documento: los programas trabajan en una carpeta que puede desaparecer.
     pub fn close_terminals(&mut self) {
         self.terminals.clear();
@@ -591,8 +605,16 @@ fn resettle(state: &mut State, settled: &[Change], files: Vec<(String, Vec<u8>)>
             let _ = fs::remove_file(state.work.join(&change.name));
         }
     }
+    // Lo que ya no es del documento y nadie ha tocado sobra también en la copia.
+    for (name, print) in std::mem::take(&mut state.originals) {
+        let path = state.work.join(&name);
+        if files.iter().all(|(kept, _)| *kept != name)
+            && fs::read(&path).is_ok_and(|bytes| fingerprint(&bytes) == print)
+        {
+            let _ = fs::remove_file(path);
+        }
+    }
     let mut base = BTreeMap::new();
-    state.originals.clear();
     for (name, bytes) in files {
         let path = state.work.join(&name);
         if (!is_text(&name) || as_expected(state, &name))

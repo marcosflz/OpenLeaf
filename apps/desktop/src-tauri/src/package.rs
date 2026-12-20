@@ -2,10 +2,11 @@
 //! descomprimir y compilar con cualquier LaTeX; y un zip de otro editor se abre igual.
 
 use std::borrow::Cow;
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, VecDeque};
 use std::fs::{self, File};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io::{self, Read, Write};
+use std::ops::Range;
 use std::path::{Component, Path, PathBuf};
 
 use zip::result::ZipError;
@@ -111,10 +112,14 @@ fn stamp_of(archive: &mut ZipArchive<File>) -> std::result::Result<u64, ZipError
     Ok(hasher.finish())
 }
 
-/// Extrae los recursos en `folder`. Con `keep`, respeta los archivos que ya estén.
+/// Extrae los recursos en `folder`. Con `keep`, si la carpeta ya está se queda como esté: tiene
+/// cambios sin guardar, y volver a extraer traería de vuelta lo movido o eliminado.
 pub fn extract(path: &Path, folder: &Path, keep: bool) -> Result<()> {
+    if keep && folder.is_dir() {
+        return Ok(());
+    }
     let mut archive = open(path)?;
-    if !keep && folder.exists() {
+    if folder.exists() {
         fs::remove_dir_all(folder).map_err(|error| failure(path, error))?;
     }
     fs::create_dir_all(folder).map_err(|error| failure(path, error))?;
@@ -128,7 +133,8 @@ pub fn extract(path: &Path, folder: &Path, keep: bool) -> Result<()> {
             continue;
         };
         let target = folder.join(name);
-        if entry.is_dir() || (keep && target.exists()) {
+        if entry.is_dir() {
+            fs::create_dir_all(&target).map_err(|error| failure(path, error))?;
             continue;
         }
         let written = target
@@ -173,6 +179,10 @@ pub fn write(target: &Path, main: &str, text: &str, contents: &Contents) -> Resu
                     if name == main {
                         continue;
                     }
+                    if name.ends_with('/') {
+                        zip.add_directory(name.as_str(), packed)?;
+                        continue;
+                    }
                     let ready = path.extension().is_some_and(|ext| {
                         ["png", "jpg", "jpeg", "pdf", "zip"]
                             .iter()
@@ -211,12 +221,21 @@ fn relative(root: &Path, path: &Path) -> Option<String> {
     (!parts.is_empty() && !parts.contains(&"..".to_string())).then(|| parts.join("/"))
 }
 
-/// Todos los archivos de una carpeta de recursos.
+/// Todos los archivos de una carpeta de recursos. Las carpetas vacías acaban en `/`.
 pub fn all_files(root: &Path) -> Vec<(String, PathBuf)> {
     let mut found = Vec::new();
     let mut pending = vec![root.to_path_buf()];
     while let Some(folder) = pending.pop() {
-        for entry in fs::read_dir(folder).into_iter().flatten().flatten() {
+        let entries: Vec<_> = fs::read_dir(&folder)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .collect();
+        if entries.is_empty() {
+            found.extend(relative(root, &folder).map(|name| (format!("{name}/"), folder)));
+            continue;
+        }
+        for entry in entries {
             let path = entry.path();
             match entry.file_type() {
                 Ok(kind) if kind.is_dir() => pending.push(path),
@@ -229,6 +248,199 @@ pub fn all_files(root: &Path) -> Vec<(String, PathBuf)> {
     }
     found.sort();
     found
+}
+
+/// Lo que hay en la carpeta de un `.tex` suelto, que puede ser enorme: primero lo de arriba, y
+/// `true` si no se ha llegado a mirar todo. Sin carpetas ocultas.
+pub fn folder_files(root: &Path) -> (Vec<(String, PathBuf)>, bool) {
+    const MAX: usize = 5_000;
+    let mut found = Vec::new();
+    let mut seen = 0;
+    let mut pending = VecDeque::from([root.to_path_buf()]);
+    while let Some(folder) = pending.pop_front() {
+        let before = seen;
+        for entry in fs::read_dir(&folder).into_iter().flatten().flatten() {
+            let name = entry.file_name();
+            if name.to_string_lossy().starts_with('.') || name == "node_modules" {
+                continue;
+            }
+            seen += 1;
+            if seen > MAX {
+                found.sort();
+                return (found, true);
+            }
+            let path = entry.path();
+            match entry.file_type() {
+                Ok(kind) if kind.is_dir() => pending.push_back(path),
+                Ok(kind) if kind.is_file() => {
+                    found.extend(relative(root, &path).map(|name| (name, path)));
+                }
+                _ => {}
+            }
+        }
+        if seen == before {
+            found.extend(relative(root, &folder).map(|name| (format!("{name}/"), folder)));
+        }
+    }
+    found.sort();
+    (found, false)
+}
+
+/// Órdenes cuyo argumento es un archivo. En otras, un texto igual que un nombre no se toca.
+const LOADERS: [&str; 19] = [
+    "includegraphics",
+    "input",
+    "include",
+    "includeonly",
+    "includepdf",
+    "includesvg",
+    "subfile",
+    "bibliography",
+    "addbibresource",
+    "bibliographystyle",
+    "usepackage",
+    "RequirePackage",
+    "documentclass",
+    "LoadClass",
+    "lstinputlisting",
+    "verbatiminput",
+    "csvautotabular",
+    "csvautobooktabs",
+    "pgfplotstableread",
+];
+
+/// Nombre de `name` después de mover `from` a `to`; `None` si no le afecta.
+pub fn moved(name: &str, from: &str, to: &str) -> Option<String> {
+    // Windows no distingue mayúsculas: el LaTeX puede no escribirlo igual que el disco.
+    let start = name.get(..from.len())?;
+    if start.to_lowercase() != from.to_lowercase() {
+        return None;
+    }
+    let rest = &name[from.len()..];
+    (rest.is_empty() || rest.starts_with('/')).then(|| format!("{to}{rest}"))
+}
+
+/// Texto con las órdenes que cargan `from` (archivo o carpeta) apuntando a `to`, y cuántas eran.
+/// Hay que llamarla antes de mover nada: mira en `root` a qué archivo se refiere cada una.
+pub fn relink(root: &Path, text: &str, from: &str, to: &str) -> (String, usize) {
+    let folders: Vec<String> = loaded(text, &["graphicspath"])
+        .flat_map(|(_, at)| {
+            text[at]
+                .split(['{', '}'])
+                .map(|folder| folder.trim().trim_start_matches("./").to_string())
+                .filter(|folder| !folder.is_empty())
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    let mut edits: Vec<(Range<usize>, String)> = Vec::new();
+    let pieces = |at: Range<usize>, separators: &'static [char]| {
+        let mut start = at.start;
+        text[at]
+            .split(separators)
+            .map(|piece| {
+                let from = start + piece.len() - piece.trim_start().len();
+                start += piece.len() + 1;
+                from..from + piece.trim().len()
+            })
+            .filter(|piece| !piece.is_empty())
+            .collect::<Vec<_>>()
+    };
+    for (_, at) in loaded(text, &["graphicspath"]) {
+        for piece in pieces(at, &['{', '}']) {
+            let folder = text[piece.clone()].trim_start_matches("./");
+            if let Some(next) = moved(folder.trim_end_matches('/'), from, to) {
+                edits.push((piece, format!("{next}/")));
+            }
+        }
+    }
+    for (command, at) in loaded(text, &LOADERS) {
+        for piece in pieces(at, &[',']) {
+            let name = &text[piece.clone()];
+            let target = |base: &Path| {
+                let short = relative(root, &resolve(base, name)?)?;
+                let next = moved(&short, from, to)?;
+                // Escrito sin extensión se queda sin ella, salvo que haya cambiado.
+                let written = name.trim_start_matches("./");
+                let omitted =
+                    short.get(short.len() - written.len().min(short.len())..) != Some(written);
+                let extension = short.rsplit_once('.').map_or("", |(_, ext)| ext);
+                Some(match next.strip_suffix(&format!(".{extension}")) {
+                    Some(bare) if omitted && !extension.is_empty() => bare.to_string(),
+                    _ => next,
+                })
+            };
+            let direct = resolve(root, name).is_some();
+            let next = if direct {
+                target(root)
+            } else if command == "includegraphics" {
+                folders
+                    .iter()
+                    .find(|folder| resolve(&root.join(folder), name).is_some())
+                    // Si lo que se mueve es la carpeta de `\graphicspath`, ya se corrige allí.
+                    .filter(|folder| moved(folder.trim_end_matches('/'), from, to).is_none())
+                    .and_then(|folder| target(&root.join(folder)))
+            } else {
+                None
+            };
+            edits.extend(next.map(|next| (piece, next)));
+        }
+    }
+    edits.sort_by_key(|(at, _)| at.start);
+    let count = edits.len();
+    let mut out = text.to_string();
+    for (at, next) in edits.into_iter().rev() {
+        out.replace_range(at, &next);
+    }
+    (out, count)
+}
+
+/// Órdenes de `names` en el texto, con el tramo de su argumento (sin las llaves).
+fn loaded<'a>(
+    text: &'a str,
+    names: &'a [&'a str],
+) -> impl Iterator<Item = (&'a str, Range<usize>)> {
+    text.match_indices('\\').filter_map(move |(at, _)| {
+        let rest = &text[at + 1..];
+        let end = rest
+            .find(|c: char| !c.is_ascii_alphabetic())
+            .unwrap_or(rest.len());
+        let name = *names.iter().find(|name| **name == &rest[..end])?;
+        let mut position = at + 1 + end;
+        position += usize::from(text[position..].starts_with('*'));
+        loop {
+            let rest = &text[position..];
+            position += rest.len() - rest.trim_start().len();
+            let open = text[position..].chars().next()?;
+            let length = balanced(&text[position..])?;
+            if open == '{' {
+                return Some((name, position + 1..position + length - 1));
+            }
+            position += length;
+        }
+    })
+}
+
+/// Largo de lo que encierran los corchetes o llaves con que empieza `text`, incluidos.
+fn balanced(text: &str) -> Option<usize> {
+    let close = match text.chars().next()? {
+        '{' => '}',
+        '[' => ']',
+        _ => return None,
+    };
+    let mut depth = 0;
+    for (at, c) in text.char_indices() {
+        match c {
+            '{' | '[' => depth += 1,
+            '}' | ']' => {
+                depth -= 1;
+                if depth == 0 {
+                    return (c == close).then_some(at + 1);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
 }
 
 /// Archivos de `root` que usa un documento: los que nombra su código y los que abrió la
@@ -337,5 +549,98 @@ fn strip_verbatim(path: PathBuf) -> PathBuf {
     match path.to_str().and_then(|text| text.strip_prefix(r"\\?\")) {
         Some(short) if !short.starts_with("UNC") => PathBuf::from(short),
         _ => path,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn al_mover_un_archivo_se_corrige_donde_se_carga() {
+        let root = std::env::temp_dir().join(format!("openleaf-mover-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        for folder in ["figuras", "partes", "vacia/dentro"] {
+            fs::create_dir_all(root.join(folder)).unwrap();
+        }
+        for file in [
+            "figuras/foto.png",
+            "figuras/foto-2.png",
+            "partes/uno.tex",
+            "refs.bib",
+            "estilo.sty",
+        ] {
+            fs::write(root.join(file), "x").unwrap();
+        }
+        let relink = |text: &str, from: &str, to: &str| super::relink(&root, text, from, to);
+
+        // Con y sin extensión, con opciones y espacios; el texto que coincide no se toca.
+        let text = "\\section{foto}\n\\includegraphics*[width={2cm}]\n {figuras/foto}\\includegraphics{./figuras/foto.png}\\includegraphics{figuras/foto-2}";
+        let (next, count) = relink(text, "figuras/foto.png", "img/yo.png");
+        assert_eq!(count, 2);
+        assert_eq!(
+            next,
+            "\\section{foto}\n\\includegraphics*[width={2cm}]\n {img/yo}\\includegraphics{img/yo.png}\\includegraphics{figuras/foto-2}"
+        );
+        // Si cambia la extensión, se escribe.
+        assert_eq!(
+            relink(
+                "\\includegraphics{figuras/foto}",
+                "figuras/foto.png",
+                "a.jpg"
+            )
+            .0,
+            "\\includegraphics{a.jpg}"
+        );
+
+        // Una carpeta, y listas separadas por comas.
+        assert_eq!(
+            relink("\\input{partes/uno}", "partes", "capitulos/a").0,
+            "\\input{capitulos/a/uno}"
+        );
+        assert_eq!(
+            relink("\\bibliography{otra, refs}", "refs.bib", "bib/refs.bib").0,
+            "\\bibliography{otra, bib/refs}"
+        );
+        assert_eq!(
+            relink("\\usepackage{xcolor,estilo}", "estilo.sty", "mio.sty").0,
+            "\\usepackage{xcolor,mio}"
+        );
+
+        // `\\graphicspath`: se corrige la carpeta o, si el archivo sale de ella, la orden.
+        let text = "\\graphicspath{{figuras/}{otras/}}\\includegraphics{foto}";
+        assert_eq!(
+            relink(text, "figuras", "img").0,
+            "\\graphicspath{{img/}{otras/}}\\includegraphics{foto}"
+        );
+        assert_eq!(
+            relink(text, "figuras/foto.png", "foto3.png").0,
+            "\\graphicspath{{figuras/}{otras/}}\\includegraphics{foto3}"
+        );
+        // Sin cerrar no se rompe.
+        assert_eq!(
+            relink("\\includegraphics{figuras/foto", "figuras", "x").1,
+            0
+        );
+
+        // Las carpetas vacías viajan en el `.leaf`.
+        fs::write(
+            root.join("main.tex"),
+            "\\documentclass{article}\\begin{document}\\end{document}",
+        )
+        .unwrap();
+        let leaf = root.join("a.leaf");
+        write(
+            &leaf,
+            "main.tex",
+            "\\documentclass{article}\\begin{document}\\end{document}",
+            &Contents::Files(&all_files(&root)),
+        )
+        .unwrap();
+        extract(&leaf, &root.join("otra"), false).unwrap();
+        assert!(root.join("otra/vacia/dentro").is_dir());
+        let (listed, partial) = folder_files(&root.join("otra"));
+        assert!(!partial && listed.iter().any(|(name, _)| name == "vacia/dentro/"));
+        let _ = fs::remove_dir_all(root);
     }
 }

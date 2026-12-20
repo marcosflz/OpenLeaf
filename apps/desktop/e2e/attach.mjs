@@ -86,7 +86,7 @@ await step("al aceptar, la imagen pasa al documento y compila", async () => {
   const changes = pane.getByRole("region", { name: "Cambios propuestos" });
   await changes.getByRole("button", { name: "Aceptar los cambios" }).click();
   await changes.waitFor({ state: "detached" });
-  const files = (await app.invoke(page, "files", { id: await id() })).map((file) => file.name);
+  const files = (await app.invoke(page, "files", { id: await id(), all: false })).files.map((file) => file.name);
   assert.ok(files.some((name) => /^adjuntos\/captura-.*\.png$/.test(name)), files.join(", "));
   assert.ok(!files.some((name) => name.includes("notas.txt")), "lo que no se usa no entra en el documento");
   const source = await app.invoke(page, "source", { id: await id() });

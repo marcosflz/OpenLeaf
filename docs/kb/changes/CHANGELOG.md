@@ -17,6 +17,18 @@ verified: true
 > Formato: `CHG-NNNN`. Estado: `planned` · `doing` · `done` · `reverted`.
 > El estado vivo de las tareas está en `PLAN-0.2.md`; aquí queda la historia.
 
+## CHG-0050 — Tres vistas y árbol de archivos
+
+2026-12-20 · apps/desktop (`tree.rs`, `package.rs`, `session.rs`, `preview.rs`, `assistant.rs`, `main.rs`, `ui/FileTree.tsx`, `ui/files.ts`, `ui/CodeEditor.tsx`, `ui/DocumentScreen.tsx`, `ui/StatusBar.tsx`, `ui/AssistantPane.tsx`, `prefs.ts`, `api.ts`, `styles.css`) · El usuario pidió dejar tres vistas y un visor de archivos con carpetas como el de VS Code.
+
+- Edición, Código e Impresión. Código reúne los archivos, el LaTeX y la página sincronizada; desaparece «Página y código».
+- Árbol de archivos: carpetas, crear, cambiar el nombre, mover arrastrando, soltar desde el Explorador, ver imágenes y PDF, y eliminar a la Papelera. Al mover algo se corrige el LaTeX que lo carga. En un `.tex` suelto se puede enseñar toda la carpeta.
+- Corregido, de antes: lo escrito justo antes de cambiar de archivo se guardaba en el archivo siguiente.
+- Corregido, de antes: editar un capítulo o la bibliografía no contaba como cambio sin guardar ni activaba el autoguardado, y podía perderse al cerrar. Ahora se guarda y se recupera tras un cierre inesperado. Ctrl+S incluye lo último escrito en el código.
+- Las imágenes escritas sin extensión se ven en la página.
+
+Evidencia: `apps/desktop/e2e/files.mjs` 11/11 y las otras 18 suites, `live.mjs` incluida (mediana de 759 ms). `boxes.mjs` falló una vez al arrastrar un cuadro en la pasada completa y acertó 13/13 en las tres repeticiones; no se ha encontrado la causa. Workspace fmt, clippy y tests; Vitest 79/79. Queda fuera: pestañas para varios archivos y soltar carpetas enteras.
+
 ## CHG-0049 — Claude Code, Codex y OpenCode en el panel del asistente
 
 2026-12-20 · apps/desktop (`harness.rs`, `assistant.rs`, `main.rs`, `ui/HarnessTerminal.tsx`, `ui/AssistantPane.tsx`, `prefs.ts`, `api.ts`, `styles.css`), python (`mcp_server.py`, `__main__.py`) · El usuario quería poder usar otros agentes y no depender solo del propio.

@@ -154,7 +154,7 @@ await step("un proyecto con capítulos e imagen pasa a .leaf completo", async ()
   assert.deepEqual(Object.keys(files).sort(), ["foto.png", "partes/uno.tex", "principal.tex"]);
   assert.deepEqual(files["foto.png"], image);
   await button("Código").click();
-  await page.locator(".files button", { hasText: "partes/uno.tex" }).click();
+  await page.getByRole("treeitem", { name: "uno.tex" }).click();
   await page.locator(".code-view", { hasText: "Texto del capítulo" }).waitFor();
   await shot("3-archivos");
   await button("Edición").click();

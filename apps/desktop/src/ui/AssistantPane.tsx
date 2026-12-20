@@ -22,7 +22,7 @@ interface Props {
   editor: PageEditor;
   preview: PreviewState | null;
   autosave: boolean;
-  onApplied(opened: Opened): void;
+  onApplied(opened: Pick<Opened, "info">): void;
   onNotice(text: string): void;
   /** Aspecto con el que se enseña una propuesta que rehace el documento; `null` al acabar. */
   onProposed(layout: Layout | null): void;
@@ -236,6 +236,12 @@ export function AssistantPane({ info, editor, preview, autosave, onApplied, onNo
     for (const change of others) await api.writeFile(id, change.name, change.after);
   };
 
+  /** Los demás archivos también se guardan. */
+  const finish = async () => {
+    onApplied({ info: await api.storeFiles(id, autosave) });
+    await api.assistantDo(id, "settle");
+  };
+
   const accept = async () => {
     if (!state) return;
     setApplying(true);
@@ -247,14 +253,14 @@ export function AssistantPane({ info, editor, preview, autosave, onApplied, onNo
         // Hay cambios descartados: se acepta lo que queda tal como está marcado.
         editor.acceptAllChanges();
         await acceptRest();
-        await api.assistantDo(id, "settle");
+        await finish();
         onNotice("Cambios del asistente aplicados. Ctrl+Z los deshace.");
         return;
       }
       if (!editor.reviewing() && marked) {
         // La página ya está decidida: solo falta lo demás.
         await acceptRest();
-        await api.assistantDo(id, "settle");
+        await finish();
         onNotice("Cambios del asistente aplicados. Ctrl+Z los deshace.");
         return;
       }
@@ -270,7 +276,7 @@ export function AssistantPane({ info, editor, preview, autosave, onApplied, onNo
           await api.writeFile(id, change.name, change.after);
         }
       }
-      await api.assistantDo(id, "settle");
+      await finish();
       onNotice("Cambios del asistente aplicados. Ctrl+Z los deshace.");
       editor.view.focus();
     } catch (e) {

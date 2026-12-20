@@ -8,6 +8,8 @@ export interface Prefs {
   autosave: boolean;
   /** Buscar versiones nuevas al abrir. */
   checkUpdates: boolean;
+  /** Archivos a la vista en la vista de código. */
+  showFiles: boolean;
   /** Quién atiende en el panel del asistente: el de OpenLeaf o un programa (`Program.id`). */
   assistant: string;
   /** Ancho del panel, en píxeles: con un terminal hace falta más. */
@@ -18,7 +20,7 @@ export interface Prefs {
 export const OPENLEAF = "openleaf";
 
 const KEY = "openleaf.prefs";
-const DEFAULTS: Prefs = { theme: "system", darkPage: true, autosave: true, checkUpdates: true, assistant: OPENLEAF, paneWidth: { chat: 360, terminal: 620 } };
+const DEFAULTS: Prefs = { theme: "system", darkPage: true, autosave: true, checkUpdates: true, showFiles: true, assistant: OPENLEAF, paneWidth: { chat: 360, terminal: 620 } };
 
 function load(): Prefs {
   try {
