@@ -55,6 +55,27 @@ await step("cada párrafo y cada título están donde los imprime LaTeX", async 
   });
 });
 
+await step("las fechas llegan al margen derecho con cualquier zoom", async () => {
+  const view = (name) => page.getByRole("group", { name: "Vista" }).getByRole("button", { name, exact: true }).click();
+  const dates = () =>
+    page.evaluate(() => {
+      const sheet = document.querySelector(".page").getBoundingClientRect();
+      const ends = [...document.querySelectorAll(".page-text *")]
+        .filter((dom) => !dom.children.length && /^20\d\d – 20\d\d$/.test(dom.textContent.trim()))
+        .map((dom) => (dom.getBoundingClientRect().right - sheet.left) / sheet.width);
+      return { ends, width: sheet.width };
+    });
+  const full = await dates();
+  assert.equal(full.ends.length, 2);
+  await view("Código");
+  await page.waitForTimeout(1000);
+  const small = await dates();
+  assert.ok(small.width < full.width, "junto al código la página se ve más pequeña");
+  small.ends.forEach((end, i) => assert.ok(Math.abs(end - full.ends[i]) < 0.004, `acaba en ${end} y debe acabar en ${full.ends[i]}`));
+  await view("Edición");
+  await page.waitForTimeout(500);
+});
+
 await step("escribir en una columna la recoloca al compilar", async () => {
   await page.locator(".page-text li", { hasText: "Castellano" }).click();
   await page.keyboard.press("End");

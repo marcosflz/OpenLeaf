@@ -2,7 +2,7 @@
 id: kb/operations/release
 title: Release: instalador, assets y verificación
 status: stable
-updated: 2026-12-18
+updated: 2026-12-21
 source:
   - docs/release.md
   - installer/build.ps1
@@ -41,8 +41,8 @@ Notas de release: `docs/release-notes.md`.
 Publicar con `gh`:
 
 ```powershell
-gh release create v0.3.2 dist\OpenLeaf-Setup.exe dist\OpenLeaf-Setup.exe.sha256 `
-  --title "OpenLeaf 0.3.2" --notes-file docs\release-notes.md
+gh release create v0.4.0 dist\OpenLeaf-Setup.exe dist\OpenLeaf-Setup.exe.sha256 `
+  --title "OpenLeaf 0.4.0" --notes-file docs\release-notes.md
 ```
 
 ## Contrato con el actualizador
@@ -53,7 +53,7 @@ Las versiones instaladas buscan la release nueva por sí solas. Para que la encu
 - asset con el nombre exacto `OpenLeaf-Setup.exe`;
 - `version` de `Cargo.toml` igual al tag: si no, la app se ofrecería a sí misma sin parar.
 
-La 0.3.1 y anteriores no tienen actualizador: pasan a la 0.3.2 con el instalador.
+La 0.3.1 y anteriores no tienen actualizador: pasan a la 0.4.0 ejecutando el instalador encima, sin desinstalar.
 
 ## Ruta CI
 

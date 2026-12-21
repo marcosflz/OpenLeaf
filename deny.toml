@@ -25,6 +25,8 @@ allow = [
 [bans]
 multiple-versions = "warn"
 wildcards = "deny"
+# Los crates del workspace se enlazan por ruta, sin versión; no se publican.
+allow-wildcard-paths = true
 
 [sources]
 unknown-registry = "warn"

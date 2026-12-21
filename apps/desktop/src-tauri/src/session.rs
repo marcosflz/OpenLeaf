@@ -812,7 +812,9 @@ mod tests {
 
     impl Temporary {
         fn new() -> Self {
-            let path = std::env::temp_dir().join(format!("openleaf-test-{}", Library::new_id()));
+            // Con nextest cada prueba es un proceso: el id solo puede repetirse entre ellos.
+            let name = format!("openleaf-test-{}-{}", std::process::id(), Library::new_id());
+            let path = std::env::temp_dir().join(name);
             fs::create_dir_all(&path).expect("crear carpeta");
             Self(path)
         }

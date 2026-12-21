@@ -421,6 +421,13 @@ mod tests {
         for shell in [Shell::Cmd, Shell::PowerShell] {
             let root = std::env::temp_dir().join(format!("leaf pty {}", std::process::id()));
             std::fs::create_dir_all(&root).expect("temp");
+            // PowerShell enseña la ruta larga aunque `TEMP` venga en la corta (`RUNNER~1`).
+            let long = root
+                .canonicalize()
+                .expect("long path")
+                .display()
+                .to_string();
+            let long = format!("LEAF_{}", long.trim_start_matches(r"\\?\"));
             let (tx, rx) = mpsc::channel();
             let (output, data) = async_channel::unbounded();
             let dir = root.clone();
@@ -433,11 +440,12 @@ mod tests {
             tx.send(Input::Keys(cmd.into())).expect("command");
             let start = Instant::now();
             let mut parser = Parser::new(35, 150, 0);
-            let expected = format!("LEAF_{}", root.display());
+            let short = format!("LEAF_{}", root.display());
+            let found = |screen: String| screen.contains(&short) || screen.contains(&long);
             while start.elapsed() < Duration::from_secs(20) {
                 if let Ok(Output::Data(bytes)) = data.try_recv() {
                     parser.process(&bytes);
-                    if parser.screen().contents().contains(&expected) {
+                    if found(parser.screen().contents()) {
                         break;
                     }
                 } else if worker.is_finished() {
@@ -455,7 +463,7 @@ mod tests {
                 std::thread::sleep(Duration::from_millis(40));
             }
             assert!(
-                parser.screen().contents().contains(&expected),
+                found(parser.screen().contents()),
                 "{}: {}",
                 shell.name(),
                 parser.screen().contents()

@@ -17,6 +17,22 @@ verified: true
 > Formato: `CHG-NNNN`. Estado: `planned` · `doing` · `done` · `reverted`.
 > El estado vivo de las tareas está en `PLAN-0.2.md`; aquí queda la historia.
 
+## CHG-0054 — README de la versión visual, CI y versión 0.4.0
+
+2026-12-21 · repositorio (`README.md`, `docs/img`, `.github/workflows/ci.yml`, `deny.toml`, `Cargo.toml`, `Cargo.lock`, `Makefile`, `installer/openleaf.iss`), apps/desktop (`e2e/readme.mjs`) · El README describía la interfaz anterior y la CI llevaba en rojo desde antes de la versión visual.
+
+- README nuevo, con capturas que genera `e2e/readme.mjs`.
+- `cargo-deny` corre en un trabajo de Linux: su acción es un contenedor y en Windows nunca llegó a ejecutarse.
+- Al ejecutarse aparecieron cinco avisos de seguridad en dependencias. Se cierran con `serde_json` 1.0.157, `url` 2.5.9 y `rustls-webpki` 0.103.17.
+- El workspace pasa a 0.4.0. Decía 0.3.2: una vez publicada la 0.4.0, la app se habría ofrecido a sí misma sin parar.
+- Corregido, de antes: con un zoom distinto del 100 %, también junto al código, lo que va tras un `\hfill` no llegaba al margen derecho (`editor/fills.ts`).
+- `make build` y `make run` usan la app de Tauri; compilaban la anterior.
+
+- Dos pruebas fallaban solo en GitHub: una carpeta temporal repetida entre procesos y una ruta corta de Windows.
+- Publicada la 0.4.0 con `OpenLeaf-Setup.exe`, el nombre que busca el actualizador.
+
+Evidencia: fmt, clippy y tests del workspace, `cargo-deny` 0.22.3 y Vitest 89/89. El actualizador consulta, descarga y verifica contra el GitHub real (`updates -- --ignored`). `columns.mjs` 3/3, con el paso nuevo del zoom, y otras nueve suites de la app. Sin probar: el Setup real encima de una 0.3.1 instalada y el salto desde la app a una versión posterior a la 0.4.0.
+
 ## CHG-0053 — La versión visual pasa a `main`
 
 2026-12-21 · repositorio (`.gitignore`) · El usuario pidió publicar la versión visual como rama principal, sin claves.

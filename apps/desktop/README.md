@@ -39,6 +39,7 @@ node e2e/upgrade.mjs     # actualizar desde una 0.3 simulada, accesibilidad y ar
 node e2e/fidelity.mjs    # la página de edición coincide con el PDF
 node e2e/typing.mjs      # fluidez en un documento de 70 páginas
 node e2e/thumbnails.mjs  # regenera las miniaturas de las plantillas
+node e2e/readme.mjs      # regenera las capturas del README
 ```
 
 Usan carpetas temporales, nunca tus documentos. El recorrido sí sobrescribe el portapapeles.

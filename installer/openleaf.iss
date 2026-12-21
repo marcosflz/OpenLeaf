@@ -34,7 +34,7 @@
   #define MyAppId "8C1D9D2E-5A2B-4C3D-9E4F-6A7B8C9D0E1F"
 #endif
 #ifndef MyAppVersion
-  #define MyAppVersion "0.3.2"
+  #define MyAppVersion "0.4.0"
 #endif
 #define MyAppPublisher "OpenLeaf"
 #define MyAppExeName "openleaf.exe"

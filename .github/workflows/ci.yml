@@ -23,5 +23,10 @@ jobs:
       - uses: taiki-e/install-action@nextest
       - name: tests
         run: cargo nextest run --workspace
-      - name: deny
-        uses: EmbarkStudios/cargo-deny-action@v2
+
+  # Aparte: esta acción es un contenedor y solo funciona en Linux.
+  deny:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: EmbarkStudios/cargo-deny-action@v2

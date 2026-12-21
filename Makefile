@@ -13,7 +13,7 @@
 
 PWSH          ?= pwsh
 CARGO         ?= cargo
-TAG           ?= v0.3.2
+TAG           ?= v0.4.0
 SETUP         := dist/OpenLeaf-Setup.exe
 
 .PHONY: help agent agent-dev build dist installer checksum release test test-agent fmt clippy kb gates clean run publish
@@ -28,7 +28,7 @@ help:
 	@echo   make release     installer + SHA-256
 	@echo   make gates       fmt + clippy + tests + OKF
 	@echo   make test        cargo test --workspace + tests del agente
-	@echo   make run         abre la app en debug
+	@echo   make run         abre la app en desarrollo (antes, npm ci en apps/desktop)
 	@echo   make clean       limpia target/ y dist/
 	@echo   make publish     publica $(TAG) con gh (requiere auth)
 
@@ -39,7 +39,8 @@ agent-dev:
 	@cd python && uv sync
 
 build:
-	@$(CARGO) build --release -p openleaf
+	@cd apps/desktop && npm ci && npm run build
+	@$(CARGO) build --release -p openleaf-desktop --features custom-protocol
 
 dist: build agent
 	@$(CARGO) run -q -p xtask -- dist --no-tex --no-zip --clean
@@ -72,7 +73,7 @@ gates: fmt clippy test kb
 	@$(PWSH) -NoProfile -Command "Write-Host 'Gates verdes.' -ForegroundColor Green"
 
 run:
-	@$(CARGO) run -p openleaf
+	@cd apps/desktop && npm run tauri dev
 
 clean:
 	@$(CARGO) clean

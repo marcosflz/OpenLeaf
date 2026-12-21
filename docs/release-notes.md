@@ -1,35 +1,35 @@
-# OpenLeaf 0.3.2
+# OpenLeaf 0.4.0
 
-LaTeX Studio pasa a llamarse **OpenLeaf**. Instalador para Windows (por usuario, sin UAC) del IDE
-LaTeX nativo y portable. El motor LaTeX (TinyTeX-1) se descarga al instalar.
+OpenLeaf cambia por completo: ahora se escribe **sobre la página**, como en Word, y el documento
+sigue siendo LaTeX normal.
 
 ## Lo nuevo
 
-- **Actualizaciones desde la app**: al arrancar, OpenLeaf mira si hay una versión nueva en GitHub
-  y te avisa en la barra inferior. Con un clic la descarga, comprueba que está íntegra, la instala
-  y vuelve a abrirse. También en Ayuda → «Buscar actualizaciones…».
-- Se puede desactivar en Ajustes → Avanzado. Nada se instala sin tu confirmación.
-- **Nuevo nombre** en el programa, el instalador y los accesos directos.
+- **Edición sobre la página**, con cinta, estilos, tablas, ecuaciones, imágenes, cuadros de texto,
+  columnas y números de página.
+- **Tres vistas:** Edición, Código (archivos, LaTeX y página sincronizados) e Impresión.
+- **PDF al día mientras escribes.** Si falta un paquete de LaTeX, ofrece descargarlo.
+- **Imágenes fáciles de cambiar:** un clic saca una barra para cambiarlas, alinearlas o
+  estirarlas.
+- **Asistente con cambios uno a uno:** aceptas o descartas cada trozo. Admite adjuntos, y también
+  Claude Code, Codex u OpenCode en la terminal integrada.
+- **Documentos `.leaf`:** el LaTeX y sus imágenes en un solo archivo. También abre `.tex`.
+- **Plantillas, ortografía y tema claro u oscuro.**
+- **Actualizaciones desde la app:** la pantalla de inicio avisa de las versiones nuevas y las
+  instala con un clic.
 
-## Actualizar desde LaTeX Studio
+## Actualizar desde LaTeX Studio 0.3.1 o anterior
 
-- Ejecuta este instalador encima: reconoce la versión anterior y la actualiza en la misma carpeta.
-  A partir de aquí, las siguientes se instalan desde la propia app.
-- Tus proyectos (`workspace\`), ajustes (`config\`) y motor LaTeX (`tex\`) no se tocan.
+Ejecuta `OpenLeaf-Setup.exe` encima, sin desinstalar. Reconoce la versión anterior y conserva tus
+proyectos, ajustes, claves y motor LaTeX. Las siguientes ya se instalan desde la app.
 
 ## Requisitos
 
-- Windows 10/11 x64.
-- Conexión a internet en la instalación si no tienes un TeX Live en `tex\`.
-- Para el chat: al menos un proveedor con clave, la suscripción de Claude con el CLI `claude`
-  autenticado, o tu cuenta de ChatGPT.
-
-## Verificación
-
-- SHA-256 del instalador en `OpenLeaf-Setup.exe.sha256`.
+- Windows 10 u 11 de 64 bits.
+- Conexión a internet al instalar, si no tienes ya un motor LaTeX.
+- Para el asistente, una clave de API o una suscripción compatible.
 
 ## Limitaciones conocidas
 
-- El instalador no está firmado: SmartScreen puede avisar al ejecutarlo a mano.
-- El inicio de sesión de ChatGPT usa el puerto local 1455. Si otra app lo ocupa, ciérrala y
-  vuelve a intentarlo.
+- El instalador no está firmado: SmartScreen puede pedir confirmación.
+- El SHA-256 está en `OpenLeaf-Setup.exe.sha256`.
