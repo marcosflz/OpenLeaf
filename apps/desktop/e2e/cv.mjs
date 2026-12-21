@@ -56,3 +56,54 @@ Este perfil se ha escrito para comprobar que los márgenes, las columnas y los c
 \end{minipage}
 \end{document}
 `;
+
+// Banda y foto en el fondo de la hoja, nombre en blanco encima y columnas dentro de otra.
+export const nested = String.raw`\documentclass[10pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[scaled]{helvet}
+\renewcommand{\familydefault}{\sfdefault}
+\usepackage[top=1.2cm,bottom=1cm,left=0cm,right=0cm]{geometry}
+\usepackage{xcolor,titlesec,graphicx}
+\definecolor{oscuro}{HTML}{4A4A4A}
+\pagestyle{empty}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{3pt}
+\titleformat{\section}{\bfseries\small}{}{0pt}{}[{\rule{\linewidth}{0.5pt}}]
+\titlespacing*{\section}{0pt}{13pt}{6pt}
+\AddToHook{shipout/background}{\begin{picture}(0,0)
+\put(0,-5.2cm){\color{oscuro}\rule{21cm}{5.2cm}}
+\put(1.5cm,-6.4cm){\includegraphics[width=4.4cm,height=5.4cm,keepaspectratio]{cuadro.png}}
+\end{picture}}
+\begin{document}
+\noindent\hspace*{1.5cm}\begin{minipage}[t]{18cm}
+\noindent\hspace*{6.1cm}\begin{minipage}[t][6.2cm][t]{11.9cm}
+\vspace{0.9cm}
+\color{white}
+{\fontsize{22}{26}\selectfont\bfseries NOMBRE APELLIDO\par}
+\vspace{4pt}
+{\fontsize{11}{13}\selectfont OFICIO DE EJEMPLO\par}
+\end{minipage}
+
+\noindent\begin{minipage}[t]{10.6cm}
+\vspace{0pt}
+\section*{PERFIL}
+{\small Un perfil inventado que ocupa varias líneas de la columna ancha, para que la columna de al lado empiece bastante más arriba de donde acaba esta. Otra frase más, igual de larga que la anterior, para llenar unas cuantas líneas.\par}
+\end{minipage}\hfill\begin{minipage}[t]{6.8cm}
+\vspace{0pt}
+\section*{CONTACTO}
+{\small
+\textbf{Correo:} nombre@ejemplo.org\\
+\textbf{Ciudad:} Ninguna\par
+}
+\section*{IDIOMAS}
+{\small
+Castellano\\
+Esperanto\par
+}
+\end{minipage}
+
+\section*{EXPERIENCIA}
+{\small Un puesto cualquiera.\par}
+\end{minipage}
+\end{document}
+`;

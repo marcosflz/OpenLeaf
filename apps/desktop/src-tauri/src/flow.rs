@@ -133,6 +133,15 @@ pub struct Place {
     pub rule: f32,
 }
 
+/// Algo dibujado detrás del texto de una hoja: una banda de color o una imagen.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct Back {
+    #[serde(flatten)]
+    pub area: Area,
+    /// Un rectángulo de un color; si no, una imagen o un texto del fondo.
+    pub solid: bool,
+}
+
 /// Composición completa.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Flow {
@@ -140,6 +149,8 @@ pub struct Flow {
     pub sheets: Vec<Sheet>,
     /// En el orden de [`Document::leaves`]. Vacío si no se puede seguir (varias columnas).
     pub places: Vec<Place>,
+    /// Fondo de las hojas, en el orden en que se dibuja.
+    pub backs: Vec<Back>,
 }
 
 /// Parte del documento tal como se envió a compilar.
@@ -315,8 +326,27 @@ fn compose(metrics: Metrics, synctex: &str, parts: &[Part]) -> Flow {
         lines,
         inner,
         outside: frames,
+        mut backs,
     } = scan(&metrics, synctex);
+    let covered = |area: &Area| {
+        // Una fila de columnas es una sola línea enorme: ahí cuentan las de dentro.
+        lines
+            .iter()
+            .filter(|line| line.bottom - line.top < 3.0 * metrics.line)
+            .chain(&inner)
+            .any(|line| {
+                line.page == area.page
+                    && line.words.count > 0
+                    && line.left < area.right
+                    && line.right > area.left
+                    && line.top < area.bottom
+                    && line.bottom > area.top
+            })
+    };
+    // Una imagen se recorta de la hoja impresa: con texto encima, saldría dos veces.
+    backs.retain(|back| back.solid || !covered(&back.area));
     let mut flow = Flow {
+        backs,
         places: Vec::new(),
         sheets,
         metrics,
@@ -352,6 +382,7 @@ fn compose(metrics: Metrics, synctex: &str, parts: &[Part]) -> Flow {
         let mut sub = Flow {
             places: chosen.iter().map(|at| flow.places[*at].clone()).collect(),
             sheets: flow.sheets.clone(),
+            backs: Vec::new(),
             metrics: flow.metrics.clone(),
         };
         assign(&mut sub, lines, &some, inside);
@@ -380,6 +411,13 @@ fn compose(metrics: Metrics, synctex: &str, parts: &[Part]) -> Flow {
             place.areas = found.map(|(_, area)| *area).into_iter().collect();
         }
     }
+    // Los cuadros de texto los dibuja la página, con su fondo.
+    let boxes: Vec<Area> = (flow.places.iter())
+        .filter(|place| place.kind == "text_box")
+        .flat_map(|place| place.areas.clone())
+        .collect();
+    flow.backs
+        .retain(|back| !boxes.iter().any(|area| holds(area, &back.area)));
     flow
 }
 
@@ -396,6 +434,27 @@ struct Scan {
     inner: Vec<Line>,
     /// Lo que ocupa cada línea del `.tex` fuera de la caja de texto.
     outside: Outside,
+    backs: Vec<Back>,
+}
+
+/// Caja abierta antes del texto de la hoja, donde LaTeX dibuja el fondo.
+struct Ground {
+    area: Area,
+    ruled: bool,
+    found: Vec<Back>,
+}
+
+fn sized(area: &Area) -> bool {
+    area.right - area.left > 0.5 && area.bottom - area.top > 0.5
+}
+
+/// `inner` está dentro de `outer`, con dos puntos de margen.
+fn holds(outer: &Area, inner: &Area) -> bool {
+    outer.page == inner.page
+        && outer.left - 2.0 < inner.left
+        && outer.top - 2.0 < inner.top
+        && outer.right + 2.0 > inner.right
+        && outer.bottom + 2.0 > inner.bottom
 }
 
 /// Línea que se está leyendo.
@@ -514,6 +573,8 @@ fn scan(metrics: &Metrics, synctex: &str) -> Scan {
     let mut sheets: Vec<Sheet> = Vec::new();
     let mut lines = Vec::new();
     let mut inner = Vec::new();
+    let mut backs: Vec<Back> = Vec::new();
+    let mut ground: Vec<Ground> = Vec::new();
     let mut depth = 0usize;
     // Profundidad de la caja de texto de la hoja, y línea abierta en ella.
     let mut body: Option<usize> = None;
@@ -540,10 +601,24 @@ fn scan(metrics: &Metrics, synctex: &str) -> Scan {
                 (depth, body, open, seen) = (0, None, None, false);
                 boxes.clear();
                 nested.clear();
+                ground.clear();
                 continue;
             }
             b']' | b')' => {
                 boxes.pop();
+                if let Some(mut done) = ground.pop() {
+                    // Una caja con medidas y sin filetes es una imagen: se toma entera.
+                    if !done.ruled && sized(&done.area) {
+                        done.found = vec![Back {
+                            area: done.area,
+                            solid: false,
+                        }];
+                    }
+                    if let Some(parent) = ground.last_mut() {
+                        parent.ruled |= done.ruled;
+                        parent.found.extend(done.found);
+                    }
+                }
                 if let Some(line) = nested.pop_if(|line| line.at == depth)
                     && !line.columns
                 {
@@ -579,6 +654,35 @@ fn scan(metrics: &Metrics, synctex: &str) -> Scan {
             continue;
         }
         let (top, bottom) = (found.y - found.height, found.y + found.depth);
+        let area = Area {
+            page,
+            left: found.x,
+            top,
+            right: found.x + found.width,
+            bottom,
+        };
+        if body.is_none() && !seen {
+            if matches!(kind, b'[' | b'(') {
+                ground.push(Ground {
+                    area,
+                    ruled: false,
+                    found: Vec::new(),
+                });
+            } else if let (b'r', Some(open), true) = (kind, ground.last_mut(), sized(&area)) {
+                open.ruled = true;
+                // En horizontal, la regla se anota donde acaba.
+                let area = if area.left - found.width > open.area.left - 1.0 {
+                    Area {
+                        left: area.left - found.width,
+                        right: area.left,
+                        ..area
+                    }
+                } else {
+                    area
+                };
+                open.found.push(Back { area, solid: true });
+            }
+        }
         if body.is_none() {
             if kind == b'['
                 && !seen
@@ -594,20 +698,15 @@ fn scan(metrics: &Metrics, synctex: &str) -> Scan {
                         bottom,
                     };
                 }
-            } else if found.main && matches!(kind, b'[' | b'(') {
-                let area = Area {
-                    page,
-                    left: found.x,
-                    top,
-                    right: found.x + found.width,
-                    bottom,
-                };
-                if found.width > 0.5 && bottom - top > 0.5 {
-                    match outside.iter_mut().find(|(line, _)| *line == found.line) {
-                        Some((_, old)) if old.page == area.page => *old = join(*old, area),
-                        Some(_) => {}
-                        None => outside.push((found.line, area)),
-                    }
+                // Lo que solo toca los márgenes (la cabecera) ya se ve con ellos.
+                backs.extend(ground.drain(..).flat_map(|open| open.found).filter(
+                    |Back { area, .. }| area.bottom > top + 1.0 && area.top < bottom - 1.0,
+                ));
+            } else if found.main && matches!(kind, b'[' | b'(') && sized(&area) {
+                match outside.iter_mut().find(|(line, _)| *line == found.line) {
+                    Some((_, old)) if old.page == area.page => *old = join(*old, area),
+                    Some(_) => {}
+                    None => outside.push((found.line, area)),
                 }
             }
         } else if kind == b'(' {
@@ -621,6 +720,7 @@ fn scan(metrics: &Metrics, synctex: &str) -> Scan {
         lines,
         inner,
         outside,
+        backs,
     }
 }
 
@@ -849,6 +949,50 @@ mod tests {
             printed(1, 4, 50.0),
             lines.concat()
         )
+    }
+
+    #[test]
+    fn el_fondo_de_la_hoja_son_bandas_e_imagenes() {
+        let boxed = |x: f32, base: f32, width: f32, height: f32, inside: &str| {
+            let place = format!("{},{}:{},{},0", sp(x), sp(base), sp(width), sp(height));
+            format!("(1,9:{place}\n{inside})\n")
+        };
+        let band = |base: f32| {
+            let place = format!("{},{}:{},{},0", sp(600.0), sp(base), sp(600.0), sp(40.0));
+            boxed(0.0, base, 600.0, 40.0, &format!("r1,9:{place}\n"))
+        };
+        let photo = |x: f32| {
+            boxed(
+                x,
+                180.0,
+                0.0,
+                60.0,
+                &boxed(x, 180.0, 60.0, 60.0, "k1,9:0,0:0\n"),
+            )
+        };
+        // La primera banda queda en el margen; la segunda foto tiene texto encima.
+        let ground = boxed(
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            &[band(60.0), band(140.0), photo(500.0), photo(130.0)].concat(),
+        );
+        let sheet =
+            page(&[printed(1, 3, 150.0)]).replacen("0:0,0,0\n", &format!("0:0,0,0\n{ground}"), 1);
+        let document =
+            Document::parse("\\documentclass{article}\n\\begin{document}\nUno.\n\\end{document}\n")
+                .expect("documento");
+        let synctex = format!("Input:1:main.tex\nContent:\n{sheet}");
+        let flow = compose(
+            Metrics::read(LOG).expect("medidas"),
+            &synctex,
+            &parts(&document),
+        );
+        let found: Vec<_> = (flow.backs.iter())
+            .map(|Back { area, solid }| (area.left.round(), area.top.round(), *solid))
+            .collect();
+        assert_eq!(found, [(0.0, 100.0, true), (500.0, 120.0, false)]);
     }
 
     #[test]

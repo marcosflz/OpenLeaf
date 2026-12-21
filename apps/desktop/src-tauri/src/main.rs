@@ -1181,6 +1181,14 @@ fn page_response(app: &AppHandle, label: &str, path: &str) -> Response<Vec<u8>> 
             let preview = app.lock().preview(label)?;
             return preview.bands(generation, page, top.parse().ok()?, bottom.parse().ok()?);
         }
+        if let Some(rest) = path.split("/color/").nth(1) {
+            let crop: Vec<f32> = rest
+                .split('/')
+                .map_while(|part| part.parse().ok())
+                .collect();
+            let preview = app.lock().preview(label)?;
+            return preview.color(generation, page, crop.try_into().ok()?);
+        }
         let scale = parts.next()?.parse().ok()?;
         let crop: Vec<f32> = parts.map_while(|part| part.parse().ok()).collect();
         let preview = app.lock().preview(label)?;

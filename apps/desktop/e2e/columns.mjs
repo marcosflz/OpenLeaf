@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { launch, sandbox } from "./app.mjs";
-import { cv } from "./cv.mjs";
+import { cv, nested } from "./cv.mjs";
 
 const box = sandbox();
 const file = join(box.documents, "columnas.tex");
@@ -99,6 +99,40 @@ await step("escribir en una columna la recoloca al compilar", async () => {
       assert.ok(Math.abs(off) < PIXEL, `«${text}» se ha movido ${off.toFixed(2)} pt`);
     });
   }
+});
+
+await step("columnas dentro de otra, sobre una banda y una foto del fondo", async () => {
+  const other = join(box.documents, "anidadas.tex");
+  // Un cuadrado verde de un píxel.
+  const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+  writeFileSync(join(box.documents, "cuadro.png"), Buffer.from(png, "base64"));
+  writeFileSync(other, nested);
+  await app.open(other);
+  await page.getByText("PDF al día").waitFor({ timeout: 120_000 });
+  await page.waitForFunction(() => document.querySelector(".columns .columns.followed, .columns.followed .columns"));
+  await page.waitForTimeout(800);
+  const { flow } = await app.invoke(page, "preview_state");
+  const places = flow.places.filter(({ kind }) => kind === "paragraph" || kind === "heading");
+  const lines = await drawn();
+  assert.equal(lines.length, places.length);
+  lines.forEach(({ x, y, text }, i) => {
+    const { lines: [[, base]], left } = places[i];
+    assert.ok(Math.abs(x - left) < 2 * PIXEL, `«${text}» empieza a ${x.toFixed(2)} pt y debe empezar a ${left.toFixed(2)}`);
+    assert.ok(Math.abs(y - base) < PIXEL, `«${text}» está a ${y.toFixed(2)} pt y debe estar a ${base.toFixed(2)}`);
+  });
+  assert.deepEqual(flow.backs.map(({ solid }) => solid), [true, false]);
+  const drawings = await page.evaluate(async () => {
+    const out = [];
+    for (const img of document.querySelectorAll(".sheet-back img[style*='width']")) {
+      await img.decode();
+      const sheet = img.parentElement.getBoundingClientRect();
+      const { left, width } = img.getBoundingClientRect();
+      out.push([Math.round(left - sheet.left), Math.round(width), img.naturalWidth > 0]);
+    }
+    return out;
+  });
+  // De lado a lado, y a 1,5 cm con 4,4 cm de ancho.
+  assert.deepEqual(drawings, [[0, 794, true], [57, 167, true]]);
 });
 
 if (process.env.SHOTS) await page.screenshot({ path: join(process.env.SHOTS, "columnas.png") });

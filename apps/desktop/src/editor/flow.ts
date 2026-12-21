@@ -698,6 +698,8 @@ export function place(view: EditorView, sheets: Sheets): boolean {
   }
   const root: Track = { bottom: 0, placed: false, dom: view.dom, last: null, parent: null };
   const tracks = new Map<number, Track>();
+  /** Dónde empieza cada fila de columnas que va dentro de otra columna: sus columnas empiezan juntas. */
+  const rowTops = new Map<number, number>();
   /** Columna en `pos`: empieza donde empieza su fila. */
   const trackOf = (pos: number): Track => {
     const known = tracks.get(pos);
@@ -707,10 +709,17 @@ export function place(view: EditorView, sheets: Sheets): boolean {
     while (depth > 0 && !($pos.node(depth).type.name === "box" && $pos.node(depth).attrs.env)) depth--;
     const parent = depth > 0 ? trackOf($pos.before(depth)) : root;
     const dom = element(pos);
-    // Dentro de otra columna, detrás de lo que ya hay en ella.
-    const above = !depth ? null : parent.last ? parent.last.getBoundingClientRect().bottom : parent.dom.getBoundingClientRect().top;
-    const gap = above === null ? 0 : Math.max(0, dom.getBoundingClientRect().top - above) / zoom;
-    const track = { bottom: (depth ? parent.bottom : rowTop) + gap, placed: false, dom, last: null, parent };
+    let start = rowTop;
+    if (depth) {
+      const row = $pos.parent.type.name === "columns" ? $pos.before() : pos;
+      if (!rowTops.has(row)) {
+        // Detrás de lo que ya hay en la columna que la contiene.
+        const above = parent.last ? parent.last.getBoundingClientRect().bottom : parent.dom.getBoundingClientRect().top;
+        rowTops.set(row, parent.bottom + Math.max(0, dom.getBoundingClientRect().top - above) / zoom);
+      }
+      start = rowTops.get(row)!;
+    }
+    const track = { bottom: start, placed: false, dom, last: null, parent };
     tracks.set(pos, track);
     return track;
   };

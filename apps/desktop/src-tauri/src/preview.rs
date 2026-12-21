@@ -353,6 +353,35 @@ impl Preview {
         Some(bmp(&strip, 0..strip.width, 0..1))
     }
 
+    /// Color de una zona de la hoja (puntos TeX), como un BMP de un píxel: el que más ocupa,
+    /// porque el texto y las fotos que lleve encima no cuentan.
+    pub fn color(&self, generation: u64, page: u32, crop: [f32; 4]) -> Option<Vec<u8>> {
+        let renderer = match &lock(&self.current).rendered {
+            Some((current, renderer)) if *current == generation => Arc::clone(renderer),
+            _ => return None,
+        };
+        let bitmap = renderer.render_page(page, 1.0).ok()?;
+        let pixel =
+            |points: f32, limit: u32| ((points * 72.0 / 72.27).round().max(0.0) as u32).min(limit);
+        let columns = pixel(crop[0], bitmap.width)..pixel(crop[2], bitmap.width);
+        let rows = pixel(crop[1], bitmap.height)..pixel(crop[3], bitmap.height);
+        let mut colors: HashMap<&[u8], usize> = HashMap::new();
+        for y in rows {
+            for x in columns.clone() {
+                let at = ((y * bitmap.width + x) * 4) as usize;
+                *colors.entry(&bitmap.rgba[at..at + 4]).or_default() += 1;
+            }
+        }
+        let (color, _) = colors.into_iter().max_by_key(|(_, count)| *count)?;
+        let dot = PageBitmap {
+            rgba: color.to_vec(),
+            width: 1,
+            height: 1,
+            scale: 1.0,
+        };
+        Some(bmp(&dot, 0..1, 0..1))
+    }
+
     /// Página dibujada como BMP, entera o recortada (puntos TeX).
     pub fn page(
         &self,

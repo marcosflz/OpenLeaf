@@ -1,7 +1,7 @@
 // Vistas de solo lectura: impresión (PDF real) y código.
 import { Spinner } from "@fluentui/react-components";
 import type { CSSProperties } from "react";
-import { bandsUrl, type Layout, pageUrl, type PreviewState } from "../api";
+import { bandsUrl, colorUrl, type Layout, pageUrl, type PreviewState } from "../api";
 import { layoutUnit, PX, SHEET_GAP, sheetTops, textAreas } from "../editor/flow";
 import { cssColor } from "../editor/schema";
 import { sizeVariables } from "../editor/sizes";
@@ -181,6 +181,23 @@ export function SheetBacks({ ready, zoom }: { ready: Ready | null; zoom: number 
             src={bandsUrl(ready.generation, i, sheet.top, sheet.bottom)}
           />
         )}
+        {ready.flow?.backs
+          .filter((back) => back.page === i)
+          .map((back, n) => {
+            const [left, top] = [Math.max(0, back.left), Math.max(0, back.top)];
+            const box = { left: left * PX, top: top * PX, width: (Math.min(right, back.right) - left) * PX, height: (Math.min(bottom, back.bottom) - top) * PX };
+            const crop = [left, top, Math.min(right, back.right), Math.min(bottom, back.bottom)].map((n) => n.toFixed(1)).join("/");
+            return (
+              <img
+                key={`fondo-${n}`}
+                alt=""
+                loading="lazy"
+                className={back.solid ? undefined : "photo"}
+                style={box}
+                src={back.solid ? colorUrl(ready.generation, back) : `${pageUrl(ready.generation, i, scale)}/${crop}`}
+              />
+            );
+          })}
         {strips.map(([from, to]) => (
           <img
             key={from}

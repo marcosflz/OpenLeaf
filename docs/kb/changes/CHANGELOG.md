@@ -17,6 +17,16 @@ verified: true
 > Formato: `CHG-NNNN`. Estado: `planned` · `doing` · `done` · `reverted`.
 > El estado vivo de las tareas está en `PLAN-0.2.md`; aquí queda la historia.
 
+## CHG-0055 — Columnas anidadas y fondo de la hoja en la vista de edición
+
+2026-12-21 · apps/desktop (`flow.rs`, `preview.rs`, `main.rs`, `editor/flow.ts`, `ui/views.tsx`, `api.ts`, `styles.css`, `e2e/columns.mjs`, `e2e/cv.mjs`) · En un CV con una segunda página de otro diseño, la vista de edición montaba unos apartados sobre otros y no enseñaba ni la foto ni el nombre. El PDF estaba bien.
+
+- En una fila de columnas dentro de otra columna, la segunda contaba desde donde acababa la primera. Ahora todas empiezan donde empieza su fila.
+- Las bandas y las imágenes que el documento dibuja en `shipout/background` se ven detrás del texto. Se localizan con SyncTeX: de una banda se toma su color, y una imagen se recorta del PDF. Antes solo salían las barras laterales, y un texto blanco sobre una banda no se veía.
+- Un grupo con otro tamaño de letra salía 8 px metido: heredaba el estilo de los grupos de la cinta.
+
+Evidencia: `columns.mjs` 4/4, con un paso nuevo que reproduce el caso con datos inventados, y una prueba de `flow.rs`; el documento que lo motivó, comparado con su PDF. Pasan las demás suites salvo `live.mjs`, que falla por tiempo igual que la 0.4.0 publicada, medidas a la vez (medianas de 1454 y 1429 ms). `files.mjs` falló una vez de ocho, al guardar justo después de cambiar un nombre; sin aclarar. Workspace fmt, clippy y tests; Vitest 89/89. Límites: una imagen del fondo con texto encima no se dibuja en edición, y los títulos cuyo color depende de la página (`\ifnum\value{page}`) salen en negro.
+
 ## CHG-0054 — README de la versión visual, CI y versión 0.4.0
 
 2026-12-21 · repositorio (`README.md`, `docs/img`, `.github/workflows/ci.yml`, `deny.toml`, `Cargo.toml`, `Cargo.lock`, `Makefile`, `installer/openleaf.iss`), apps/desktop (`e2e/readme.mjs`) · El README describía la interfaz anterior y la CI llevaba en rojo desde antes de la versión visual.

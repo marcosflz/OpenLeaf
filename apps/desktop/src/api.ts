@@ -76,6 +76,8 @@ export interface Flow {
   metrics: Metrics;
   sheets: { left: number; top: number; bottom: number }[];
   places: Place[];
+  /** Lo dibujado detrás del texto: bandas de un color (`solid`) e imágenes. */
+  backs: (Area & { solid: boolean })[];
 }
 export interface DocumentInfo {
   id: string;
@@ -269,6 +271,10 @@ export const pageUrl = (generation: number, page: number, scale: number) =>
 /** Fondo de una hoja entre dos alturas (puntos TeX): una fila de píxeles para estirar. */
 export const bandsUrl = (generation: number, page: number, top: number, bottom: number) =>
   `http://page.localhost/${generation}/${page}/bands/${top.toFixed(1)}/${bottom.toFixed(1)}`;
+
+/** Color de una zona de una hoja (puntos TeX): un píxel para estirar. */
+export const colorUrl = (generation: number, { page, left, top, right, bottom }: Area) =>
+  `http://page.localhost/${generation}/${page}/color/${[left, top, right, bottom].map((n) => Math.max(0, n).toFixed(1)).join("/")}`;
 
 /** Archivo del documento abierto en esta ventana, como una imagen. */
 export const fileUrl = (path: string) => `http://page.localhost/file/${path.split("/").map(encodeURIComponent).join("/")}`;
