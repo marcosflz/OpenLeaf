@@ -2,7 +2,7 @@
 id: kb/changes/changelog
 title: Changelog incremental de OpenLeaf
 status: stable
-updated: 2026-12-20
+updated: 2026-12-21
 source:
   - docs/kb/changes/PLAN-0.2.md
   - git log
@@ -16,6 +16,15 @@ verified: true
 > Registro incremental de cambios con **porqué**, **territorio** y **evidencia**.
 > Formato: `CHG-NNNN`. Estado: `planned` · `doing` · `done` · `reverted`.
 > El estado vivo de las tareas está en `PLAN-0.2.md`; aquí queda la historia.
+
+## CHG-0053 — La versión visual pasa a `main`
+
+2026-12-21 · repositorio (`.gitignore`) · El usuario pidió publicar la versión visual como rama principal, sin claves.
+
+- `main` avanza sin reescribir historia; la interfaz anterior sigue en el tag `v0.3.1`.
+- `config/folders/`, estado de usuario, queda ignorado.
+
+Evidencia: el historial que se publica, revisado entero antes de subir: sin claves, correos reales ni rutas personales nuevas.
 
 ## CHG-0052 — Imágenes que se cambian sobre la página
 

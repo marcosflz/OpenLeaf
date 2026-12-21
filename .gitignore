@@ -29,6 +29,7 @@
 /config/settings.json
 /config/editor-session.json
 /config/backups/
+/config/folders/
 /config/secrets/
 /config/agent/
 /logs/
