@@ -25,6 +25,8 @@ verified: true
 - Las bandas y las imágenes que el documento dibuja en `shipout/background` se ven detrás del texto. Se localizan con SyncTeX: de una banda se toma su color, y una imagen se recorta del PDF. Antes solo salían las barras laterales, y un texto blanco sobre una banda no se veía.
 - Un grupo con otro tamaño de letra salía 8 px metido: heredaba el estilo de los grupos de la cinta.
 
+Publicado en la 0.4.1.
+
 Evidencia: `columns.mjs` 4/4, con un paso nuevo que reproduce el caso con datos inventados, y una prueba de `flow.rs`; el documento que lo motivó, comparado con su PDF. Pasan las demás suites salvo `live.mjs`, que falla por tiempo igual que la 0.4.0 publicada, medidas a la vez (medianas de 1454 y 1429 ms). `files.mjs` falló una vez de ocho, al guardar justo después de cambiar un nombre; sin aclarar. Workspace fmt, clippy y tests; Vitest 89/89. Límites: una imagen del fondo con texto encima no se dibuja en edición, y los títulos cuyo color depende de la página (`\ifnum\value{page}`) salen en negro.
 
 ## CHG-0054 — README de la versión visual, CI y versión 0.4.0

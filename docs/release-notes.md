@@ -1,35 +1,25 @@
-# OpenLeaf 0.4.0
+# OpenLeaf 0.4.1
 
-OpenLeaf cambia por completo: ahora se escribe **sobre la página**, como en Word, y el documento
-sigue siendo LaTeX normal.
+Corrige la vista de edición en documentos con columnas y fondos de color. El PDF no cambia.
 
-## Lo nuevo
+## Correcciones
 
-- **Edición sobre la página**, con cinta, estilos, tablas, ecuaciones, imágenes, cuadros de texto,
-  columnas y números de página.
-- **Tres vistas:** Edición, Código (archivos, LaTeX y página sincronizados) e Impresión.
-- **PDF al día mientras escribes.** Si falta un paquete de LaTeX, ofrece descargarlo.
-- **Imágenes fáciles de cambiar:** un clic saca una barra para cambiarlas, alinearlas o
-  estirarlas.
-- **Asistente con cambios uno a uno:** aceptas o descartas cada trozo. Admite adjuntos, y también
-  Claude Code, Codex u OpenCode en la terminal integrada.
-- **Documentos `.leaf`:** el LaTeX y sus imágenes en un solo archivo. También abre `.tex`.
-- **Plantillas, ortografía y tema claro u oscuro.**
-- **Actualizaciones desde la app:** la pantalla de inicio avisa de las versiones nuevas y las
-  instala con un clic.
+- Las columnas dentro de otra columna ya no montan unos textos sobre otros.
+- Las bandas de color y las imágenes del fondo de la hoja se ven también al editar. Antes, un texto
+  blanco sobre una banda no se veía.
+- Los bloques con otro tamaño de letra dentro de una columna ya no salen metidos hacia la derecha.
 
-## Actualizar desde LaTeX Studio 0.3.1 o anterior
+## Actualizar
 
-Ejecuta `OpenLeaf-Setup.exe` encima, sin desinstalar. Reconoce la versión anterior y conserva tus
-proyectos, ajustes, claves y motor LaTeX. Las siguientes ya se instalan desde la app.
+- **Desde la 0.4.0:** la pantalla de inicio avisa; pulsa «Actualizar».
+- **Desde LaTeX Studio 0.3.1 o anterior:** ejecuta `OpenLeaf-Setup.exe` encima, sin desinstalar.
 
-## Requisitos
-
-- Windows 10 u 11 de 64 bits.
-- Conexión a internet al instalar, si no tienes ya un motor LaTeX.
-- Para el asistente, una clave de API o una suscripción compatible.
+Se conservan tus documentos, ajustes, claves y motor LaTeX.
 
 ## Limitaciones conocidas
 
+- Una imagen de fondo con texto encima no se dibuja en la vista de edición.
 - El instalador no está firmado: SmartScreen puede pedir confirmación.
 - El SHA-256 está en `OpenLeaf-Setup.exe.sha256`.
+
+Lo nuevo de la 0.4 está en las [notas de la 0.4.0](https://github.com/marcosflz/OpenLeaf/releases/tag/v0.4.0).

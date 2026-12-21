@@ -13,7 +13,7 @@
 
 PWSH          ?= pwsh
 CARGO         ?= cargo
-TAG           ?= v0.4.0
+TAG           ?= v0.4.1
 SETUP         := dist/OpenLeaf-Setup.exe
 
 .PHONY: help agent agent-dev build dist installer checksum release test test-agent fmt clippy kb gates clean run publish

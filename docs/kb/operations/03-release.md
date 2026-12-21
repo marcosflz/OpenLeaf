@@ -41,8 +41,8 @@ Notas de release: `docs/release-notes.md`.
 Publicar con `gh`:
 
 ```powershell
-gh release create v0.4.0 dist\OpenLeaf-Setup.exe dist\OpenLeaf-Setup.exe.sha256 `
-  --title "OpenLeaf 0.4.0" --notes-file docs\release-notes.md
+gh release create v0.4.1 dist\OpenLeaf-Setup.exe dist\OpenLeaf-Setup.exe.sha256 `
+  --title "OpenLeaf 0.4.1" --notes-file docs\release-notes.md
 ```
 
 ## Contrato con el actualizador
